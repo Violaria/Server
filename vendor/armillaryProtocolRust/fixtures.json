@@ -5697,7 +5697,6 @@
     "value": {
       "id": "local",
       "revision": 1,
-      "maximumLocality": "local",
       "retry": {
         "maxAttempts": 1,
         "allowFallback": false

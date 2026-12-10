@@ -1,16 +1,18 @@
 //! Session-pinned model skill discovery and invocation. No filesystem auto-discovery.
+//! The same host serves `TaskMemo`, the Session's task memo.
 use crate::*;
 use armillaryCore::{EventSink, ToolSpec, digest, skills};
 use async_trait::async_trait;
 /// The one tool this host provides.
 const TOOL: &str = "Skill";
-/// Whether `name` is this host's tool.
+/// Whether `name` is one of this host's tools.
 pub(crate) fn owns(name: &str) -> bool {
-    name == TOOL
+    name == TOOL || name == taskMemo::TOOL
 }
 pub(crate) struct SkillTools {
     pub inner: Arc<crons::CronTools>,
     description: Option<String>,
+    memoDescription: Option<String>,
 }
 impl std::ops::Deref for SkillTools {
     type Target = crons::CronTools;
@@ -28,7 +30,20 @@ impl SkillTools {
         if description.is_some() && inner.describe().iter().any(|spec| spec.name == TOOL) {
             return Err(Fault::new("tool.duplicate", "Worker duplicates Skill"));
         }
-        Ok(Self { inner, description })
+        let memoDescription = descriptions.get(taskMemo::TOOL).cloned();
+        if memoDescription.is_some()
+            && inner
+                .describe()
+                .iter()
+                .any(|spec| spec.name == taskMemo::TOOL)
+        {
+            return Err(Fault::new("tool.duplicate", "Worker duplicates TaskMemo"));
+        }
+        Ok(Self {
+            inner,
+            description,
+            memoDescription,
+        })
     }
     /// The tool as a Session that pins model-invocable skills sees it, or,
     /// without a snapshot, as this Host configures it for every Session.
@@ -73,6 +88,15 @@ impl SkillTools {
             ),
         })
     }
+    fn memoSpec(&self, call: &ToolCall) -> Result<ToolSpec> {
+        let description = self
+            .memoDescription
+            .as_deref()
+            .ok_or_else(|| Fault::new("tool.unavailable", "This Host has no task memo"))?;
+        armillaryProtocol::validate("TaskMemoInput", &call.arguments)
+            .map_err(|error| Fault::new("tool.invalidArguments", error))?;
+        Ok(taskMemo::spec(description))
+    }
     fn validateSkill(&self, context: &SessionContext, call: &ToolCall) -> Result<ToolSpec> {
         let spec = self.spec(Some(&context.snapshot)).ok_or_else(|| {
             Fault::new(
@@ -93,14 +117,19 @@ impl ToolHost for SkillTools {
     fn describe(&self) -> Vec<ToolSpec> {
         let mut tools = self.inner.describe();
         tools.extend(self.spec(None));
+        tools.extend(self.memoDescription.as_deref().map(taskMemo::spec));
         tools
     }
     fn describeFor(&self, snapshot: &SessionSnapshot) -> Vec<ToolSpec> {
         let mut tools = self.inner.describeFor(snapshot);
         tools.extend(self.spec(Some(snapshot)));
+        tools.extend(self.memoDescription.as_deref().map(taskMemo::spec));
         tools
     }
     fn validate(&self, call: &ToolCall) -> Result<ToolSpec> {
+        if call.name == taskMemo::TOOL {
+            return self.memoSpec(call);
+        }
         if call.name == "Skill" {
             Err(Fault::new(
                 "skill.context",
@@ -111,6 +140,9 @@ impl ToolHost for SkillTools {
         }
     }
     fn validateFor(&self, context: &SessionContext, call: &ToolCall) -> Result<ToolSpec> {
+        if call.name == taskMemo::TOOL {
+            return self.memoSpec(call);
+        }
         if call.name == "Skill" {
             self.validateSkill(context, call)
         } else {
@@ -122,7 +154,10 @@ impl ToolHost for SkillTools {
         context: &SessionContext,
         call: &ToolCall,
     ) -> Result<Option<ToolPreview>> {
-        if call.name == "Skill" {
+        if call.name == taskMemo::TOOL {
+            self.memoSpec(call)?;
+            Ok(None)
+        } else if call.name == "Skill" {
             self.validateSkill(context, call)?;
             Ok(None)
         } else {
@@ -136,6 +171,9 @@ impl ToolHost for SkillTools {
         preview: Option<&ToolPreview>,
         events: &dyn EventSink,
     ) -> Result<ToolResult> {
+        if call.name == taskMemo::TOOL && preview.is_none() {
+            return self.invoke(context, call, events).await;
+        }
         if call.name != "Skill" {
             return self
                 .inner
@@ -156,6 +194,10 @@ impl ToolHost for SkillTools {
         call: &ToolCall,
         events: &dyn EventSink,
     ) -> Result<ToolResult> {
+        if call.name == taskMemo::TOOL {
+            self.memoSpec(call)?;
+            return taskMemo::invoke(&self.inner.store, context, call).await;
+        }
         if call.name != "Skill" {
             return self.inner.invoke(context, call, events).await;
         }

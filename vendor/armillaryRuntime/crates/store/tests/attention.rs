@@ -80,15 +80,16 @@ async fn jobNoticeIsScopedAndDurableUnderConcurrentRetries() {
         fixture.run, fixture.run,
     )).await;
     let s = &fixture.store;
+    let actor = armillaryCore::principals::Caller::LocalOwner;
     assert_eq!(
-        s.enqueueJobNotice("s", "completed-job", 100)
+        s.enqueueJobNotice("s", "completed-job", 100, &actor)
             .await
             .unwrap_err()
             .code,
         "job.state"
     );
     assert_eq!(
-        s.enqueueJobNotice("other", "completed-job", 100)
+        s.enqueueJobNotice("other", "completed-job", 100, &actor)
             .await
             .unwrap_err()
             .code,
@@ -98,8 +99,8 @@ async fn jobNoticeIsScopedAndDurableUnderConcurrentRetries() {
         .sql("UPDATE jobs SET state='completed' WHERE id='completed-job'")
         .await;
     let (first, second) = tokio::join!(
-        s.enqueueJobNotice("s", "completed-job", 101),
-        s.enqueueJobNotice("s", "completed-job", 102),
+        s.enqueueJobNotice("s", "completed-job", 101, &actor),
+        s.enqueueJobNotice("s", "completed-job", 102, &actor),
     );
     let first = first.unwrap();
     assert_eq!(second.unwrap(), first);
@@ -113,7 +114,9 @@ async fn jobNoticeIsScopedAndDurableUnderConcurrentRetries() {
         "input.notEditable"
     );
     assert_eq!(
-        s.enqueueJobNotice("s", "completed-job", 103).await.unwrap(),
+        s.enqueueJobNotice("s", "completed-job", 103, &actor)
+            .await
+            .unwrap(),
         first
     );
 }
@@ -126,7 +129,7 @@ async fn approvalsAndOutcomesFollowTheirRunAndSessionActivity() {
     assert_eq!(fixture.activity().await, SessionActivity::Working);
     fixture
         .sql(&format!(
-            "INSERT INTO approvals(id,sessionId,runId,callId,body,state) VALUES('a1','s','{run}','c1','{{}}','pending');\
+            "INSERT INTO executionApprovals(ownerKind,id,sessionId,runId,callId,body,state) VALUES('run','a1','s','{run}','c1','{{}}','pending');\
              UPDATE runs SET state='awaitingPermission' WHERE id='{run}'"
         ))
         .await;
@@ -374,35 +377,35 @@ fn sources() -> Vec<Source> {
     vec![
         Source {
             setup: "UPDATE runs SET state='awaitingPermission' WHERE id='RUN';\
-                    INSERT INTO approvals(id,sessionId,runId,callId,body,state) VALUES('a','s','RUN','c1','{}','pending');",
+                    INSERT INTO executionApprovals(ownerKind,id,sessionId,runId,callId,body,state) VALUES('run','a','s','RUN','c1','{}','pending');",
             id: "approval:a",
             kind: "approval",
             reason: "approval.pending",
-            clear: Clear::Write("UPDATE approvals SET state='approved' WHERE id='a'"),
+            clear: Clear::Write("UPDATE executionApprovals SET state='approved' WHERE ownerKind='run' AND id='a'"),
         },
         Source {
             setup: with(
                 agent,
                 "INSERT INTO agentExecutions(id,agentId,sessionId,state,originKind,body) VALUES('e','g','s','waitingApproval','tool','{}');\
-                 INSERT INTO agentApprovals(id,sessionId,agentId,executionId,epoch,callId,body,state) VALUES('aa','s','g','e',1,'c','{}','pending');",
+                 INSERT INTO executionApprovals(ownerKind,id,sessionId,agentId,executionId,epoch,callId,body,state) VALUES('agent','aa','s','g','e',1,'c','{}','pending');",
             ),
             id: "agentApproval:aa",
             kind: "approval",
             reason: "agentApproval.pending",
-            clear: Clear::Write("UPDATE agentApprovals SET consumed=1 WHERE id='aa'"),
+            clear: Clear::Write("UPDATE executionApprovals SET consumed=1 WHERE ownerKind='agent' AND id='aa'"),
         },
         Source {
             setup: with(
                 "UPDATE runs SET state='running' WHERE id='RUN';",
                 with(
                     job,
-                    "INSERT INTO workflowApprovals(id,sessionId,runId,jobId,stepPath,attempt,callId,body,state) VALUES('wa','s','RUN','j','p',1,'c','{}','pending');",
+                    "INSERT INTO executionApprovals(ownerKind,id,sessionId,runId,jobId,stepPath,attempt,callId,body,state) VALUES('workflow','wa','s','RUN','j','p',1,'c','{}','pending');",
                 ),
             ),
             id: "workflowApproval:wa",
             kind: "approval",
             reason: "workflowApproval.pending",
-            clear: Clear::Write("UPDATE workflowApprovals SET state='denied' WHERE id='wa'"),
+            clear: Clear::Write("UPDATE executionApprovals SET state='denied' WHERE ownerKind='workflow' AND id='wa'"),
         },
         Source {
             setup: trigger,

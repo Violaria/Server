@@ -216,6 +216,7 @@ impl CapabilityDriver for OpenAiSpeech {
     fn manifest(&self) -> DriverManifest {
         DriverManifest {
             promptCacheSeconds: None,
+            nativeTools: None,
             id: Self::ID.into(),
             version: "1.0.0".into(),
             protocol: Self::ID.into(),
@@ -274,6 +275,7 @@ impl CapabilityDriver for OpenAiSpeech {
             inputTokens: (speech.text.len() + speech.style.map_or(0, str::len)) as u64 + 512,
             outputTokens: outputBound(&speech),
             requests: Default::default(),
+            ..Default::default()
         }))
     }
     async fn invoke(

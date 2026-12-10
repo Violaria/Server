@@ -40,6 +40,7 @@ impl Host {
         }
         let access = principals::intersect(&principal.access, &key.access);
         let caller = Caller::Principal {
+            keyId: Some(key.keyId.clone()),
             id: principal.id.clone(),
             access: access.clone(),
         };
@@ -76,6 +77,7 @@ impl Host {
         caller: &Caller,
         mut create: PrincipalCreate,
     ) -> Result<PrincipalView> {
+        caller.requireScope(&Scope::PrincipalsWrite)?;
         if create.id == principals::LOCAL_OWNER {
             return Err(Fault::new(
                 "principal.idConflict",
@@ -100,6 +102,7 @@ impl Host {
         id: &str,
         mut access: PrincipalAccess,
     ) -> Result<PrincipalView> {
+        caller.requireScope(&Scope::PrincipalsWrite)?;
         self.normalizeRecipeGrants(&mut access).await?;
         caller.delegate(&access)?;
         self.store.setPrincipalAccess(id, &access).await
@@ -108,9 +111,11 @@ impl Host {
     /// further dispatch of the work it submitted.
     pub async fn setPrincipalStatus(
         &self,
+        caller: &Caller,
         id: &str,
         status: PrincipalStatus,
     ) -> Result<PrincipalView> {
+        caller.requireScope(&Scope::PrincipalsWrite)?;
         self.store.setPrincipalStatus(id, status).await
     }
 
@@ -122,6 +127,7 @@ impl Host {
         principal: &str,
         mut create: KeyCreate,
     ) -> Result<KeyIssued> {
+        caller.requireScope(&Scope::PrincipalsWrite)?;
         let owner = self.store.principal(principal).await?;
         self.normalizeRecipeGrants(&mut create.access).await?;
         caller.delegate(&create.access)?;
@@ -153,7 +159,13 @@ impl Host {
     pub async fn keys(&self, principal: &str, after: Option<&str>, limit: u64) -> Result<KeyList> {
         self.store.keys(principal, after, limit).await
     }
-    pub async fn revokeKey(&self, principal: &str, keyId: &str) -> Result<KeyView> {
+    pub async fn revokeKey(
+        &self,
+        caller: &Caller,
+        principal: &str,
+        keyId: &str,
+    ) -> Result<KeyView> {
+        caller.requireScope(&Scope::PrincipalsWrite)?;
         self.store.revokeKey(principal, keyId).await
     }
 }

@@ -6,7 +6,23 @@ pub use admission::TriggerAdmission;
 
 const VIEW: &str = "SELECT t.*,d.body,d.dependencyDigest,d.tzdbVersion FROM triggers t JOIN triggerDefinitions d ON d.triggerId=t.id AND d.revision=t.revision";
 
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum TriggerPublisher {
+    LocalOwner,
+    Key { principalId: String, keyId: String },
+}
+impl TriggerPublisher {
+    pub fn principalId(&self) -> Option<&str> {
+        match self {
+            Self::LocalOwner => None,
+            Self::Key { principalId, .. } => Some(principalId),
+        }
+    }
+}
+
 pub struct PendingTriggerFire {
+    pub publisher: Option<TriggerPublisher>,
     pub view: TriggerFireView,
     pub definition: TriggerDefinition,
     pub dependencyDigest: String,
@@ -63,6 +79,26 @@ pub(super) fn fireView(row: &SqliteRow) -> Result<TriggerFireView> {
 }
 
 impl Store {
+    pub async fn requireTriggerOwner(
+        &self,
+        id: &str,
+        caller: &armillaryCore::principals::Caller,
+    ) -> Result<()> {
+        if let Some(principal) = caller.principalId() {
+            let visible: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM triggers WHERE id=? AND principalId=?)",
+            )
+            .bind(id)
+            .bind(principal)
+            .fetch_one(&self.pool)
+            .await
+            .map_err(database)?;
+            if !visible {
+                return Err(missing());
+            }
+        }
+        Ok(())
+    }
     pub async fn trigger(&self, key: &str) -> Result<TriggerView> {
         let row = sqlx::query(&format!("{VIEW} WHERE t.id=?"))
             .bind(key)
@@ -105,18 +141,24 @@ impl Store {
         request: &TriggerPublishRequest,
         dependency: &str,
         tzdb: &str,
-        principal: Option<&str>,
+        publisher: &TriggerPublisher,
     ) -> Result<TriggerView> {
         validate("TriggerPublishRequest", &json!(request))
             .map_err(|error| Fault::new("trigger.invalid", error))?;
         let definition = &request.definition;
         let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        let current = sqlx::query("SELECT revision,version,state FROM triggers WHERE id=?")
-            .bind(&definition.id)
-            .fetch_optional(&mut **transaction)
-            .await
-            .map_err(database)?;
+        let current =
+            sqlx::query("SELECT revision,version,state,principalId FROM triggers WHERE id=?")
+                .bind(&definition.id)
+                .fetch_optional(&mut **transaction)
+                .await
+                .map_err(database)?;
         if let Some(row) = current {
+            if publisher.principalId().is_some()
+                && publisher.principalId() != row.get::<Option<&str>, _>("principalId")
+            {
+                return Err(missing());
+            }
             if row.get::<i64, _>("version") as u64 != request.expectedVersion
                 || row.get::<&str, _>("state") != "paused"
                 || definition.revision != row.get::<i64, _>("revision") as u64 + 1
@@ -124,7 +166,7 @@ impl Store {
                 return Err(conflict());
             }
             sqlx::query("UPDATE triggers SET revision=?,version=version+1,principalId=?,nextNominalMs=NULL,nextDueMs=NULL,error=NULL,updatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?")
-                .bind(definition.revision as i64).bind(principal).bind(&definition.id).execute(&mut **transaction).await.map_err(database)?;
+                .bind(definition.revision as i64).bind(publisher.principalId()).bind(&definition.id).execute(&mut **transaction).await.map_err(database)?;
         } else {
             if request.expectedVersion != 0 || definition.revision != 1 {
                 return Err(conflict());
@@ -142,13 +184,13 @@ impl Store {
             }
             sqlx::query("INSERT INTO triggers(id,revision,version,state,principalId) VALUES(?,1,1,'paused',?)")
                 .bind(&definition.id)
-                .bind(principal)
+                .bind(publisher.principalId())
                 .execute(&mut **transaction)
                 .await
                 .map_err(database)?;
         }
-        sqlx::query("INSERT INTO triggerDefinitions(triggerId,revision,body,dependencyDigest,tzdbVersion) VALUES(?,?,?,?,?)")
-            .bind(&definition.id).bind(definition.revision as i64).bind(encode(definition)?).bind(dependency).bind(tzdb).execute(&mut **transaction).await.map_err(database)?;
+        sqlx::query("INSERT INTO triggerDefinitions(triggerId,revision,body,dependencyDigest,tzdbVersion,publisher) VALUES(?,?,?,?,?,?)")
+            .bind(&definition.id).bind(definition.revision as i64).bind(encode(definition)?).bind(dependency).bind(tzdb).bind(encode(publisher)?).execute(&mut **transaction).await.map_err(database)?;
         let _guard = transaction.commit().await.map_err(database)?;
         self.trigger(&definition.id).await
     }

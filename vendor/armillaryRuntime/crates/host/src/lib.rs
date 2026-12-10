@@ -51,6 +51,7 @@ mod memoryOperations;
 mod memoryQuery;
 mod modelCalls;
 mod notes;
+mod pages;
 mod principals;
 mod probes;
 mod recipeCatalog;
@@ -64,10 +65,12 @@ pub use armillaryDrivers::research::network::{
     Egress as ResearchEgress, EgressMode as ResearchEgressMode, Resolver as ResearchResolver,
 };
 mod skills;
+mod taskMemo;
 mod sourceContext;
 pub use crons::SessionCronConfig;
 mod approvalModes;
 mod compactionSettings;
+mod executionEntry;
 mod executionNode;
 mod jobs;
 mod permissionRules;
@@ -212,7 +215,14 @@ impl Host {
         models.extend(modelDrivers);
         let driver = Arc::new(ModelDrivers::new(transport, models)?);
         let notes = notes::Notes::new(&config.dataDir);
-        additional.push(Arc::new(armillaryDrivers::capabilities::Markdown {
+        additional.push(Arc::new(armillaryDrivers::capabilities::NoteDriver {
+            source: armillaryDrivers::capabilities::Markdown,
+            folders: notes.clone(),
+        }));
+        additional.push(Arc::new(armillaryDrivers::capabilities::NoteDriver {
+            source: armillaryDrivers::capabilities::Notion {
+                transport: driver.transport.clone(),
+            },
             folders: notes.clone(),
         }));
         let (capabilities, comfy) = capabilities::assemble(&driver, &store, additional)?;
@@ -394,6 +404,7 @@ impl Host {
         self.startMemoryIndex();
         self.startMemoryQueries();
         self.startNotes();
+        self.startPages();
         self.startProbes();
         self.startMemoryCleanup();
         self.startContributionExpiry();

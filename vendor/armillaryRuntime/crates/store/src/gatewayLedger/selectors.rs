@@ -39,8 +39,8 @@ async fn validateLink(
     if value.owner != call.spec.intent.owner
         || call.spec.intent.consumer != expectedConsumer
         || call.spec.intent.purpose != GatewayPurpose::Generate
-        || call.spec.route.is_some()
-        || call.spec.selectionId.is_some()
+        || call.spec.route.is_none()
+        || call.spec.selectionId.is_none()
         || target.reference
             != (VersionRef {
                 id: binding.id.clone(),

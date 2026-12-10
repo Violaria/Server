@@ -65,6 +65,65 @@ pub(super) async fn source(
     }
 }
 
+async fn agentAuthority(
+    transaction: &mut Transaction<'_, Sqlite>,
+    session: &str,
+    origin: &AgentOrigin,
+    caller: Option<&armillaryCore::principals::Caller>,
+) -> Result<(Option<String>, Option<String>)> {
+    let row = match (origin, caller) {
+        (AgentOrigin::Host(_), Some(caller)) => {
+            return Ok((
+                Some(encode(&caller.actor())?),
+                caller.access().map(encode).transpose()?,
+            ));
+        }
+        (AgentOrigin::Host(_), None) => {
+            let principal: Option<String> =
+                sqlx::query_scalar("SELECT principalId FROM sessions WHERE id=?")
+                    .bind(session)
+                    .fetch_one(&mut **transaction)
+                    .await
+                    .map_err(database)?;
+            if principal.is_some() {
+                return Err(Fault::new(
+                    "auth.scopeMissing",
+                    "Operator admission requires a credential",
+                ));
+            }
+            return Ok((
+                Some(encode(
+                    &armillaryCore::principals::Caller::LocalOwner.actor(),
+                )?),
+                None,
+            ));
+        }
+        (AgentOrigin::Run(parent), None) => {
+            sqlx::query("SELECT authority,admittedAccess FROM runs WHERE id=? AND sessionId=?")
+                .bind(&parent.runId)
+                .bind(session)
+                .fetch_one(&mut **transaction)
+                .await
+                .map_err(database)?
+        }
+        (AgentOrigin::Execution(parent), None) => sqlx::query(
+            "SELECT authority,admittedAccess FROM agentExecutions WHERE id=? AND sessionId=?",
+        )
+        .bind(&parent.executionId)
+        .bind(session)
+        .fetch_one(&mut **transaction)
+        .await
+        .map_err(database)?,
+        _ => {
+            return Err(Fault::new(
+                "agent.permission",
+                "An operator cannot supply a parent execution",
+            ));
+        }
+    };
+    Ok((row.get("authority"), row.get("admittedAccess")))
+}
+
 impl Store {
     pub async fn acceptedAgent(
         &self,
@@ -84,6 +143,15 @@ impl Store {
         session: &str,
         keyValue: &str,
         request: &AgentStartRequest,
+    ) -> Result<AgentAcceptance> {
+        self.acceptAgentFrom(session, keyValue, request, None).await
+    }
+    pub async fn acceptAgentFrom(
+        &self,
+        session: &str,
+        keyValue: &str,
+        request: &AgentStartRequest,
+        caller: Option<&armillaryCore::principals::Caller>,
     ) -> Result<AgentAcceptance> {
         key(keyValue)?;
         validate("AgentStartRequest", &json!(request)).map_err(agents::invalid)?;
@@ -112,6 +180,9 @@ impl Store {
         }
         let child = agents::childSnapshot(&parent, &request.agent, &request.budget)?;
         requireAgentCapacity(&mut transaction, session, request, policy).await?;
+        if let Some(team) = &request.team {
+            teams::requireTeam(&mut transaction, session, team).await?;
+        }
         let inputSkill = armillaryCore::skills::selected(
             &child,
             &request.input,
@@ -185,6 +256,7 @@ impl Store {
             id: id(),
             sessionId: session.into(),
             name: request.name.clone(),
+            team: request.team.clone(),
             parentAgentId: parentIdentity.as_ref().map(|parent| parent.id.clone()),
             alias: request.agent.clone(),
             definition: policy
@@ -239,9 +311,11 @@ impl Store {
         .execute(&mut **transaction)
         .await
         .map_err(database)?;
+        let (authority, access) =
+            agentAuthority(&mut transaction, session, &request.origin, caller).await?;
         let (kind, origin) = originParts(&request.origin);
-        sqlx::query("INSERT INTO agentExecutions(id,agentId,sessionId,state,originKind,originId,body) VALUES(?,?,?,'queued',?,?,?)")
-            .bind(&execution.id).bind(&identity.id).bind(session).bind(kind).bind(origin).bind(encode(&execution)?)
+        sqlx::query("INSERT INTO agentExecutions(id,agentId,sessionId,state,originKind,originId,body,authority,admittedAccess) VALUES(?,?,?,'queued',?,?,?,?,?)")
+            .bind(&execution.id).bind(&identity.id).bind(session).bind(kind).bind(origin).bind(encode(&execution)?).bind(authority).bind(access)
             .execute(&mut **transaction).await.map_err(database)?;
         for mut message in sourceMessages {
             message.id = format!("fork:{}", digest(message.id.as_bytes()));
@@ -454,6 +528,17 @@ impl Store {
         keyValue: &str,
         request: &AgentContinueRequest,
     ) -> Result<AgentAcceptance> {
+        self.continueAgentFrom(session, agent, keyValue, request, None)
+            .await
+    }
+    pub async fn continueAgentFrom(
+        &self,
+        session: &str,
+        agent: &str,
+        keyValue: &str,
+        request: &AgentContinueRequest,
+        caller: Option<&armillaryCore::principals::Caller>,
+    ) -> Result<AgentAcceptance> {
         key(keyValue)?;
         validate("AgentContinueRequest", &json!(request)).map_err(agents::invalid)?;
         if request.input.len() > crate::limits::AGENT_INPUT_BYTES {
@@ -543,9 +628,11 @@ impl Store {
             resultText: None,
             error: None,
         };
+        let (authority, access) =
+            agentAuthority(&mut transaction, session, &request.origin, caller).await?;
         let (kind, origin) = originParts(&request.origin);
-        sqlx::query("INSERT INTO agentExecutions(id,agentId,sessionId,state,originKind,originId,body) VALUES(?,?,?,'queued',?,?,?)")
-            .bind(&execution.id).bind(agent).bind(session).bind(kind).bind(origin).bind(encode(&execution)?).execute(&mut **transaction).await.map_err(database)?;
+        sqlx::query("INSERT INTO agentExecutions(id,agentId,sessionId,state,originKind,originId,body,authority,admittedAccess) VALUES(?,?,?,'queued',?,?,?,?,?)")
+            .bind(&execution.id).bind(agent).bind(session).bind(kind).bind(origin).bind(encode(&execution)?).bind(authority).bind(access).execute(&mut **transaction).await.map_err(database)?;
         // Queued messages predate this explicit continuation. Consume their
         // bounded pages in the acceptance transaction, before its new instruction.
         while super::inbox::consumeTransaction(

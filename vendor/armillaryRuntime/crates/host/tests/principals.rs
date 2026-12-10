@@ -12,12 +12,20 @@ fn access(value: Value) -> PrincipalAccess {
 async fn sessionWriteScopeDoesNotGrantJobInteraction() {
     let (_dir, host) = host().await;
     let caller = Caller::Principal {
+        keyId: None,
         id: "writer".into(),
         access: access(json!({
             "scopes":["sessions:read","sessions:write"],
             "grants":{"models":{"kind":"all"},"recipes":{"kind":"all"},"workspaces":{"kind":"all"}}
         })),
     };
+    assert_eq!(
+        host.setPrincipalStatus(&caller, "writer", PrincipalStatus::Disabled)
+            .await
+            .unwrap_err()
+            .code,
+        "auth.scopeMissing"
+    );
     let request = JobInteractionRequest {
         sequence: "1".into(),
         operation: json!({"kind":"input","data":"YQ=="}),
@@ -58,7 +66,7 @@ async fn keysAuthenticateWithinTheirPrincipalAndEndByRevocationExpiryOrDisableme
     )
     .await
     .unwrap();
-    let laptop = access(json!({"scopes":["models:read"],
+    let laptop = access(json!({"scopes":["principals:write","models:read"],
         "grants":{"models":{"kind":"ids","ids":["fast"]},"recipes":{"kind":"ids","ids":[]},"workspaces":{"kind":"ids","ids":[]}}}));
     let issued = host
         .createKey(
@@ -76,7 +84,7 @@ async fn keysAuthenticateWithinTheirPrincipalAndEndByRevocationExpiryOrDisableme
     assert_eq!(issued.key.status, KeyStatus::Active);
     let (caller, identity) = host.authenticate(&issued.secret).await.unwrap();
     assert_eq!(caller.principalId(), Some("operator"));
-    assert_eq!(identity.access.scopes, vec![Scope::ModelsRead]);
+    assert_eq!(identity.access.scopes, laptop.scopes);
     assert!(caller.allows(armillaryCore::principals::Resource::Models, "fast"));
     assert!(!caller.allows(armillaryCore::principals::Resource::Models, "reasoning"));
     assert!(
@@ -144,18 +152,33 @@ async fn keysAuthenticateWithinTheirPrincipalAndEndByRevocationExpiryOrDisableme
         "auth.keyExpired"
     );
 
-    host.setPrincipalStatus("operator", PrincipalStatus::Disabled)
-        .await
-        .unwrap();
+    host.setPrincipalStatus(
+        &armillaryHost::Caller::LocalOwner,
+        "operator",
+        PrincipalStatus::Disabled,
+    )
+    .await
+    .unwrap();
     assert_eq!(
         host.authenticate(&issued.secret).await.unwrap_err().code,
         "auth.principalDisabled"
     );
-    host.setPrincipalStatus("operator", PrincipalStatus::Active)
+    host.setPrincipalStatus(
+        &armillaryHost::Caller::LocalOwner,
+        "operator",
+        PrincipalStatus::Active,
+    )
+    .await
+    .unwrap();
+    host.authenticate(&issued.secret).await.unwrap();
+    let revoked = host
+        .revokeKey(
+            &armillaryHost::Caller::LocalOwner,
+            "operator",
+            &issued.key.keyId,
+        )
         .await
         .unwrap();
-    host.authenticate(&issued.secret).await.unwrap();
-    let revoked = host.revokeKey("operator", &issued.key.keyId).await.unwrap();
     assert_eq!(revoked.status, KeyStatus::Revoked);
     assert_eq!(
         host.authenticate(&issued.secret).await.unwrap_err().code,
@@ -218,7 +241,9 @@ async fn aKeyIdReauthenticatesWithoutItsSecretAndEndsWithTheKey() {
         .unwrap();
     let (caller, _) = host.keyCaller(&issued.key.keyId).await.unwrap();
     assert_eq!(caller.principalId(), Some("web"));
-    host.revokeKey("web", &issued.key.keyId).await.unwrap();
+    host.revokeKey(&armillaryHost::Caller::LocalOwner, "web", &issued.key.keyId)
+        .await
+        .unwrap();
     assert_eq!(
         host.keyCaller(&issued.key.keyId).await.unwrap_err().code,
         "auth.keyRevoked"

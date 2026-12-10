@@ -1,7 +1,7 @@
 //! The persistent service explicitly enables this supervisor. Foreground Hosts do not.
 use crate::*;
 use armillaryCore::{calendar, digest};
-use armillaryStore::{PendingTriggerFire, TriggerAdmission};
+use armillaryStore::{PendingTriggerFire, TriggerAdmission, TriggerPublisher};
 use serde::{Deserialize, Serialize};
 use std::sync::Weak;
 mod api;
@@ -236,12 +236,43 @@ impl TriggerManager {
         let (snapshot, _) = host
             .triggerSnapshot(&pending.definition, &pending.sessionKey)
             .await?;
+        let caller = match &pending.publisher {
+            Some(TriggerPublisher::LocalOwner) => Caller::LocalOwner,
+            Some(TriggerPublisher::Key { principalId, keyId }) => {
+                let (caller, _) = host.keyCaller(keyId).await?;
+                if caller.principalId() != Some(principalId.as_str()) {
+                    return Err(Fault::new(
+                        "auth.keyInvalid",
+                        "Trigger publisher identity changed",
+                    ));
+                }
+                caller
+            }
+            None => {
+                return Err(Fault::new(
+                    "trigger.invalid",
+                    "Republish this trigger to bind its execution authority",
+                ));
+            }
+        };
+        host.authorizeTrigger(&caller, &pending.definition).await?;
         let session = host.store.createTriggerSession(pending, &snapshot).await?;
         if self.shutdown.is_cancelled() {
             return Err(Fault::new("server.stopping", "Scheduler is stopping"));
         }
         let run = host
-            .startRun(&Caller::LocalOwner, &session, &pending.view.id, request)
+            .startRunFrom(
+                &caller,
+                ExecutionActor::Trigger(TriggerActor {
+                    kind: "trigger".into(),
+                    triggerId: pending.view.triggerId.clone(),
+                    revision: pending.view.revision,
+                    fireId: pending.view.id.clone(),
+                }),
+                &session,
+                &pending.view.id,
+                request,
+            )
             .await?;
         host.store
             .finishTriggerFire(&pending.view.id, Some(&run.id), None)

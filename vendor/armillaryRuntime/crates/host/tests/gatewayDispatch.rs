@@ -139,13 +139,13 @@ impl ModelDriver for Native {
     }
 }
 fn policy() -> GatewayPolicy {
-    serde_json::from_value(json!({"id":"local","revision":1,"maximumLocality":"local","retry":{"maxAttempts":1,"allowFallback":false},"maxQueueMs":100,"maxQueued":8})).unwrap()
+    serde_json::from_value(json!({"id":"local","revision":1,"retry":{"maxAttempts":1,"allowFallback":false},"maxQueueMs":100,"maxQueued":8})).unwrap()
 }
 fn requirements() -> GatewayNativeRequirements {
     serde_json::from_value(json!({"capabilities":["chat"],"profiles":["agent"],"continuationFormats":[],"minimumContextTokens":100})).unwrap()
 }
 fn target(id: &str, model: &str) -> GatewayFrozenModelTarget {
-    serde_json::from_value(json!({"id":id,"kind":"model","model":{"instance":{"id":id,"revision":1,"driver":"native","endpoint":"http://127.0.0.1:1","resourceGroup":"gpu","maxConcurrency":1,"parameters":{}},"binding":{"id":id,"revision":1,"instance":{"id":id,"revision":1},"providerModel":model,"contextTokens":4096,"maxOutputTokens":64,"capabilities":["chat"],"parameters":{"max_tokens":3,"future_vendor_field":{"levels":[1,2,3]}},"recipe":{"version":"1","profile":"agent","runOverridePaths":["/temperature"]}}},"instancePolicy":{"id":id,"revision":1,"instance":{"id":id,"revision":1},"enabled":true,"locality":"local"},"driverDigest":digest(b"native")})).unwrap()
+    serde_json::from_value(json!({"id":id,"kind":"model","model":{"instance":{"id":id,"revision":1,"driver":"native","endpoint":"http://127.0.0.1:1","resourceGroup":"gpu","maxConcurrency":1,"parameters":{}},"binding":{"id":id,"revision":1,"instance":{"id":id,"revision":1},"providerModel":model,"contextTokens":4096,"maxOutputTokens":64,"capabilities":["chat"],"parameters":{"max_tokens":3,"future_vendor_field":{"levels":[1,2,3]}},"recipe":{"version":"1","profile":"agent","runOverridePaths":["/temperature"]}}},"instancePolicy":{"id":id,"revision":1,"instance":{"id":id,"revision":1},"enabled":true},"driverDigest":digest(b"native")})).unwrap()
 }
 /// Point a target at the vLLM Chat Completions API.
 fn vllmTarget(target: &mut GatewayFrozenModelTarget, drivers: &ModelDrivers) {
@@ -227,7 +227,12 @@ fn nativeDrivers(
     drivers.extend(fixtureDriver.map(|driver| driver as Arc<dyn ModelDriver>));
     ModelDrivers::new(transport, drivers).unwrap()
 }
-async fn persistTarget(store: &Store, target: &GatewayFrozenModelTarget) {
+async fn persistTarget(
+    store: &Store,
+    target: &GatewayFrozenModelTarget,
+    policy: &GatewayPolicy,
+    requirements: &GatewayNativeRequirements,
+) {
     store
         .publishConfig("instances", 0, json!(target.model.instance))
         .await
@@ -240,16 +245,133 @@ async fn persistTarget(store: &Store, target: &GatewayFrozenModelTarget) {
         .publishGatewayConfiguration(&publish("instancePolicies", json!(target.instancePolicy)))
         .await
         .unwrap();
+    publishModelRoute(
+        store,
+        &target.model.binding.id,
+        target,
+        policy,
+        requirements,
+    )
+    .await;
 }
-async fn admitAttempt(
+async fn publishModelRoute(
     store: &Store,
+    routeId: &str,
+    target: &GatewayFrozenModelTarget,
+    policy: &GatewayPolicy,
+    requirements: &GatewayNativeRequirements,
+) {
+    store
+        .publishGatewayConfiguration(&publish("policies", json!(policy)))
+        .await
+        .unwrap();
+    let id = &target.id;
+    store.publishGatewayConfiguration(&publish("routes", json!({
+        "id":routeId, "revision":1, "enabled":true, "aliases":[], "strategy":"priority",
+        "policy":{"id":policy.id,"revision":policy.revision}, "requirements":requirements,
+        "candidates":[{"id":id, "target":{"kind":"model","reference":{"id":target.model.binding.id, "revision":target.model.binding.revision}}, "priority":0, "weight":1}]
+    }))).await.unwrap();
+}
+
+async fn fixtureRoute(
+    store: &Store,
+    prepared: &PreparedModel,
+    routeId: &str,
+) -> GatewayRouteSnapshot {
+    let identity = prepared.target();
+    let (kind, reference) = armillaryCore::gateway::targetReference(&identity.target);
+    let route = store.gatewayRouteNamed(routeId).await.unwrap();
+    let GatewayConfiguration::Policies(config) = store
+        .gatewayConfiguration("policies", &route.policy)
+        .await
+        .unwrap()
+    else {
+        panic!("expected the fixture route policy")
+    };
+    let candidate = route.candidates[0].id.clone();
+    let target = GatewayFrozenModelTarget {
+        id: candidate.clone(),
+        kind: "model".into(),
+        model: ResolvedModel {
+            binding: serde_json::from_value(
+                store
+                    .config(kind, &reference.id, reference.revision)
+                    .await
+                    .unwrap(),
+            )
+            .unwrap(),
+            instance: serde_json::from_value(
+                store
+                    .config(
+                        "instances",
+                        &identity.instance.id,
+                        identity.instance.revision,
+                    )
+                    .await
+                    .unwrap(),
+            )
+            .unwrap(),
+        },
+        instancePolicy: store
+            .gatewayInstancePolicy(&identity.instance)
+            .await
+            .unwrap()
+            .unwrap(),
+        driverDigest: identity.driverDigest.clone(),
+    };
+    GatewayRouteSnapshot {
+        route,
+        policy: config.value,
+        targets: vec![GatewayFrozenTarget::Model(target)],
+    }
+}
+async fn fixtureAdmission(
+    store: &Store,
+    prepared: &PreparedModel,
+    snapshot: GatewayRouteSnapshot,
+    intent: GatewayCallIntent,
+    estimates: Vec<QuotaEstimate>,
+    tokens: Option<u64>,
+) -> GatewayAttempt {
+    let candidate = snapshot.route.candidates[0].id.clone();
+    let attemptId = format!("attempt:{}", intent.callId);
+    let nowUnixMs = intent.createdAtUnixMs;
+    prepareRoutedCall(
+        store,
+        &CallSpec {
+            intent,
+            selectionId: None,
+            route: Some(snapshot),
+            fixedTarget: None,
+        },
+        RoutedAdmission {
+            attemptId: &attemptId,
+            candidates: &[CandidateAdmission {
+                id: candidate.clone(),
+                rejection: None,
+            }],
+            estimates,
+            execution: tokens.map(|tokens| ExecutionReservation::ReserveRun {
+                kind: SamplingKind::Main,
+                tokens,
+            }),
+            nowUnixMs,
+            effectiveRequestDigests: BTreeMap::from([(
+                candidate,
+                prepared.effectiveRequestDigest().into(),
+            )]),
+        },
+    )
+    .await
+    .unwrap()
+}
+fn runIntent(
     context: &SessionContext,
     prepared: &PreparedModel,
     id: &str,
     purpose: GatewayPurpose,
-    tokens: Option<u64>,
-) -> GatewayAttempt {
-    let intent = GatewayCallIntent {
+) -> GatewayCallIntent {
+    GatewayCallIntent {
         executionFence: None,
         callId: id.into(),
         owner: GatewayCallOwner::Run(GatewayRunOwner {
@@ -262,59 +384,26 @@ async fn admitAttempt(
         purpose,
         requestDigest: prepared.requestDigest().into(),
         createdAtUnixMs: 1000,
-    };
-    admitIntent(store, prepared, intent, tokens).await
+    }
 }
-async fn admitIntent(
+async fn admitAttempt(
     store: &Store,
+    context: &SessionContext,
     prepared: &PreparedModel,
-    intent: GatewayCallIntent,
+    id: &str,
+    purpose: GatewayPurpose,
     tokens: Option<u64>,
 ) -> GatewayAttempt {
-    let callId = intent.callId.clone();
-    let id = callId.as_str();
-    store
-        .acceptGatewayCall(&CallSpec {
-            selectionId: None,
-            intent,
-            route: None,
-            fixedTarget: Some(prepared.target().clone()),
-        })
-        .await
-        .unwrap();
-    let decision = GatewayRouteDecision {
-        selectionId: None,
-        callId: id.into(),
-        attemptId: format!("attempt:{id}"),
-        consumer: "main".into(),
-        route: None,
-        policy: None,
-        target: prepared.target().clone(),
-        instancePolicy: Some(VersionRef {
-            id: prepared.target().instance.id.clone(),
-            revision: 1,
-        }),
-        selectionOrdinal: 0,
-        candidates: vec![GatewayCandidateDecision {
-            candidateId: "only".into(),
-            state: GatewayCandidateState::Selected,
-            reason: None,
-        }],
-        decidedAtUnixMs: 1000,
-    };
-    store
-        .prepareGatewayAttempt(&Admission {
-            decision,
-            effectiveRequestDigest: Some(prepared.effectiveRequestDigest().into()),
-            estimates: vec![],
-            bound: None,
-            execution: tokens.map(|tokens| ExecutionReservation::ReserveRun {
-                kind: SamplingKind::Main,
-                tokens,
-            }),
-        })
-        .await
-        .unwrap()
+    let (_, binding) = armillaryCore::gateway::targetReference(&prepared.target().target);
+    fixtureAdmission(
+        store,
+        prepared,
+        fixtureRoute(store, prepared, &binding.id).await,
+        runIntent(context, prepared, id, purpose),
+        vec![],
+        tokens,
+    )
+    .await
 }
 struct Events {
     store: Store,
@@ -336,7 +425,7 @@ impl EventSink for Events {
 async fn nativeRenderIsSharedByMeasurementAndGenerationAndJournalCommitsOnce() {
     let (_dir, store, context, drivers, native) = fixture().await;
     let target = target("a", "brain");
-    persistTarget(&store, &target).await;
+    persistTarget(&store, &target, &policy(), &requirements()).await;
     let messages = [textMessage("user", "hello")];
     let prepared = PreparedModel::admit(
         drivers.clone(),
@@ -428,19 +517,17 @@ async fn nativeRenderIsSharedByMeasurementAndGenerationAndJournalCommitsOnce() {
     assert_eq!(bodies[1]["future_vendor_field"]["levels"], json!([1, 2, 3]));
 }
 #[tokio::test]
-async fn everyCandidateChecksNativeParametersProfilesContextAndLocality() {
+async fn everyCandidateChecksNativeParametersProfilesAndContext() {
     let (_dir, _store, context, drivers, _native) = fixture().await;
     let mut targets = vec![];
     for (id, change) in [
         ("good", 0),
-        ("cloud", 1),
         ("profile", 2),
         ("small", 3),
         ("identity", 4),
     ] {
         let mut target = target(id, "brain");
         match change {
-            1 => target.instancePolicy.locality = GatewayLocality::External,
             2 => target.model.binding.recipe.as_mut().unwrap().profile = "other".into(),
             3 => target.model.binding.contextTokens = 99,
             4 => {
@@ -481,7 +568,6 @@ async fn everyCandidateChecksNativeParametersProfilesContextAndLocality() {
             .collect::<Vec<_>>(),
         vec![
             None,
-            Some(GatewayRejection::Locality),
             Some(GatewayRejection::NativeProfile),
             Some(GatewayRejection::Context),
             Some(GatewayRejection::Parameters)
@@ -544,12 +630,8 @@ async fn durableRotationBindsTheSelectedNativeRequestAndItsMeasurement() {
     let (_dir, store, context, drivers, native) = fixture().await;
     let targets = vec![target("a", "brain-one"), target("b", "brain-two")];
     for target in &targets {
-        persistTarget(&store, target).await;
+        persistTarget(&store, target, &policy(), &requirements()).await;
     }
-    store
-        .publishGatewayConfiguration(&publish("policies", json!(policy())))
-        .await
-        .unwrap();
     let targets: Vec<_> = targets
         .into_iter()
         .map(GatewayFrozenTarget::Model)
@@ -641,6 +723,7 @@ async fn durableRotationBindsTheSelectedNativeRequestAndItsMeasurement() {
         prepared.measure(grant).await.unwrap();
         if index == 0 {
             let mut altered = policy();
+            altered.id = "alternate".into();
             altered.maxQueueMs += 1;
             let GatewayFrozenTarget::Model(target) = &snapshot.targets[0] else {
                 panic!()
@@ -658,12 +741,18 @@ async fn durableRotationBindsTheSelectedNativeRequestAndItsMeasurement() {
                 },
             )
             .unwrap();
-            let admitted = admitAttempt(
+            publishModelRoute(&store, "alternate", target, &altered, &requirements()).await;
+            let admitted = fixtureAdmission(
                 &store,
-                &context,
                 &changed,
-                "changed-measure",
-                GatewayPurpose::Measure,
+                fixtureRoute(&store, &changed, "alternate").await,
+                runIntent(
+                    &context,
+                    &changed,
+                    "changed-measure",
+                    GatewayPurpose::Measure,
+                ),
+                vec![],
                 None,
             )
             .await;
@@ -724,7 +813,7 @@ async fn durableRotationBindsTheSelectedNativeRequestAndItsMeasurement() {
 async fn cancellationAfterSendIsUncertainAndRestartNeverResendsIt() {
     let (dir, store, context, drivers, native) = fixture().await;
     let target = target("a", "hang");
-    persistTarget(&store, &target).await;
+    persistTarget(&store, &target, &policy(), &requirements()).await;
     let prepared = PreparedModel::admit(
         drivers.clone(),
         &target,
@@ -818,7 +907,7 @@ async fn cancellationAfterSendIsUncertainAndRestartNeverResendsIt() {
 async fn wrongMeasurementTargetAndInsufficientExecutionReservationCannotGenerate() {
     let (_dir, store, context, drivers, native) = fixture().await;
     let wrongMeasurementTarget = target("bad", "wrong-measurement");
-    persistTarget(&store, &wrongMeasurementTarget).await;
+    persistTarget(&store, &wrongMeasurementTarget, &policy(), &requirements()).await;
     let prepared = PreparedModel::admit(
         drivers.clone(),
         &wrongMeasurementTarget,
@@ -854,7 +943,7 @@ async fn wrongMeasurementTargetAndInsufficientExecutionReservationCannotGenerate
         "gateway.measurementMismatch"
     );
     let target = target("good", "brain");
-    persistTarget(&store, &target).await;
+    persistTarget(&store, &target, &policy(), &requirements()).await;
     let prepared = PreparedModel::admit(
         drivers,
         &target,
@@ -904,7 +993,7 @@ async fn wrongMeasurementTargetAndInsufficientExecutionReservationCannotGenerate
 async fn permitsBelongToTheHostAndSharedCapacityIsNotReacquired() {
     let (_dir, store, context, drivers, _) = fixture().await;
     let target = target("a", "brain");
-    persistTarget(&store, &target).await;
+    persistTarget(&store, &target, &policy(), &requirements()).await;
     let prepared = PreparedModel::admit(
         drivers.clone(),
         &target,
@@ -1043,12 +1132,12 @@ async fn vllmChatDriverRunsUnderGatewayGrantAndStreamIsRecordedBeforeEvents() {
     let mut target = target("chat", "local-brain");
     target.model.instance.endpoint = url;
     vllmTarget(&mut target, &drivers);
-    persistTarget(&store, &target).await;
+    let mut nativeRequirements = requirements();
+    nativeRequirements.profiles.clear();
+    persistTarget(&store, &target, &policy(), &nativeRequirements).await;
     for (metric, rate) in [("input", "0.02"), ("output", "0.04")] {
         store.publishGatewayConfiguration(&publish("prices", json!({"id":metric,"revision":1,"instance":{"id":"chat","revision":1},"metric":metric,"unit":"token","currency":"USD","pricePerUnit":rate,"effectiveFromUnixMs":0,"precision":6}))).await.unwrap();
     }
-    let mut nativeRequirements = requirements();
-    nativeRequirements.profiles.clear();
     let messages = [textMessage("user", "hello")];
     let prepared = PreparedModel::admit(
         drivers,
@@ -1176,7 +1265,7 @@ async fn realEmbeddingAdapterPreservesServiceOwnershipFingerprintAndSharedPermit
         capability: capability.clone(),
         driverDigest: driver.implementationDigest(),
     };
-    let target=GatewayFrozenCapabilityTarget{kind:"capability".into(),id:"embedding".into(),capability:resolved.clone(),instancePolicy:serde_json::from_value(json!({"id":"embed","revision":1,"instance":{"id":"embed","revision":1},"enabled":true,"locality":"local"})).unwrap()};
+    let target=GatewayFrozenCapabilityTarget{kind:"capability".into(),id:"embedding".into(),capability:resolved.clone(),instancePolicy:serde_json::from_value(json!({"id":"embed","revision":1,"instance":{"id":"embed","revision":1},"enabled":true})).unwrap()};
     store
         .publishConfig("instances", 0, json!(instance))
         .await

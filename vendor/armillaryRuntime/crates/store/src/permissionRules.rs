@@ -34,6 +34,7 @@ impl Request<'_> {
             return None;
         }
         covering(rules, self.call, self.preview).map(|view| ApprovalDecider {
+            actor: None,
             kind: "permissionRule".into(),
             setBy: view.createdBy.clone(),
             setAtUnixMs: view.createdAtUnixMs,

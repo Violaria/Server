@@ -24,19 +24,15 @@ async fn realConnectFailureRefundsThenExplicitFallbackUsesSameNativePipeline() {
         chatTarget(&drivers, "closed", closed),
         chatTarget(&drivers, "working", url),
     ];
-    for target in &targets {
-        persistTarget(&store, target).await;
-    }
     let mut policy = policy();
     policy.retry.maxAttempts = 2;
     policy.retry.allowFallback = true;
     policy.retry.backoffMs = Some(0);
-    store
-        .publishGatewayConfiguration(&publish("policies", json!(policy)))
-        .await
-        .unwrap();
     let mut nativeRequirements = requirements();
     nativeRequirements.profiles.clear();
+    for target in &targets {
+        persistTarget(&store, target, &policy, &nativeRequirements).await;
+    }
     let route: GatewayRoute = serde_json::from_value(json!({"id":"resilience","revision":1,"enabled":true,"aliases":[],"strategy":"priority","policy":{"id":"local","revision":1},"requirements":nativeRequirements,"candidates":targets.iter().enumerate().map(|(index,target)|json!({"id":target.id,"target":{"kind":"model","reference":{"id":target.id,"revision":1}},"priority":index,"weight":1})).collect::<Vec<_>>()})).unwrap();
     store
         .publishGatewayConfiguration(&publish("routes", json!(route)))
@@ -215,9 +211,9 @@ async fn http429SettlesAsNotExecutedAndPersistsRetryAfterWithoutAnAutomaticSend(
     // refusal; DeepSeek does.
     let mut target = chatTarget(&drivers, "limited", url);
     nativeTarget(&mut target, &drivers, "DeepSeek");
-    persistTarget(&store, &target).await;
     let mut nativeRequirements = requirements();
     nativeRequirements.profiles.clear();
+    persistTarget(&store, &target, &policy(), &nativeRequirements).await;
     let prepared = PreparedModel::admit(
         drivers,
         &target,

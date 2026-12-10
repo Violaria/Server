@@ -96,7 +96,7 @@ impl Store {
             .beginImmediate(&self.pool)
             .await
             .map_err(database)?;
-        execution::authorize(&mut transaction, &owner).await?;
+        execution::authorize(&mut transaction, &owner, Some(&intent.route.route.id)).await?;
         if let Some(row) = sqlx::query("SELECT request,body FROM gatewayModelSelections WHERE id=?")
             .bind(&intent.id)
             .fetch_optional(&mut **transaction)
@@ -142,6 +142,7 @@ impl Store {
         execution::authorize(
             &mut transaction,
             &authorityIntent(&record.intent, authority)?,
+            Some(&record.intent.route.route.id),
         )
         .await?;
         if record.choice.is_some() {

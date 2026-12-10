@@ -181,7 +181,7 @@ impl Runtime {
                     crate::inference::ModelRequest {
                         context: &scopedContext,
                         messages: &state.messages,
-                        tools: &scopedContext.snapshot.toolDefinitions,
+                        tools: &deferredTools::visible(&scopedContext.snapshot, &state.messages),
                         remainingTokens: reserved,
                     },
                     journal,
@@ -241,11 +241,12 @@ impl Runtime {
                 id: reservation.clone(),
                 tokens: reserved,
             };
+            let tools = deferredTools::visible(&context.snapshot, &state.messages);
             let generation = self.model.generateOwned(
                 crate::inference::ModelRequest {
                     context,
                     messages: &messages,
-                    tools: &context.snapshot.toolDefinitions,
+                    tools: &tools,
                     remainingTokens: reserved,
                 },
                 journal,

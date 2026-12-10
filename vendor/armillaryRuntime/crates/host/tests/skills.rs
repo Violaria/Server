@@ -1,3 +1,5 @@
+#[path = "support/modelRoutes.rs"]
+mod modelRoutes;
 use armillaryHost::{Host, HostConfig};
 use armillaryProtocol::*;
 use axum::{Json, Router, extract::State, http::header, routing::post};
@@ -100,10 +102,15 @@ impl Fixture {
             ),
             (
                 "recipes",
-                json!({"id":"agent","revision":1,"modelBinding":{"id":"brain","revision":1},"skillBindings":{"review":{"id":"review","revision":1},"hidden":{"id":"hidden","revision":1}},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["Skill","Read"],"requireApproval":if approval{vec!["Skill"]}else{vec![]}},"budget":{"maxTurns":4,"maxOutputTokens":2048,"timeoutSeconds":20}}),
+                json!({"id":"agent","revision":1,"modelRoute":{"id":"brain","revision":1},"skillBindings":{"review":{"id":"review","revision":1},"hidden":{"id":"hidden","revision":1}},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["Skill","Read"],"requireApproval":if approval{vec!["Skill"]}else{vec![]}},"budget":{"maxTurns":4,"maxOutputTokens":2048,"timeoutSeconds":20}}),
             ),
         ] {
-            host.publishConfig(kind, 0, body).await.unwrap();
+            if kind == "recipes" {
+                crate::modelRoutes::single(&host.store, "brain", 1).await;
+            }
+            host.publishConfig(&armillaryHost::Caller::LocalOwner, kind, 0, body)
+                .await
+                .unwrap();
         }
         Self {
             _dir: dir,
@@ -190,6 +197,7 @@ async fn pinnedSkillInjectionFollowsWholeBatchAndPreservesPermissions() {
     fixture
         .host
         .publishConfig(
+            &armillaryHost::Caller::LocalOwner,
             "skills",
             1,
             json!({"id":"review","revision":2,"description":"new","content":"NEW BODY"}),
@@ -331,7 +339,7 @@ async fn unsupportedFeaturesAndOversizedSnapshotAreRejected() {
         assert!(
             fixture
                 .host
-                .publishConfig("skills", 0, value)
+                .publishConfig(&armillaryHost::Caller::LocalOwner, "skills", 0, value)
                 .await
                 .is_err()
         );
@@ -340,7 +348,7 @@ async fn unsupportedFeaturesAndOversizedSnapshotAreRejected() {
         json!({"id":"large","revision":1,"description":"large","content":"x".repeat(32768)});
     fixture
         .host
-        .publishConfig("skills", 0, large)
+        .publishConfig(&armillaryHost::Caller::LocalOwner, "skills", 0, large)
         .await
         .unwrap();
     let mut recipe = fixture.host.config("recipes", "agent", 1).await.unwrap();
@@ -348,7 +356,7 @@ async fn unsupportedFeaturesAndOversizedSnapshotAreRejected() {
     recipe["skillBindings"] = json!({"a":{"id":"large","revision":1},"b":{"id":"large","revision":1},"c":{"id":"large","revision":1},"d":{"id":"large","revision":1}});
     fixture
         .host
-        .publishConfig("recipes", 0, recipe)
+        .publishConfig(&armillaryHost::Caller::LocalOwner, "recipes", 0, recipe)
         .await
         .unwrap();
     assert_eq!(
@@ -417,7 +425,7 @@ async fn skillsDoNotResetRunBudget() {
     recipe["budget"]["maxTurns"] = json!(1);
     fixture
         .host
-        .publishConfig("recipes", 1, recipe)
+        .publishConfig(&armillaryHost::Caller::LocalOwner, "recipes", 1, recipe)
         .await
         .unwrap();
     let session = fixture
@@ -498,6 +506,7 @@ async fn explicitInputIsAtomicPinnedAndDoesNotGrantTools() {
     fixture
         .host
         .publishConfig(
+            &armillaryHost::Caller::LocalOwner,
             "skills",
             1,
             json!({"id":"review","revision":2,"description":"Changed","content":"NEW BODY"}),

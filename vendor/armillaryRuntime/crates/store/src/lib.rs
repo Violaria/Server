@@ -23,7 +23,7 @@ use tokio_util::sync::CancellationToken;
 /// listing never materializes a frozen snapshot.
 macro_rules! sessionColumns {
     () => {
-        "id,state,workspaceId,createdAt,seq,lifetime,model,controls,archived,anonymous,\
+        "id,state,workspaceId,createdAt,seq,lifetime,model,controls,archived,anonymous,name,tags,\
 (SELECT json_object('id',w.id,'name',w.name,'branch',w.branch) FROM worktrees w WHERE w.id=sessions.worktreeId) AS worktree,\
 (SELECT json_object('mode',m.mode,'setBy',m.setBy,'setAtUnixMs',m.setAt) FROM sessionApprovalModes m WHERE m.sessionId=sessions.id) AS approvalMode,json_extract(snapshot,'$.recipe.id') AS recipeId,json_extract(snapshot,'$.recipe.revision') AS recipeRevision,\
 CASE WHEN EXISTS (SELECT 1 FROM attentionItems a WHERE a.sessionId=sessions.id AND a.kind IN ('approval','decision','reconcile')) THEN 'waiting' \
@@ -35,7 +35,7 @@ OR EXISTS (SELECT 1 FROM jobs j WHERE j.sessionId=sessions.id AND j.state IN ('q
 /// Columns read by `run_row`; a Run's frozen snapshot is read only by name.
 macro_rules! runColumns {
     () => {
-        "id,sessionId,state,request,settings,error,createdAt,CASE WHEN state='reconcileRequired' THEN (SELECT json_group_array(json(c.intent)) FROM calls c WHERE c.runId=runs.id AND c.effect='reconcile' AND c.result IS NULL) END AS unresolved"
+        "id,sessionId,state,request,settings,error,createdAt,actor,CASE WHEN state='reconcileRequired' THEN (SELECT json_group_array(json(c.intent)) FROM calls c WHERE c.runId=runs.id AND c.effect='reconcile' AND c.result IS NULL) END AS unresolved"
     };
 }
 
@@ -64,19 +64,25 @@ pub use permissionRules::RuleGrant;
 mod hooks;
 mod modelCalls;
 mod principals;
+mod runEffects;
+use runEffects::commandActor;
+pub use runEffects::withCommandActor;
 mod runs;
 mod sessionBranches;
 mod sessionHistory;
+mod sessionLabels;
 mod sessionRemoval;
 mod sessionSettings;
 pub use sessionSettings::initialSettings;
 mod sessions;
 mod storedJson;
 mod transaction;
+pub use runs::RunAdmission;
 use runs::*;
 use transaction::*;
 mod activityLog;
 mod agents;
+pub use agents::TeamMember;
 mod automaticCompaction;
 mod budgets;
 mod compaction;
@@ -87,6 +93,7 @@ mod research;
 mod researchCollection;
 mod researchLedger;
 mod summaryProgram;
+mod taskMemo;
 pub use credentials::CredentialVault;
 mod executionReceipts;
 mod gatewayCatalog;
@@ -113,7 +120,7 @@ mod notify;
 pub use notify::{Subscription, Topic};
 mod triggers;
 mod waits;
-pub use triggers::{PendingTriggerFire, TriggerAdmission};
+pub use triggers::{PendingTriggerFire, TriggerAdmission, TriggerPublisher};
 mod workflowBudgets;
 mod workflowIterations;
 mod workflowRetries;
@@ -290,6 +297,46 @@ const MIGRATIONS: &[(i64, &str, storedJson::Rewrite)] = &[
         include_str!("../migrations/memoryIndexReuse.sql"),
         storedJson::Rewrite::None,
     ),
+    (
+        20,
+        include_str!("../migrations/sessionLabels.sql"),
+        storedJson::Rewrite::None,
+    ),
+    (
+        21,
+        include_str!("../migrations/agentTeams.sql"),
+        storedJson::Rewrite::None,
+    ),
+    (
+        22,
+        include_str!("../migrations/gatewayLocality.sql"),
+        storedJson::Rewrite::GatewayLocality,
+    ),
+    (
+        23,
+        include_str!("../migrations/taskMemos.sql"),
+        storedJson::Rewrite::None,
+    ),
+    (
+        24,
+        include_str!("../migrations/executionApprovals.sql"),
+        storedJson::Rewrite::None,
+    ),
+    (
+        25,
+        include_str!("../migrations/triggerPublishers.sql"),
+        storedJson::Rewrite::None,
+    ),
+    (
+        26,
+        include_str!("../migrations/executionActors.sql"),
+        storedJson::Rewrite::None,
+    ),
+    (
+        27,
+        include_str!("../migrations/delegatedAuthority.sql"),
+        storedJson::Rewrite::None,
+    ),
 ];
 pub const SCHEMA_VERSION: u64 = MIGRATIONS[MIGRATIONS.len() - 1].0 as u64;
 
@@ -447,5 +494,74 @@ impl Store {
             sessionId: sessionId.into(),
             runId: runId.into(),
         })
+    }
+}
+
+#[cfg(test)]
+mod migrationTests {
+    use super::*;
+
+    #[tokio::test]
+    async fn releasedTaskMemoDatabaseUpgradesWithItsPendingApproval() {
+        let dir = tempfile::tempdir().unwrap();
+        let options = SqliteConnectOptions::new()
+            .filename(dir.path().join("armillarium.sqlite3"))
+            .create_if_missing(true);
+        let mut db = SqliteConnection::connect_with(&options).await.unwrap();
+        for &(step, sql, _) in MIGRATIONS.iter().take_while(|step| step.0 <= 23) {
+            sqlx::raw_sql(sql).execute(&mut db).await.unwrap();
+            sqlx::query(&format!("PRAGMA user_version={step}"))
+                .execute(&mut db)
+                .await
+                .unwrap();
+        }
+        sqlx::raw_sql("INSERT INTO taskMemos VALUES ('ws',7,'memo');
+          INSERT INTO triggers(id,revision,version,state) VALUES ('legacy',1,1,'paused');
+          INSERT INTO triggerDefinitions(triggerId,revision,body,dependencyDigest,tzdbVersion) VALUES ('legacy',1,'{}','hash','tz');
+          INSERT INTO sessions(id,state,workspaceId,snapshot) VALUES ('s','active','ws','{}');
+          INSERT INTO runs(id,sessionId,state,request,snapshot,idemKey,requestHash) VALUES ('r','s','awaitingPermission','{}','{}','i','h');
+          INSERT INTO approvals(id,sessionId,runId,callId,body,state) VALUES ('a','s','r','c','{}','pending');")
+            .execute(&mut db).await.unwrap();
+        assert_eq!(MIGRATIONS[23].0, 24);
+        // Step 24 must convert the released approval before any subsequent step runs.
+        sqlx::raw_sql(MIGRATIONS[23].1)
+            .execute(&mut db)
+            .await
+            .unwrap();
+        let owner: String =
+            sqlx::query_scalar("SELECT ownerKind FROM executionApprovals WHERE id='a'")
+                .fetch_one(&mut db)
+                .await
+                .unwrap();
+        assert_eq!(owner, "run");
+        sqlx::query("PRAGMA user_version=24")
+            .execute(&mut db)
+            .await
+            .unwrap();
+        db.close().await.unwrap();
+        for _ in 0..2 {
+            let store = Store::open(dir.path()).await.unwrap();
+            let memo: (i64, String) =
+                sqlx::query_as("SELECT revision,body FROM taskMemos WHERE workspaceId='ws'")
+                    .fetch_one(&store.pool)
+                    .await
+                    .unwrap();
+            assert_eq!(memo, (7, "memo".to_owned()));
+            let state: String = sqlx::query_scalar(
+                "SELECT state FROM approvals WHERE id='a' AND runId='r' AND callId='c'",
+            )
+            .fetch_one(&store.pool)
+            .await
+            .unwrap();
+            assert_eq!(state, "pending");
+            let publisher: Option<String> = sqlx::query_scalar(
+                "SELECT publisher FROM triggerDefinitions WHERE triggerId='legacy' AND revision=1",
+            )
+            .fetch_one(&store.pool)
+            .await
+            .unwrap();
+            assert!(publisher.is_none());
+            store.close().await;
+        }
     }
 }

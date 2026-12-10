@@ -8,6 +8,33 @@ pub struct CapabilityOutput {
     pub artifacts: Vec<ArtifactRef>,
 }
 
+/// Preserves provider-reported usage before fetching an expiring media object.
+#[async_trait]
+pub trait CapabilityUsageSink: Send + Sync {
+    async fn observe(&self, usage: &GatewayUsage) -> Result<()>;
+}
+
+/// Provider-created media tasks. Only submit may start a billable operation.
+#[async_trait]
+pub trait RemoteCapabilityDriver: Send + Sync {
+    async fn submit(
+        &self,
+        context: &SessionContext,
+        binding: &ResolvedCapability,
+        input: &Value,
+    ) -> Result<String>;
+    async fn retrieve(
+        &self,
+        context: &SessionContext,
+        binding: &ResolvedCapability,
+        callId: &str,
+        input: &Value,
+        remoteId: &str,
+        usage: &dyn CapabilityUsageSink,
+    ) -> Result<CapabilityOutput>;
+    async fn cancel(&self, binding: &ResolvedCapability, remoteId: &str) -> Result<()>;
+}
+
 #[async_trait]
 pub trait CapabilityDriver: Send + Sync {
     fn manifest(&self) -> DriverManifest;
@@ -63,6 +90,9 @@ pub trait CapabilityDriver: Send + Sync {
             quantities: vec![],
             raw: None,
         }
+    }
+    fn remote(&self) -> Option<&dyn RemoteCapabilityDriver> {
+        None
     }
     fn jobOnly(&self) -> bool {
         false

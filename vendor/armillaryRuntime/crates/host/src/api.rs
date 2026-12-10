@@ -79,7 +79,22 @@ impl Host {
     ) -> Result<SessionView> {
         let _command = self.sessions.lock(session).await;
         self.reach(caller, session).await?;
-        self.store.fileSession(session, archived).await
+        armillaryStore::withCommandActor(caller.actor(), async {
+            self.store.fileSession(session, archived).await
+        })
+        .await
+    }
+    pub async fn labelSession(
+        &self,
+        caller: &Caller,
+        session: &str,
+        labels: armillaryProtocol::SessionLabels,
+    ) -> Result<SessionView> {
+        armillaryProtocol::validate("SessionLabels", &serde_json::json!(&labels))
+            .map_err(|_| Fault::new("request.invalid", "Invalid Session labels"))?;
+        let _command = self.sessions.lock(session).await;
+        self.reach(caller, session).await?;
+        self.store.labelSession(session, &labels).await
     }
     pub async fn deleteSession(&self, caller: &Caller, session: &str) -> Result<()> {
         let _command = self.sessions.lock(session).await;
@@ -160,17 +175,25 @@ impl Host {
         approval: &str,
         request: &ApprovalDecision,
     ) -> Result<ApprovalView> {
+        if !caller.hasScope(&Scope::ApprovalsWrite) {
+            return Err(Fault::new(
+                "auth.scopeMissing",
+                "Deciding an approval requires approvals:write",
+            ));
+        }
         self.reachApproval(caller, approval).await?;
         validateInput("ApprovalDecision", request)?;
         let grant = crate::permissionRules::grant(caller, request)?;
-        self.store
-            .decideGrantingApproval(
+        armillaryStore::withCommandActor(
+            caller.actor(),
+            self.store.decideGrantingApproval(
                 approval,
                 &request.decision,
                 request.previewDigest.as_deref(),
                 grant.as_ref(),
-            )
-            .await
+            ),
+        )
+        .await
     }
     /// Resolves the Run's calls of unknown outcome.
     pub async fn resolveRun(
@@ -181,9 +204,12 @@ impl Host {
     ) -> Result<RunView> {
         self.reachRun(caller, run).await?;
         validateInput("RunResolution", resolution)?;
-        self.store
-            .resolveRun(run, &resolution.outcome, resolution.note.as_deref())
-            .await
+        armillaryStore::withCommandActor(
+            caller.actor(),
+            self.store
+                .resolveRun(run, &resolution.outcome, resolution.note.as_deref()),
+        )
+        .await
     }
     pub async fn reconcile(
         &self,
@@ -194,7 +220,10 @@ impl Host {
     ) -> Result<RunView> {
         self.reachRun(caller, run).await?;
         validateInput("ToolResult", result)?;
-        self.store.reconcile(run, result, note).await
+        armillaryStore::withCommandActor(caller.actor(), async {
+            self.store.reconcile(run, result, note).await
+        })
+        .await
     }
     pub async fn jobs(
         &self,
@@ -221,11 +250,14 @@ impl Host {
     }
     pub async fn cancelJob(&self, caller: &Caller, session: &str, id: &str) -> Result<JobView> {
         self.reach(caller, session).await?;
-        if let Some(jobs) = &self.tools.jobs {
-            jobs.cancel(session, id).await
-        } else {
-            self.store.requestJobCancel(session, id).await
-        }
+        armillaryStore::withCommandActor(caller.actor(), async {
+            if let Some(jobs) = &self.tools.jobs {
+                jobs.cancel(session, id).await
+            } else {
+                self.store.requestJobCancel(session, id).await
+            }
+        })
+        .await
     }
     pub async fn observeJob(
         &self,
@@ -268,13 +300,16 @@ impl Host {
             .as_ref()
             .ok_or_else(|| Fault::new("job.disabled", "Jobs are not configured"))?;
         let preview = jobs.prepareInteraction(session, id, request).await?;
-        jobs.interactPrepared(
-            session,
-            id,
-            &format!("operator:{}", caller.owner()),
-            request,
-            &preview,
-        )
+        armillaryStore::withCommandActor(caller.actor(), async {
+            jobs.interactPrepared(
+                session,
+                id,
+                &format!("operator:{}", caller.owner()),
+                request,
+                &preview,
+            )
+            .await
+        })
         .await
     }
     pub async fn workflowActivities(
@@ -338,7 +373,10 @@ impl Host {
         if self.shutdown.is_cancelled() {
             return Err(Fault::new("server.stopping", "Host is stopping"));
         }
-        self.store.signalWorkflow(session, job, request).await
+        armillaryStore::withCommandActor(caller.actor(), async {
+            self.store.signalWorkflow(session, job, request).await
+        })
+        .await
     }
     pub async fn resumeWorkflow(
         &self,
@@ -351,12 +389,15 @@ impl Host {
         if self.shutdown.is_cancelled() {
             return Err(Fault::new("server.stopping", "Host is stopping"));
         }
-        self.tools
-            .jobs
-            .as_ref()
-            .ok_or_else(|| Fault::new("workflow.disabled", "Workflow Jobs are not configured"))?
-            .resume(session, id)
-            .await
+        armillaryStore::withCommandActor(caller.actor(), async {
+            self.tools
+                .jobs
+                .as_ref()
+                .ok_or_else(|| Fault::new("workflow.disabled", "Workflow Jobs are not configured"))?
+                .resume(session, id)
+                .await
+        })
+        .await
     }
     pub async fn reconcileWorkflowActivity(
         &self,
@@ -367,9 +408,12 @@ impl Host {
         request: &WorkflowReconcileRequest,
     ) -> Result<WorkflowActivity> {
         self.reach(caller, session).await?;
-        self.store
-            .reconcileWorkflowActivity(session, job, sequence, request)
-            .await
+        armillaryStore::withCommandActor(caller.actor(), async {
+            self.store
+                .reconcileWorkflowActivity(session, job, sequence, request)
+                .await
+        })
+        .await
     }
     pub async fn reconcileJob(
         &self,
@@ -379,7 +423,10 @@ impl Host {
         request: &JobReconcileRequest,
     ) -> Result<JobView> {
         self.reach(caller, session).await?;
-        self.store.reconcileJob(session, id, request).await
+        armillaryStore::withCommandActor(caller.actor(), async {
+            self.store.reconcileJob(session, id, request).await
+        })
+        .await
     }
     pub async fn configs(&self, kind: &str) -> Result<Vec<Value>> {
         self.store.configs(kind).await
@@ -395,13 +442,21 @@ impl Host {
         id: &str,
         expected: u64,
     ) -> Result<ConfigDeletion> {
+        caller.requireScope(&Scope::ConfigurationWrite)?;
         let actor = match caller {
             Caller::LocalOwner => None,
             Caller::Principal { id, .. } => Some(id.as_str()),
         };
         self.store.deleteConfig(kind, id, expected, actor).await
     }
-    pub async fn publishConfig(&self, kind: &str, expected: u64, body: Value) -> Result<Value> {
+    pub async fn publishConfig(
+        &self,
+        caller: &Caller,
+        kind: &str,
+        expected: u64,
+        body: Value,
+    ) -> Result<Value> {
+        caller.requireScope(&Scope::ConfigurationWrite)?;
         self.validateConfiguration(kind, &body).await?;
         self.store.publishConfig(kind, expected, body).await
     }

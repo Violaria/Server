@@ -148,30 +148,35 @@ impl Store {
     pub async fn acceptModelCall(
         &self,
         id: &str,
-        principal: &str,
+        caller: &armillaryCore::principals::Caller,
         key: &str,
         model: &str,
         request: &ModelCallRequest,
         target: &ModelCallTarget,
     ) -> Result<(ModelCall, bool)> {
+        let principal = caller.owner();
         crate::requireIdempotencyKey(key)?;
         armillaryProtocol::validate("ModelCallRequest", &json!(request))
             .map_err(|error| Fault::new("request.invalid", error))?;
         let hash = digest(encode(&json!([model, request]))?.as_bytes());
         let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        if let Some(existing) = sqlx::query_scalar::<_, String>(
-            "SELECT id FROM modelCalls WHERE principalId=? AND idemKey=?",
-        )
-        .bind(principal)
-        .bind(key)
-        .fetch_optional(&mut **transaction)
-        .await
-        .map_err(database)?
+        if let Some(existing) =
+            sqlx::query("SELECT id,requestHash FROM modelCalls WHERE principalId=? AND idemKey=?")
+                .bind(principal)
+                .bind(key)
+                .fetch_optional(&mut **transaction)
+                .await
+                .map_err(database)?
         {
-            drop(transaction);
-            return Ok((self.modelCall(principal, &existing).await?, false));
+            if existing.get::<&str, _>("requestHash") != hash {
+                return Err(Fault::new(
+                    "idempotency.conflict",
+                    "Idempotency key was used with a different request",
+                ));
+            }
+            return Ok((loadCall(&mut transaction, existing.get("id")).await?, false));
         }
-        sqlx::query("INSERT INTO modelCalls(id,principalId,idemKey,requestHash,model,request,status,target,afterCallId) VALUES(?,?,?,?,?,?,'queued',?,?)")
+        sqlx::query("INSERT INTO modelCalls(id,principalId,idemKey,requestHash,model,request,status,target,afterCallId,authority,admittedAccess) VALUES(?,?,?,?,?,?,'queued',?,?,?,?)")
             .bind(id)
             .bind(principal)
             .bind(key)
@@ -180,6 +185,8 @@ impl Store {
             .bind(encode(request)?)
             .bind(encode(target)?)
             .bind(&request.after)
+            .bind(encode(&caller.actor())?)
+            .bind(caller.access().map(encode).transpose()?)
             .execute(&mut **transaction)
             .await
             .map_err(database)?;

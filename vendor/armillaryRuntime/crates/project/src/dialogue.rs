@@ -40,10 +40,16 @@ impl Dialogue {
         messages
     }
     /// What the operator wrote and which tools the model called, oldest first. The first
-    /// block of an operator message is their own words; the rest is gathered for them.
-    pub fn transcript(&self) -> Vec<Value> {
+    /// block of an operator message is their own words; the rest is gathered for them. In the
+    /// model's newest message, `next` and the calls after it have not run yet and are left out.
+    pub fn transcript(&self, next: &str) -> Vec<Value> {
         let mut entries = Vec::new();
+        let newest = self
+            .pending
+            .iter()
+            .rfind(|message| message.role == "assistant");
         for message in self.turns.iter().flatten().chain(&self.pending) {
+            let current = newest.is_some_and(|newest| std::ptr::eq(newest, message));
             if message.role == "user" {
                 if let Some(text) = message.blocks.first().and_then(|block| block.text.as_ref()) {
                     entries.push(json!({"operator":text}));
@@ -53,6 +59,7 @@ impl Dialogue {
                     .blocks
                     .iter()
                     .filter_map(|block| block.toolCall.as_ref())
+                    .take_while(|call| !current || call.id != next)
                 {
                     entries.push(json!({"tool":call.name,"arguments":call.arguments}));
                 }

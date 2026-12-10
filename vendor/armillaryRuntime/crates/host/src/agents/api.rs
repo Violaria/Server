@@ -93,10 +93,13 @@ impl Host {
         request: &AgentReconcileRequest,
     ) -> Result<AgentExecution> {
         self.reach(caller, session).await?;
-        self.store
-            .reconcileAgentActivityKeyed(session, agent, execution, key, request)
-            .await?;
-        self.store.agentExecution(session, agent, execution).await
+        armillaryStore::withCommandActor(caller.actor(), async {
+            self.store
+                .reconcileAgentActivityKeyed(session, agent, execution, key, request)
+                .await?;
+            self.store.agentExecution(session, agent, execution).await
+        })
+        .await
     }
     pub async fn agentApproval(
         &self,
@@ -120,12 +123,21 @@ impl Host {
         id: &str,
         request: &ApprovalDecision,
     ) -> Result<AgentApprovalView> {
+        if !caller.hasScope(&Scope::ApprovalsWrite) {
+            return Err(Fault::new(
+                "auth.scopeMissing",
+                "Deciding an approval requires approvals:write",
+            ));
+        }
         self.reach(caller, session).await?;
         armillaryProtocol::validate("ApprovalDecision", &json!(request))
             .map_err(|error| Fault::new("request.invalid", error))?;
         let grant = crate::permissionRules::grant(caller, request)?;
-        self.store
-            .decideAgentApproval(session, agent, execution, id, request, grant.as_ref())
-            .await
+        armillaryStore::withCommandActor(
+            caller.actor(),
+            self.store
+                .decideAgentApproval(session, agent, execution, id, request, grant.as_ref()),
+        )
+        .await
     }
 }

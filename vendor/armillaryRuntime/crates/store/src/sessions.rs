@@ -148,6 +148,7 @@ impl Store {
         let compaction = compaction::latest(&mut transaction, key).await?;
         let automatic = automaticCompaction::status(&mut transaction, key).await?;
         let settings = crate::sessionSettings::settingsTransaction(&mut transaction, key).await?;
+        let taskMemo = crate::taskMemo::latest(&mut transaction, key).await?;
         transaction.commit().await.map_err(database)?;
         let mut value = json!({"cursor":session.cursor,"session":session,"runs":runs,"messages":messages,"approvals":approvals,"configSnapshot":config,"settings":settings});
         if let Some(memory) = memory {
@@ -158,6 +159,9 @@ impl Store {
         }
         if let Some(state) = automatic {
             value["automaticCompaction"] = json!(state);
+        }
+        if let Some(memo) = taskMemo {
+            value["taskMemo"] = json!(memo);
         }
         if let Some((checkpoint, _)) = compaction {
             value["compaction"] = json!(checkpoint);
@@ -243,7 +247,7 @@ impl Store {
             ));
         }
         let rows = sqlx::query(
-            "SELECT sessionId,sequence,runId,callId,kind,payload FROM events WHERE sessionId=? AND sequence>? ORDER BY sequence LIMIT ?",
+            "SELECT sessionId,sequence,runId,callId,kind,payload,actor FROM events WHERE sessionId=? AND sequence>? ORDER BY sequence LIMIT ?",
         )
         .bind(session)
         .bind(i64::try_from(after).map_err(database)?)
@@ -309,6 +313,11 @@ pub(crate) fn sessionRow(row: &SqliteRow) -> Result<SessionView> {
             .get::<Option<String>, _>("controls")
             .map(|text| decode(&text))
             .transpose()?,
+        name: row.get("name"),
+        tags: row
+            .get::<Option<String>, _>("tags")
+            .map(|text| decode(&text))
+            .transpose()?,
         worktree: row
             .get::<Option<String>, _>("worktree")
             .map(|text| decode(&text))
@@ -327,6 +336,10 @@ pub(crate) fn eventRow(row: &SqliteRow) -> Result<Event> {
     let sequence = row.get::<i64, _>("sequence").to_string();
     let session: String = row.get("sessionId");
     Ok(Event {
+        actor: row
+            .get::<Option<&str>, _>("actor")
+            .map(decode)
+            .transpose()?,
         protocolVersion: ProtocolVersion::V2Dot0,
         eventId: format!("{session}:{sequence}"),
         sessionId: session,

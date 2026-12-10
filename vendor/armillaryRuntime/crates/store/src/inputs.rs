@@ -2,6 +2,10 @@ use super::*;
 
 fn inputRow(row: &SqliteRow) -> Result<SessionInput> {
     Ok(SessionInput {
+        actor: row
+            .get::<Option<&str>, _>("actor")
+            .map(decode)
+            .transpose()?,
         id: row.get("id"),
         sessionId: row.get("sessionId"),
         request: decode(&row.get::<String, _>("request"))?,
@@ -86,7 +90,7 @@ impl Store {
         key: &str,
         request: &SessionInputRequest,
     ) -> Result<SessionInput> {
-        self.enqueueInputWithSnapshot(session, key, request, None)
+        self.enqueueInputWithSnapshot(session, key, request, None, None)
             .await
     }
     pub async fn enqueueInputWithSnapshot(
@@ -95,6 +99,7 @@ impl Store {
         key: &str,
         request: &SessionInputRequest,
         current: Option<&SessionSnapshot>,
+        caller: Option<&armillaryCore::principals::Caller>,
     ) -> Result<SessionInput> {
         validate(
             "SessionInputRequest",
@@ -161,8 +166,8 @@ impl Store {
         crate::artifacts::attachmentBlocks(&mut transaction, session, request.attachments.as_ref())
             .await?;
         let id = id();
-        sqlx::query("INSERT INTO sessionInputs(id,sessionId,idemKey,request,state) VALUES(?,?,?,?,'pending')")
-            .bind(&id).bind(session).bind(key).bind(encode(request)?).execute(&mut **transaction).await.map_err(database)?;
+        sqlx::query("INSERT INTO sessionInputs(id,sessionId,idemKey,request,state,actor,authority,admittedAccess) VALUES(?,?,?,?,'pending',?5,?5,?6)")
+            .bind(&id).bind(session).bind(key).bind(encode(request)?).bind(caller.map(|c| encode(&c.actor())).transpose()?).bind(caller.and_then(|c| c.access()).map(encode).transpose()?).execute(&mut **transaction).await.map_err(database)?;
         eventTransaction(
             &mut transaction,
             session,
@@ -216,6 +221,7 @@ impl Store {
         session: &str,
         job: &str,
         now: u64,
+        caller: &armillaryCore::principals::Caller,
     ) -> Result<SessionInput> {
         let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
         let row = sqlx::query("SELECT j.state,j.updatedAt,s.state AS sessionState FROM jobs j JOIN sessions s ON s.id=j.sessionId WHERE j.sessionId=? AND j.id=?")
@@ -283,8 +289,8 @@ impl Store {
             taskId: job.into(),
             nominalUnixMs: now,
         };
-        sqlx::query("INSERT INTO sessionInputs(id,sessionId,idemKey,request,state,source) VALUES(?,?,?,?,'pending',?)")
-            .bind(&identifier).bind(session).bind(&key).bind(encode(&request)?).bind(encode(&source)?)
+        sqlx::query("INSERT INTO sessionInputs(id,sessionId,idemKey,request,state,source,actor,authority,admittedAccess) VALUES(?,?,?,?,'pending',?5,?6,?6,?7)")
+            .bind(&identifier).bind(session).bind(&key).bind(encode(&request)?).bind(encode(&source)?).bind(encode(&caller.actor())?).bind(caller.access().map(encode).transpose()?)
             .execute(&mut **transaction).await.map_err(database)?;
         eventTransaction(
             &mut transaction,
@@ -297,6 +303,30 @@ impl Store {
         .await?;
         transaction.commit().await.map_err(database)?;
         self.input(session, &identifier).await
+    }
+    /// Keep input ordering while batching only submissions with identical credential and grant ceilings.
+    pub async fn nextInputBatch(
+        &self,
+        session: &str,
+    ) -> Result<Option<(armillaryCore::principals::Caller, Vec<SessionInput>)>> {
+        let mut tx = self.pool.begin().await.map_err(database)?;
+        let rows = sqlx::query("SELECT i.*,s.principalId AS owner,s.workspaceId,json_extract(s.snapshot,'$.recipe.id') AS recipe FROM sessionInputs i JOIN sessions s ON s.id=i.sessionId WHERE i.sessionId=? AND i.state='pending' ORDER BY i.ordinal")
+            .bind(session).fetch_all(&mut *tx).await.map_err(database)?;
+        let Some(first) = rows.first() else {
+            return Ok(None);
+        };
+        let caller = crate::runEffects::sessionAuthority(&mut tx, first).await?;
+        let same = |row: &SqliteRow| {
+            ["authority", "admittedAccess"]
+                .iter()
+                .all(|col| row.get::<Option<&str>, _>(*col) == first.get::<Option<&str>, _>(*col))
+        };
+        let items = rows
+            .iter()
+            .take_while(|row| same(row))
+            .map(inputRow)
+            .collect::<Result<Vec<_>>>()?;
+        Ok(Some((caller, items)))
     }
     pub async fn inputSessions(&self) -> Result<Vec<String>> {
         sqlx::query_scalar("SELECT s.id FROM sessions s WHERE s.state='active' AND EXISTS(SELECT 1 FROM sessionInputs i WHERE i.sessionId=s.id AND i.state='pending') AND NOT EXISTS(SELECT 1 FROM inputQueueBlocks b WHERE b.sessionId=s.id) ORDER BY s.rowid")
@@ -363,9 +393,10 @@ impl Store {
                 attemptOf: None,
                 workflow: None,
             },
-            Some(items),
-            None,
-            None,
+            RunAdmission {
+                inputs: Some(items),
+                ..RunAdmission::default()
+            },
         )
         .await
     }
@@ -465,16 +496,31 @@ impl StoreJournal {
         if eligible == 0 {
             return Ok(());
         }
-        let items = sqlx::query(
-            "SELECT * FROM sessionInputs WHERE sessionId=? AND state='pending' ORDER BY ordinal",
+        let rows = sqlx::query(
+            "SELECT i.*, json_extract(i.request,'$.priority') AS priority, ((i.authority IS r.authority OR
+                (i.authority IS NULL AND json_extract(r.authority,'$.kind')='localOwner' AND s.principalId IS NULL))
+                AND i.admittedAccess IS r.admittedAccess) AS sameAuthority
+             FROM sessionInputs i JOIN sessions s ON s.id=i.sessionId
+             JOIN runs r ON r.id=? AND r.sessionId=i.sessionId
+             WHERE i.sessionId=? AND i.state='pending' ORDER BY i.ordinal",
         )
+        .bind(&self.runId)
         .bind(&self.sessionId)
         .fetch_all(&mut **transaction)
         .await
-        .map_err(database)?
-        .iter()
-        .map(inputRow)
-        .collect::<Result<Vec<_>>>()?;
+        .map_err(database)?;
+        // Keep an earlier input from another credential ahead of later inputs from this Run.
+        if rows
+            .iter()
+            .any(|row| row.get::<&str, _>("priority") == "now")
+        {
+            return Ok(());
+        }
+        let items = rows
+            .iter()
+            .take_while(|row| row.get::<bool, _>("sameAuthority"))
+            .map(inputRow)
+            .collect::<Result<Vec<_>>>()?;
         for index in armillaryCore::inputs::selectBatch(&items, true, woke) {
             consumeInputTransaction(
                 &mut transaction,

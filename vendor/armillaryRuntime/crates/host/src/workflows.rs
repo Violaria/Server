@@ -191,50 +191,29 @@ impl NodeExecutor for CapabilityNode {
     }
 }
 pub(crate) struct WorkflowJob(pub Arc<Workflows>);
-fn inputSchema() -> Value {
-    json!({"type":"object","properties":{"workflow":{"type":"string","minLength":1,"maxLength":64},"input":{}},"required":["workflow","input"],"additionalProperties":false})
-}
-#[async_trait]
-impl JobExecutor for WorkflowJob {
-    fn specification(&self) -> JobExecutorSpec {
-        JobExecutorSpec {
-            kind: "escapement".into(),
-            inputSchema: inputSchema(),
-            implementationDigest: digest(b"armillaryEscapementOrchestration"),
-        }
-    }
-    fn specificationFor(&self, snapshot: &SessionSnapshot) -> Option<JobExecutorSpec> {
-        let definitions = snapshot
-            .workflowDefinitions
-            .as_ref()
-            .filter(|definitions| !definitions.is_empty())?;
-        let mut spec = self.specification();
-        spec.inputSchema["properties"]["workflow"]["enum"] =
-            json!(definitions.keys().collect::<Vec<_>>());
-        Some(spec)
-    }
-    async fn prepare(&self, context: &SessionContext, input: &Value) -> Result<JobPlan> {
+impl WorkflowJob {
+    pub(super) fn plan(&self, snapshot: &SessionSnapshot, input: &Value) -> Result<JobPlan> {
         self.0
             .registry
             .schema(&inputSchema())?
             .validate(input)
             .map_err(|error| Fault::new("workflow.input", error.to_string()))?;
-        let definition = self.0.definition(&context.snapshot, input)?;
-        let composition = self.0.registry.plan(definition, &context.snapshot)?;
+        let definition = self.0.definition(snapshot, input)?;
+        let composition = self.0.registry.plan(definition, snapshot)?;
         workflow::bounded(&input["input"])?;
         self.0
             .registry
             .schema(&definition.inputSchema)?
             .validate(&input["input"])
             .map_err(|error| Fault::new("workflow.input", error.to_string()))?;
-        let mut prepared = json!({"definition":definition,"nodes":self.0.registry.identities(definition)?,"capabilities":context.snapshot.capabilityBindings,"composition":composition.prepared(&self.0.registry)?});
+        let mut prepared = json!({"definition":definition,"nodes":self.0.registry.identities(definition)?,"capabilities":snapshot.capabilityBindings,"composition":composition.prepared(&self.0.registry)?});
         // A definition that states no budget may spend the whole grant of its Session.
         let budget = definition.budget.clone().unwrap_or(WorkflowBudget {
-            maxTurns: context.snapshot.recipe.budget.maxTurns,
-            maxOutputTokens: context.snapshot.recipe.budget.maxOutputTokens,
+            maxTurns: snapshot.recipe.budget.maxTurns,
+            maxOutputTokens: snapshot.recipe.budget.maxOutputTokens,
         });
-        if budget.maxTurns > context.snapshot.recipe.budget.maxTurns
-            || budget.maxOutputTokens > context.snapshot.recipe.budget.maxOutputTokens
+        if budget.maxTurns > snapshot.recipe.budget.maxTurns
+            || budget.maxOutputTokens > snapshot.recipe.budget.maxOutputTokens
         {
             return Err(Fault::new(
                 "workflow.budget",
@@ -242,10 +221,7 @@ impl JobExecutor for WorkflowJob {
             ));
         }
         prepared["workflowBudget"] = json!(budget);
-        let dependencies = self
-            .0
-            .registry
-            .dependencies(&composition, &context.snapshot)?;
+        let dependencies = self.0.registry.dependencies(&composition, snapshot)?;
         if dependencies
             .as_object()
             .is_some_and(|object| !object.is_empty())
@@ -273,6 +249,32 @@ impl JobExecutor for WorkflowJob {
             ));
         }
         Ok(plan)
+    }
+}
+fn inputSchema() -> Value {
+    json!({"type":"object","properties":{"workflow":{"type":"string","minLength":1,"maxLength":64},"input":{}},"required":["workflow","input"],"additionalProperties":false})
+}
+#[async_trait]
+impl JobExecutor for WorkflowJob {
+    fn specification(&self) -> JobExecutorSpec {
+        JobExecutorSpec {
+            kind: "escapement".into(),
+            inputSchema: inputSchema(),
+            implementationDigest: digest(b"armillaryEscapementOrchestration"),
+        }
+    }
+    fn specificationFor(&self, snapshot: &SessionSnapshot) -> Option<JobExecutorSpec> {
+        let definitions = snapshot
+            .workflowDefinitions
+            .as_ref()
+            .filter(|definitions| !definitions.is_empty())?;
+        let mut spec = self.specification();
+        spec.inputSchema["properties"]["workflow"]["enum"] =
+            json!(definitions.keys().collect::<Vec<_>>());
+        Some(spec)
+    }
+    async fn prepare(&self, context: &SessionContext, input: &Value) -> Result<JobPlan> {
+        self.plan(&context.snapshot, input)
     }
     async fn execute(
         &self,

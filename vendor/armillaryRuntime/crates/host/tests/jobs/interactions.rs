@@ -490,7 +490,7 @@ async fn recipesCannotExposeTerminalInputWithoutApproval() {
     let store = Store::open(&root.path().join("data")).await.unwrap();
     context(&store).await;
     for (id, approvals) in [("unguarded", vec![]), ("guarded", vec!["InteractJob"])] {
-        store.publishConfig("recipes", 0, json!({"id":id,"revision":1,"modelBinding":{"id":"b","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["InteractJob"],"requireApproval":approvals},"budget":{"maxTurns":4,"maxOutputTokens":4096,"timeoutSeconds":20}})).await.unwrap();
+        store.publishConfig("recipes", 0, json!({"id":id,"revision":1,"modelRoute":{"id":"b","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["InteractJob"],"requireApproval":approvals},"budget":{"maxTurns":4,"maxOutputTokens":4096,"timeoutSeconds":20}})).await.unwrap();
     }
     store.close().await;
     let holder = executable(std::env::var_os("ARMILLARY_PTY_TEST_HOLDER").unwrap());

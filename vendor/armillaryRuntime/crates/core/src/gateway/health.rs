@@ -44,7 +44,14 @@ pub struct HealthState {
 pub struct ProbedModels {
     pub instanceRevision: u64,
     pub models: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub details:
+        Option<std::collections::BTreeMap<String, armillaryProtocol::GatewayDiscoveredModel>>,
     pub atMs: u64,
+    /// The provider tools and media the probe reported per model:
+    /// `{"<model>": {"nativeTools": {"web_search": true}, "media": {"imageInput": true}}}`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capabilities: Option<serde_json::Value>,
 }
 impl Default for HealthState {
     fn default() -> Self {

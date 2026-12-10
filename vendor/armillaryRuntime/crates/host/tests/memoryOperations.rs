@@ -8,7 +8,7 @@ async fn setup() -> (tempfile::TempDir, Arc<Host>, Value) {
     let host = Host::open(config, armillaryHost::HostExtensions::default())
         .await
         .unwrap();
-    host.publishConfig("memoryArchives",0,json!({"id":"archive","identity":{"authority":host.hostId,"spaceId":"project"},"revision":1,"scope":{"kind":"project","key":"p"},"workspaceIds":["w"],"maxSourceBytes":2097152,"maxTotalBytes":8388608,"maxVersions":100})).await.unwrap();
+    host.publishConfig(&armillaryHost::Caller::LocalOwner, "memoryArchives",0,json!({"id":"archive","identity":{"authority":host.hostId,"spaceId":"project"},"revision":1,"scope":{"kind":"project","key":"p"},"workspaceIds":["w"],"maxSourceBytes":2097152,"maxTotalBytes":8388608,"maxVersions":100})).await.unwrap();
     (
         dir,
         host,
@@ -299,9 +299,14 @@ async fn managementEnforcesCurrentAclSchemaReservedIdentityAndSerializedLimits()
     let mut latest = host.config("memoryArchives", "archive", 1).await.unwrap();
     latest["revision"] = json!(2);
     latest["workspaceIds"] = json!(["other"]);
-    host.publishConfig("memoryArchives", 1, latest)
-        .await
-        .unwrap();
+    host.publishConfig(
+        &armillaryHost::Caller::LocalOwner,
+        "memoryArchives",
+        1,
+        latest,
+    )
+    .await
+    .unwrap();
     for operation in ["indexes/list", "captures/list", "indexes/cleanup"] {
         assert_eq!(
             host.memoryOperation(

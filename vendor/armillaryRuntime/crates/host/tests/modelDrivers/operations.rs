@@ -96,9 +96,10 @@ async fn restartResumesOnlyKnownRemoteIdentityOnOriginalRunAndBudget() {
         *evidence.responses.lock().await = Some(Arc::new(
             armillaryCore::native::NativeResponses::new(Arc::new(host.store.clone())),
         ));
-        host.publishConfig("instances",0,json!({"id":"main","revision":1,"driver":"fixtureMain","endpoint":"http://127.0.0.1:1","resourceGroup":"shared","maxConcurrency":1,"parameters":{}})).await.unwrap();
-        host.publishConfig("bindings",0,json!({"id":"main","revision":1,"instance":{"id":"main","revision":1},"providerModel":"main","contextTokens":32768,"maxOutputTokens":128,"capabilities":["chat"],"parameters":{"native":{"exact":true}},"recipe":{"version":"1","profile":"background"}})).await.unwrap();
-        host.publishConfig("recipes",0,json!({"id":"r","revision":1,"modelBinding":{"id":"main","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["Read"],"requireApproval":[]},"budget":{"maxTurns":4,"maxOutputTokens":512,"timeoutSeconds":60}})).await.unwrap();
+        host.publishConfig(&armillaryHost::Caller::LocalOwner, "instances",0,json!({"id":"main","revision":1,"driver":"fixtureMain","endpoint":"http://127.0.0.1:1","resourceGroup":"shared","maxConcurrency":1,"parameters":{}})).await.unwrap();
+        host.publishConfig(&armillaryHost::Caller::LocalOwner, "bindings",0,json!({"id":"main","revision":1,"instance":{"id":"main","revision":1},"providerModel":"main","contextTokens":32768,"maxOutputTokens":128,"capabilities":["chat"],"parameters":{"native":{"exact":true}},"recipe":{"version":"1","profile":"background"}})).await.unwrap();
+        crate::modelRoutes::single(&host.store, "main", 1).await;
+        host.publishConfig(&armillaryHost::Caller::LocalOwner, "recipes",0,json!({"id":"r","revision":1,"modelRoute":{"id":"main","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["Read"],"requireApproval":[]},"budget":{"maxTurns":4,"maxOutputTokens":512,"timeoutSeconds":60}})).await.unwrap();
         let session = host
             .createSession(
                 &armillaryHost::Caller::LocalOwner,
@@ -523,10 +524,11 @@ async fn aRecoveryRefusedForADisabledInstanceProceedsOnceItIsEnabled() {
     *evidence.responses.lock().await = Some(Arc::new(armillaryCore::native::NativeResponses::new(
         Arc::new(host.store.clone()),
     )));
-    host.publishConfig("instances",0,json!({"id":"main","revision":1,"driver":"fixtureMain","endpoint":"http://127.0.0.1:1","resourceGroup":"shared","maxConcurrency":1,"parameters":{}})).await.unwrap();
-    routes::publish(&host,"instancePolicies",json!({"id":"main","revision":1,"instance":{"id":"main","revision":1},"enabled":true,"locality":"local"})).await;
-    host.publishConfig("bindings",0,json!({"id":"main","revision":1,"instance":{"id":"main","revision":1},"providerModel":"main","contextTokens":32768,"maxOutputTokens":128,"capabilities":["chat"],"parameters":{"native":{"exact":true}},"recipe":{"version":"1","profile":"background"}})).await.unwrap();
-    host.publishConfig("recipes",0,json!({"id":"r","revision":1,"modelBinding":{"id":"main","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["Read"],"requireApproval":[]},"budget":{"maxTurns":4,"maxOutputTokens":512,"timeoutSeconds":60}})).await.unwrap();
+    host.publishConfig(&armillaryHost::Caller::LocalOwner, "instances",0,json!({"id":"main","revision":1,"driver":"fixtureMain","endpoint":"http://127.0.0.1:1","resourceGroup":"shared","maxConcurrency":1,"parameters":{}})).await.unwrap();
+    routes::publish(&host,"instancePolicies",json!({"id":"main","revision":1,"instance":{"id":"main","revision":1},"enabled":true})).await;
+    host.publishConfig(&armillaryHost::Caller::LocalOwner, "bindings",0,json!({"id":"main","revision":1,"instance":{"id":"main","revision":1},"providerModel":"main","contextTokens":32768,"maxOutputTokens":128,"capabilities":["chat"],"parameters":{"native":{"exact":true}},"recipe":{"version":"1","profile":"background"}})).await.unwrap();
+    crate::modelRoutes::single(&host.store, "main", 1).await;
+    host.publishConfig(&armillaryHost::Caller::LocalOwner, "recipes",0,json!({"id":"r","revision":1,"modelRoute":{"id":"main","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["Read"],"requireApproval":[]},"budget":{"maxTurns":4,"maxOutputTokens":512,"timeoutSeconds":60}})).await.unwrap();
     let session = host
         .createSession(
             &armillaryHost::Caller::LocalOwner,
@@ -591,7 +593,7 @@ async fn aRecoveryRefusedForADisabledInstanceProceedsOnceItIsEnabled() {
     let store = armillaryStore::Store::open(&config.dataDir).await.unwrap();
     {
         use armillaryCore::gateway::GatewayConfigurationStore;
-        store.publishGatewayConfiguration(&serde_json::from_value(json!({"operationId":id(),"expectedRevision":1,"configuration":{"kind":"instancePolicies","value":{"id":"main","revision":2,"instance":{"id":"main","revision":1},"enabled":false,"locality":"local"}}})).unwrap()).await.unwrap();
+        store.publishGatewayConfiguration(&serde_json::from_value(json!({"operationId":id(),"expectedRevision":1,"configuration":{"kind":"instancePolicies","value":{"id":"main","revision":2,"instance":{"id":"main","revision":1},"enabled":false}}})).unwrap()).await.unwrap();
     }
     store.close().await;
     let host = Host::open(config, extensions(&evidence)).await.unwrap();
@@ -608,7 +610,7 @@ async fn aRecoveryRefusedForADisabledInstanceProceedsOnceItIsEnabled() {
         RunState::Interrupted
     );
     // Enabling the instance is the only change: no Run or remote operation moves.
-    routes::publish(&host,"instancePolicies",json!({"id":"main","revision":3,"instance":{"id":"main","revision":1},"enabled":true,"locality":"local"})).await;
+    routes::publish(&host,"instancePolicies",json!({"id":"main","revision":3,"instance":{"id":"main","revision":1},"enabled":true})).await;
     tokio::time::timeout(Duration::from_secs(5), async {
         while host
             .run(&armillaryHost::Caller::LocalOwner, &run.id)

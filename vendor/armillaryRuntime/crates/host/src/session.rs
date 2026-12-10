@@ -119,6 +119,15 @@ impl Host {
                 ));
             }
         }
+        for name in snapshot.recipe.permissions.deferredTools.iter().flatten() {
+            if !snapshot.recipe.permissions.allowedTools.contains(name) {
+                return Err(Fault::new(
+                    "permission.invalid",
+                    "A deferred tool is not an allowed tool",
+                )
+                .param("tool", name.clone()));
+            }
+        }
         if snapshot.recipe.budget.maxTurns > 64
             || snapshot.recipe.budget.timeoutSeconds > 86400
             || snapshot.recipe.budget.maxOutputTokens > crate::limits::RECIPE_OUTPUT_TOKENS
@@ -333,6 +342,18 @@ impl Host {
             ("workspaceId".into(), workspace.to_string()),
         ]);
         let mut snapshot = self.store.resolve(recipe, &values).await?;
+        if snapshot.recipe.modelRoute.is_none()
+            || snapshot
+                .agentDefinitions
+                .iter()
+                .flat_map(|definitions| definitions.values())
+                .any(|agent| agent.definition.modelRoute.is_none())
+        {
+            return Err(Fault::new(
+                "gateway.modelRoute",
+                "Select a configured route for the recipe and each delegated agent",
+            ));
+        }
         let model = match model {
             Some(model) => {
                 let route = self.selectableRoute(&snapshot.recipe, model).await?;
@@ -390,7 +411,24 @@ impl Host {
         key: &str,
         request: RunRequest,
     ) -> Result<RunView> {
+        self.startRunFrom(caller, caller.actor(), session, key, request)
+            .await
+    }
+    pub(crate) async fn startRunFrom(
+        self: &Arc<Self>,
+        caller: &Caller,
+        actor: ExecutionActor,
+        session: &str,
+        key: &str,
+        request: RunRequest,
+    ) -> Result<RunView> {
         self.reach(caller, session).await?;
+        if !caller.hasScope(&Scope::SessionsWrite) {
+            return Err(Fault::new(
+                "auth.scopeMissing",
+                "Starting a Run requires sessions:write",
+            ));
+        }
         if request
             .workflow
             .as_ref()
@@ -414,12 +452,14 @@ impl Host {
                 "This key prefix belongs to the input queue",
             ));
         }
-        self.startSelected(Some(caller), session, key, request, None)
-            .await
+        // Admission retains frozen snapshots across awaits. Keep this future off
+        // the caller's stack when an embedded Host runs on a default-size thread.
+        Box::pin(self.startSelected(caller, actor, session, key, request, None)).await
     }
     pub(crate) async fn startSelected(
         self: &Arc<Self>,
-        caller: Option<&Caller>,
+        caller: &Caller,
+        actor: ExecutionActor,
         session: &str,
         key: &str,
         request: RunRequest,
@@ -441,14 +481,6 @@ impl Host {
             ));
         }
         let mut refreshed = if let Some(head) = self.store.familyHead(&view.recipe).await? {
-            let owner;
-            let caller = match caller {
-                Some(caller) => caller,
-                None => {
-                    owner = self.queueOwner(session).await?;
-                    &owner
-                }
-            };
             Some(
                 self.freezeSession(
                     caller,
@@ -518,41 +550,29 @@ impl Host {
                 ));
             }
         }
-        let trial = if let Some((selector, candidate)) = request
-            .workflow
-            .as_ref()
-            .and_then(|w| w.candidate.as_ref().map(|c| (w, c)))
+        let trial = self.workflowTrial(snapshot, request.workflow.as_ref())?;
+        if let Some(selector) = &request.workflow
+            && let Some(digest) = &selector.confirmationDigest
         {
-            if !crate::jobs::submissionAllowed(&snapshot.recipe.permissions) {
-                return Err(Fault::new(
-                    "workflow.permission",
-                    "This Session does not grant StartJob",
-                ));
-            }
-            let mut frozen = snapshot.clone();
-            let bindings = frozen.workflowDefinitions.get_or_insert_with(BTreeMap::new);
-            if bindings.contains_key(&selector.workflow) {
-                return Err(Fault::new(
-                    "workflow.alias",
-                    "Trial alias already belongs to a pinned binding",
-                ));
-            }
-            bindings.insert(selector.workflow.clone(), candidate.clone());
-            self.workflows.validateSnapshot(&frozen)?;
-            frozen.toolDefinitions = self.pinnedTools(&frozen);
-            Some(frozen)
-        } else {
-            None
-        };
+            let preview = self.workflowPreview(session, &view, trial.as_ref(), selector)?;
+            armillaryCore::engine::checkWorkflowConfirmation(digest, &preview.confirmationDigest)?;
+        }
         let (run, accepted) = self
             .store
             .acceptRunSelected(
                 session,
                 key,
                 &request,
-                inputs.as_deref(),
-                trial,
-                refreshed.as_ref().map(|(s, m)| (s, m.as_ref())),
+                armillaryStore::RunAdmission {
+                    actor: Some(&actor),
+                    caller: Some(caller),
+                    inputs: inputs.as_deref(),
+                    trial: match trial {
+                        std::borrow::Cow::Owned(candidate) => Some(candidate),
+                        std::borrow::Cow::Borrowed(_) => None,
+                    },
+                    refreshed: refreshed.as_ref().map(|(s, m)| (s, m.as_ref())),
+                },
             )
             .await?;
         if !accepted {
@@ -575,7 +595,7 @@ impl Host {
         self.spawnRun(session, &run, request, snapshot, &view).await;
         Ok(run)
     }
-    async fn checkFrozenSession(
+    pub(super) async fn checkFrozenSession(
         &self,
         session: &str,
         view: &SessionView,
@@ -784,9 +804,15 @@ impl Host {
         {
             return Ok(());
         }
-        self.lifecycle(&Caller::LocalOwner, sessionId, "close")
-            .await
-            .map(|_| ())
+        armillaryStore::withCommandActor(
+            ExecutionActor::Host(HostActor {
+                kind: "host".into(),
+                task: "runSessionClose".into(),
+            }),
+            self.applyLifecycle(sessionId, "close"),
+        )
+        .await
+        .map(|_| ())
     }
     /// Creates a Session of an Agent Recipe that closes when its one Run ends,
     /// and accepts the Run in the same transaction. The Session key derives
@@ -800,6 +826,17 @@ impl Host {
         request: RecipeRunRequest,
     ) -> Result<RecipeRunView> {
         api::validateRecipeRun(&request)?;
+        if request
+            .run
+            .workflow
+            .as_ref()
+            .is_some_and(|w| w.confirmationDigest.is_some())
+        {
+            return Err(Fault::new(
+                "workflow.confirmationChanged",
+                "Workflow confirmation requires a preview on an existing Session",
+            ));
+        }
         if request
             .run
             .workflow
@@ -887,6 +924,7 @@ impl Host {
                 &request.workspaceId,
                 &snapshot,
                 &terms,
+                caller,
                 key,
                 &request.run,
             )
@@ -915,6 +953,9 @@ impl Host {
     }
     pub async fn lifecycle(&self, caller: &Caller, key: &str, action: &str) -> Result<SessionView> {
         self.reach(caller, key).await?;
+        armillaryStore::withCommandActor(caller.actor(), self.applyLifecycle(key, action)).await
+    }
+    async fn applyLifecycle(&self, key: &str, action: &str) -> Result<SessionView> {
         let command = self.sessions.lock(key).await;
         let before = self.store.session(key).await?.state;
         let active = {
@@ -1016,20 +1057,23 @@ impl Host {
     }
     pub async fn cancel(&self, caller: &Caller, key: &str) -> Result<RunView> {
         self.reachRun(caller, key).await?;
-        self.store.requestRunCancel(key).await?;
-        let run = self.store.run(key).await?;
-        let ids = self
-            .store
-            .stopOriginAgents(&run.sessionId, "run", key)
-            .await?;
-        self.stopAgentIds(&run.sessionId, &ids).await?;
-        if let Some((_, control)) = self.controls.lock().await.get(key) {
-            control.cancel.cancel();
-        }
-        if let Some(jobs) = &self.tools.jobs {
-            jobs.cancelOwned(None, Some(key)).await?;
-        }
-        self.store.run(key).await
+        armillaryStore::withCommandActor(caller.actor(), async {
+            self.store.requestRunCancel(key).await?;
+            let run = self.store.run(key).await?;
+            let ids = self
+                .store
+                .stopOriginAgents(&run.sessionId, "run", key)
+                .await?;
+            self.stopAgentIds(&run.sessionId, &ids).await?;
+            if let Some((_, control)) = self.controls.lock().await.get(key) {
+                control.cancel.cancel();
+            }
+            if let Some(jobs) = &self.tools.jobs {
+                jobs.cancelOwned(None, Some(key)).await?;
+            }
+            self.store.run(key).await
+        })
+        .await
     }
     pub async fn stop(&self) {
         if let Some(triggers) = self.triggers.get() {

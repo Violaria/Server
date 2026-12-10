@@ -611,14 +611,14 @@ impl AdvisorNode {
 
     fn validateTarget(&self, snapshot: &SessionSnapshot, config: &Value) -> Result<()> {
         let selected = self.0.snapshot(snapshot, &Self::agentConfig(config))?;
-        if selected.binding.recipe.as_ref().is_none_or(|recipe| {
-            !armillaryCore::singleMessageProfile(&recipe.profile)
-                || recipe.candidateSelection.is_some()
-        }) {
-            return Err(Fault::new(
-                "workflow.model",
-                "Advisor requires a single-result model without a selector",
-            ));
+        let route = armillaryCore::gateway::selection::routeFor(&selected).ok_or_else(|| {
+            Fault::new(
+                "gateway.modelRoute",
+                "Advisor requires a configured model route",
+            )
+        })?;
+        if !route.targets.iter().all(|target| matches!(target, GatewayFrozenTarget::Model(model) if model.model.binding.recipe.as_ref().is_some_and(|recipe| armillaryCore::singleMessageProfile(&recipe.profile) && recipe.candidateSelection.is_none()))) {
+            return Err(Fault::new("workflow.model", "Every advisor route candidate must produce a single result without a selector"));
         }
         Ok(())
     }
@@ -658,13 +658,10 @@ impl NodeExecutor for AdvisorNode {
         self.0.dependencies(snapshot, &Self::agentConfig(config))
     }
     async fn execute(&self, context: &NodeContext, config: &Value, input: &Value) -> Result<Value> {
-        let mut context = context.clone();
-        context.session.snapshot.gatewayRoutes = None;
-        context.session.gatewaySelection = None;
         let input = armillaryCore::stableJson::toString(input)
             .map_err(|error| Fault::new("workflow.input", error.to_string()))?;
         self.0
-            .execute(&context, &Self::agentConfig(config), &Value::String(input))
+            .execute(context, &Self::agentConfig(config), &Value::String(input))
             .await
     }
 }

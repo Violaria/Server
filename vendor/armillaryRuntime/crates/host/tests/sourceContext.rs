@@ -1,5 +1,7 @@
 #[path = "sourceContext/federation.rs"]
 mod federation;
+#[path = "support/modelRoutes.rs"]
+mod modelRoutes;
 #[path = "sourceContext/roles.rs"]
 mod roles;
 use armillaryCore::memoryChunks::Chunking;
@@ -101,9 +103,9 @@ impl Fixture {
         let host = Host::open(config, armillaryHost::HostExtensions::default())
             .await
             .unwrap();
-        host.publishConfig("instances",0,json!({"id":"local","revision":1,"driver":"vLLM","endpoint":endpoint,"resourceGroup":"cpu","maxConcurrency":1,"parameters":{"contextMeter":"utf8Estimate"}})).await.unwrap();
-        host.publishConfig("bindings",0,json!({"id":"brain","revision":1,"instance":{"id":"local","revision":1},"providerModel":"fixture","contextTokens":if window{8000}else{32768},"maxOutputTokens":256,"capabilities":["chat"],"parameters":{},"recipe":{"version":"1","profile":"agent"}})).await.unwrap();
-        host.publishConfig("memoryArchives",0,json!({"id":"archive","identity":{"authority":host.hostId,"spaceId":"project"},"revision":1,"scope":{"kind":"project","key":"p"},"workspaceIds":["w"],"maxSourceBytes":4096,"maxTotalBytes":65536,"maxVersions":100})).await.unwrap();
+        host.publishConfig(&armillaryHost::Caller::LocalOwner, "instances",0,json!({"id":"local","revision":1,"driver":"vLLM","endpoint":endpoint,"resourceGroup":"cpu","maxConcurrency":1,"parameters":{"contextMeter":"utf8Estimate"}})).await.unwrap();
+        host.publishConfig(&armillaryHost::Caller::LocalOwner, "bindings",0,json!({"id":"brain","revision":1,"instance":{"id":"local","revision":1},"providerModel":"fixture","contextTokens":if window{8000}else{32768},"maxOutputTokens":256,"capabilities":["chat"],"parameters":{},"recipe":{"version":"1","profile":"agent"}})).await.unwrap();
+        host.publishConfig(&armillaryHost::Caller::LocalOwner, "memoryArchives",0,json!({"id":"archive","identity":{"authority":host.hostId,"spaceId":"project"},"revision":1,"scope":{"kind":"project","key":"p"},"workspaceIds":["w"],"maxSourceBytes":4096,"maxTotalBytes":65536,"maxVersions":100})).await.unwrap();
         let archive = VersionRef {
             id: "archive".into(),
             revision: 1,
@@ -129,7 +131,8 @@ impl Fixture {
         })
         .await
         .unwrap();
-        host.publishConfig("recipes",0,json!({"id":"agent","revision":1,"modelBinding":{"id":"brain","revision":1},"prompts":{"system":{"mode":"none"},"sourceMemory":{"mode":"none"}},"permissions":{"allowedTools":["Read"],"requireApproval":[]},"budget":{"maxTurns":4,"maxOutputTokens":2048,"timeoutSeconds":30},"sourceMemory":{"bindings":{"project":{"archive":archive,"policy":{"revision":1,"visibleMessages":false,"toolResults":false,"assistantText":false,"maxRecordBytes":4096},"recall":{"plan":{"lexicalCandidates":10,"denseCandidates":0,"resultLimit":5,"rankConstant":60,"lexicalWeight":1,"denseWeight":0,"vectorFailure":"error","rerankFailure":"error","rerankCandidates":0,"expandParent":true,"neighborChunks":0,"maxEvidenceBytes":4096},"onUnavailable":"error"}}},"context":{"maxBytes":8192,"historyMode":if window{"window"}else{"full"},"keepRecentRounds":1,"preserveInitialUser":true,"pinnedMessageIds":[]}}})).await.unwrap();
+        crate::modelRoutes::single(&host.store, "brain", 1).await;
+        host.publishConfig(&armillaryHost::Caller::LocalOwner, "recipes",0,json!({"id":"agent","revision":1,"modelRoute":{"id":"brain","revision":1},"prompts":{"system":{"mode":"none"},"sourceMemory":{"mode":"none"}},"permissions":{"allowedTools":["Read"],"requireApproval":[]},"budget":{"maxTurns":4,"maxOutputTokens":2048,"timeoutSeconds":30},"sourceMemory":{"bindings":{"project":{"archive":archive,"policy":{"revision":1,"visibleMessages":false,"toolResults":false,"assistantText":false,"maxRecordBytes":4096},"recall":{"plan":{"lexicalCandidates":10,"denseCandidates":0,"resultLimit":5,"rankConstant":60,"lexicalWeight":1,"denseWeight":0,"vectorFailure":"error","rerankFailure":"error","rerankCandidates":0,"expandParent":true,"neighborChunks":0,"maxEvidenceBytes":4096},"onUnavailable":"error"}}},"context":{"maxBytes":8192,"historyMode":if window{"window"}else{"full"},"keepRecentRounds":1,"preserveInitialUser":true,"pinnedMessageIds":[]}}})).await.unwrap();
         Self {
             _dir: dir,
             host,
@@ -448,7 +451,7 @@ async fn unavailableArchiveObeysExplicitErrorOrOmitWithoutFabricatingEvidence() 
     recipe["sourceMemory"]["bindings"]["project"]["recall"]["onUnavailable"] = json!("omit");
     fixture
         .host
-        .publishConfig("recipes", 1, recipe)
+        .publishConfig(&armillaryHost::Caller::LocalOwner, "recipes", 1, recipe)
         .await
         .unwrap();
     let session = fixture
@@ -494,7 +497,7 @@ async fn revokedAclDiscardsPreviouslySelectedContextBeforeNextTurn() {
     recipe["sourceMemory"]["bindings"]["project"]["recall"]["onUnavailable"] = json!("omit");
     fixture
         .host
-        .publishConfig("recipes", 1, recipe)
+        .publishConfig(&armillaryHost::Caller::LocalOwner, "recipes", 1, recipe)
         .await
         .unwrap();
     let session = fixture
@@ -532,7 +535,12 @@ async fn revokedAclDiscardsPreviouslySelectedContextBeforeNextTurn() {
     archive["workspaceIds"] = json!(["other"]);
     fixture
         .host
-        .publishConfig("memoryArchives", 1, archive)
+        .publishConfig(
+            &armillaryHost::Caller::LocalOwner,
+            "memoryArchives",
+            1,
+            archive,
+        )
         .await
         .unwrap();
     fixture.backend.release.notify_one();
@@ -554,15 +562,16 @@ async fn requiredInputOverflowFailsBeforeAnyModelSampling() {
     binding["contextTokens"] = json!(1024);
     fixture
         .host
-        .publishConfig("bindings", 1, binding)
+        .publishConfig(&armillaryHost::Caller::LocalOwner, "bindings", 1, binding)
         .await
         .unwrap();
     let mut recipe = fixture.host.config("recipes", "agent", 1).await.unwrap();
     recipe["revision"] = json!(2);
-    recipe["modelBinding"]["revision"] = json!(2);
+    crate::modelRoutes::single(&fixture.host.store, "brain", 2).await;
+    recipe["modelRoute"]["revision"] = json!(2);
     fixture
         .host
-        .publishConfig("recipes", 1, recipe)
+        .publishConfig(&armillaryHost::Caller::LocalOwner, "recipes", 1, recipe)
         .await
         .unwrap();
     let session = fixture

@@ -5,7 +5,7 @@ use tokio_util::sync::CancellationToken;
 async fn quotaOutputReservationCannotUnderstateTheCompiledNativeLimit() {
     let (_dir, store, context, drivers, native) = fixture().await;
     let target = target("a", "brain");
-    persistTarget(&store, &target).await;
+    persistTarget(&store, &target, &policy(), &requirements()).await;
     let prepared = PreparedModel::admit(
         drivers,
         &target,
@@ -19,6 +19,7 @@ async fn quotaOutputReservationCannotUnderstateTheCompiledNativeLimit() {
         },
     )
     .unwrap();
+    let snapshot = fixtureRoute(&store, &prepared, &target.id).await;
     let admitted = admitAttempt(
         &store,
         &context,
@@ -45,37 +46,22 @@ async fn quotaOutputReservationCannotUnderstateTheCompiledNativeLimit() {
         revision: 1,
     });
     store.publishGatewayConfiguration(&serde_json::from_value(json!({"operationId":"bind-account","expectedRevision":1,"configuration":{"kind":"instancePolicies","value":instancePolicy}})).unwrap()).await.unwrap();
-    let intent:GatewayCallIntent=serde_json::from_value(json!({"callId":"understated","owner":{"kind":"run","sessionId":"s","runId":context.runId},"consumer":"main","purpose":"generate","requestDigest":prepared.requestDigest(),"createdAtUnixMs":1000})).unwrap();
-    store
-        .acceptGatewayCall(&CallSpec {
-            selectionId: None,
-            intent,
-            route: None,
-            fixedTarget: Some(prepared.target().clone()),
-        })
-        .await
-        .unwrap();
-    let decision:GatewayRouteDecision=serde_json::from_value(json!({"callId":"understated","attemptId":"understated-attempt","consumer":"main","target":prepared.target(),"instancePolicy":{"id":"a","revision":2},"selectionOrdinal":0,"candidates":[{"candidateId":"a","state":"selected"}],"decidedAtUnixMs":1000})).unwrap();
-    let attempt = store
-        .prepareGatewayAttempt(&Admission {
-            decision,
-            effectiveRequestDigest: Some(prepared.effectiveRequestDigest().into()),
-            bound: None,
-            estimates: vec![QuotaEstimate {
-                group: VersionRef {
-                    id: "account".into(),
-                    revision: 1,
-                },
-                limitId: "output".into(),
-                quantity: "1".into(),
-            }],
-            execution: Some(ExecutionReservation::ReserveRun {
-                kind: SamplingKind::Main,
-                tokens: 3,
-            }),
-        })
-        .await
-        .unwrap();
+    let attempt = fixtureAdmission(
+        &store,
+        &prepared,
+        snapshot,
+        runIntent(&context, &prepared, "understated", GatewayPurpose::Generate),
+        vec![QuotaEstimate {
+            group: VersionRef {
+                id: "account".into(),
+                revision: 1,
+            },
+            limitId: "output".into(),
+            quantity: "1".into(),
+        }],
+        Some(3),
+    )
+    .await;
     assert!(
         matches!(prepared.grant(Arc::new(store.clone()),&attempt.attemptId,ModelPhase::Generate).await,Err(error) if error.code=="gateway.quotaEstimate")
     );
@@ -92,7 +78,7 @@ async fn quotaOutputReservationCannotUnderstateTheCompiledNativeLimit() {
 async fn workerGrantsRequireTheJournalFenceAndRecheckBeforeEnteringDriver() {
     let (dir, store, context, drivers, native) = fixture().await;
     let target = target("a", "brain");
-    persistTarget(&store, &target).await;
+    persistTarget(&store, &target, &policy(), &requirements()).await;
     let prepared = PreparedModel::admit(
         drivers,
         &target,
@@ -127,7 +113,15 @@ async fn workerGrantsRequireTheJournalFenceAndRecheckBeforeEnteringDriver() {
             requestDigest: prepared.requestDigest().into(),
             createdAtUnixMs: 1000,
         };
-        let attempt = admitIntent(&store, &prepared, intent, None).await;
+        let attempt = fixtureAdmission(
+            &store,
+            &prepared,
+            fixtureRoute(&store, &prepared, &target.id).await,
+            intent,
+            vec![],
+            None,
+        )
+        .await;
         assert!(
             matches!(prepared.grant(Arc::new(store.clone()),&attempt.attemptId,ModelPhase::Measure).await,Err(error) if error.code=="gateway.executionFence")
         );
@@ -181,10 +175,10 @@ async fn queueFullTimeoutCancelAndDroppedFutureRefundUnsentBudget() {
     for mode in ["full", "timeout", "cancel", "drop"] {
         let (_dir, store, context, drivers, native) = fixture().await;
         let target = target("a", "brain");
-        persistTarget(&store, &target).await;
         let mut policy = policy();
         policy.maxQueued = if mode == "full" { 0 } else { 1 };
         policy.maxQueueMs = if mode == "timeout" { 30 } else { 2000 };
+        persistTarget(&store, &target, &policy, &requirements()).await;
         let prepared = Arc::new(
             PreparedModel::admit(
                 drivers.clone(),
@@ -336,9 +330,9 @@ async fn queueCapacityIsSharedAndAbortedWaitersReleaseTheirSlot() {
 async fn deadlineExpiringWhileWaitingRefundsWithoutNativeSend() {
     let (dir, store, context, drivers, native) = fixture().await;
     let target = target("a", "brain");
-    persistTarget(&store, &target).await;
     let mut policy = policy();
     policy.maxQueueMs = 2000;
+    persistTarget(&store, &target, &policy, &requirements()).await;
     let prepared = PreparedModel::admit(
         drivers.clone(),
         &target,

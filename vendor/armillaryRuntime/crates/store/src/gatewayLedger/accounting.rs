@@ -89,7 +89,8 @@ pub(super) async fn observe(store: &Store, id: &str, usage: &GatewayUsage) -> Re
         || !(matches!(
             attempt.state,
             GatewayAttemptState::Dispatched | GatewayAttemptState::Streaming
-        ) || (attempt.state == GatewayAttemptState::Uncertain && remote))
+        ) || (attempt.state == GatewayAttemptState::Uncertain
+            && (remote || attempt.remoteCapabilityId.is_some())))
     {
         return Err(Fault::new(
             "gateway.state",

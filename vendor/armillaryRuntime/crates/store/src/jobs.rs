@@ -320,6 +320,7 @@ impl Store {
         let updated=sqlx::query("UPDATE jobs SET cancelRequested=1,state=CASE WHEN state IN ('queued','waiting') THEN 'cancelled' ELSE state END,updatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE sessionId=? AND id=? AND (state IN ('queued','running','waiting') OR (state='reconcileRequired' AND EXISTS(SELECT 1 FROM jobBindings WHERE jobId=jobs.id))) AND cancelRequested=0")
             .bind(session).bind(id).execute(&mut **transaction).await.map_err(database)?.rows_affected()>0;
         if updated {
+            activities::expireApprovals(&mut transaction, Some(id), None).await?;
             sqlx::query("UPDATE workflowWaits SET state='cancelled' WHERE jobId=? AND state IN ('waiting','ready') AND EXISTS(SELECT 1 FROM jobs WHERE id=? AND (cancelRequested=1 OR state IN ('completed','cancelled')))").bind(id).bind(id).execute(&mut **transaction).await.map_err(database)?;
             sqlx::query("UPDATE workflowSteps SET state='interrupted',updatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE jobId=? AND state='waiting' AND EXISTS(SELECT 1 FROM jobs WHERE id=? AND (cancelRequested=1 OR (state='failed' AND EXISTS(SELECT 1 FROM workflowWaits WHERE jobId=jobs.id AND state='expired'))))").bind(id).bind(id).execute(&mut **transaction).await.map_err(database)?;
             stateEvent(&mut transaction, id).await?;

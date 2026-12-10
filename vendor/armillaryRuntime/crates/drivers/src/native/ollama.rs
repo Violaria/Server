@@ -168,9 +168,7 @@ impl NativeApi for OllamaDriver {
                 .as_u64()
                 .expect("validated context"),
         );
-        let input = armillaryCore::stableJson::toVec(&request.body)
-            .expect("JSON")
-            .len() as u64;
+        let input = super::estimatedTokens(&request.body)?;
         let mut measurement = armillaryCore::context::measurement(
             &binding,
             "utf8Estimate",

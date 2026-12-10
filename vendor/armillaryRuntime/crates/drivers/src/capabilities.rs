@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 mod cohereRerank;
 mod comfyVideo;
+mod confluence;
 mod elasticsearch;
 mod geminiMedia;
 mod images;
@@ -16,14 +17,19 @@ mod markdown;
 mod mediaChat;
 mod mediaWiki;
 mod miniCpmOcr;
+mod notion;
 mod ollamaEmbed;
 mod openAiEmbeddings;
 mod openAiSpeech;
 mod ragFlow;
+mod seedImages;
+mod seedVideo;
 mod speech;
 mod transcribe;
+mod wikiText;
 pub use cohereRerank::CohereRerank;
 pub use comfyVideo::ComfyUiVideo;
+pub use confluence::Confluence;
 pub use elasticsearch::Elasticsearch;
 pub use geminiMedia::{
     GeminiSpeech, GeminiVideo, Speech, Video, geminiAudio, interactionVideo, speech, video,
@@ -33,14 +39,19 @@ pub use images::{
     GEMINI_IMAGE_TOKENS, GeminiImages, Generation, OpenAiImages, geminiImage, geminiImageConfig,
     generation, openAiImageTokens,
 };
-pub use markdown::{Markdown, NoteFolders, NotePassage, NoteSelection, noteRoot};
+pub use markdown::{
+    Markdown, NoteDriver, NoteFolders, NotePassage, NoteSelection, NoteSource, noteRoot,
+};
 pub use mediaChat::{QwenAsr, VllmVision};
 pub use mediaWiki::MediaWiki;
 pub use miniCpmOcr::MiniCpmOcr;
+pub use notion::{Notion, NotionEntry, NotionParent};
 pub use ollamaEmbed::OllamaEmbed;
 pub use openAiEmbeddings::OpenAiEmbeddings;
 pub use openAiSpeech::{OpenAiSpeech, realtimeUrl};
 pub use ragFlow::RagFlow;
+pub use seedImages::SeedImages;
+pub use seedVideo::SeedVideo;
 pub use speech::{GptSoVits, RvcVoice};
 pub use transcribe::{GeminiTranscribe, OpenAiTranscribe, waveSeconds};
 
@@ -65,6 +76,9 @@ pub fn builtIn(transport: &Arc<HttpTransport>) -> Vec<Arc<dyn CapabilityDriver>>
         Arc::new(MediaWiki {
             transport: transport.clone(),
         }),
+        Arc::new(Confluence {
+            transport: transport.clone(),
+        }),
     ]
 }
 
@@ -80,6 +94,8 @@ trait Provider: Send + Sync {
     const INSTANCE_PARAMETERS: &'static [&'static str] = &[];
     /// Binding parameters this provider reads.
     const BINDING_PARAMETERS: &'static [&'static str] = &[];
+    /// Whether its requests are reads of an address, without a body.
+    const READS: bool = false;
     /// Whether a binding names the model that serves it.
     const MODEL: bool = true;
     fn transport(&self) -> &HttpTransport;
@@ -181,6 +197,7 @@ fn textArray(value: &Value) -> Result<Vec<&str>> {
 fn manifest<P: Provider>() -> DriverManifest {
     DriverManifest {
         promptCacheSeconds: None,
+        nativeTools: None,
         modelRecipes: None,
         id: P::ID.into(),
         family: Some(P::FAMILY.into()),
@@ -320,7 +337,12 @@ async fn answer<P: Provider>(
     body: Value,
 ) -> Result<Value> {
     let transport = provider.transport();
-    let mut request = transport.clientFor(&endpoint).post(endpoint).json(&body);
+    let client = transport.clientFor(&endpoint);
+    let mut request = if P::READS {
+        client.get(endpoint)
+    } else {
+        client.post(endpoint).json(&body)
+    };
     if let Some(secret) = transport.secret(&resolved.instance).await? {
         request = provider.authorize(request, secret);
     }

@@ -478,7 +478,7 @@ async fn cancelledChildLateSelectorCostRefundsTheSealedParentHoldOnce() {
         .unwrap();
     let root = host.store.journal(&session, &parent.id);
     root.transition(RunState::Running, None).await.unwrap();
-    let child=host.startAgent(&armillaryHost::Caller::LocalOwner, &session,"cancelled-selector",&serde_json::from_value(json!({"agent":"helper","input":"Read.","origin":{"kind":"run","runId":parent.id},"contextMode":"empty","mode":"background","budget":{"maxTurns":2,"maxOutputTokens":128,"maxTokensPerTurn":64,"timeoutSeconds":30}})).unwrap()).await.unwrap();
+    let child = host.store.acceptAgent(&session, "cancelled-selector",&serde_json::from_value(json!({"agent":"helper","input":"Read.","origin":{"kind":"run","runId":parent.id},"contextMode":"empty","mode":"background","budget":{"maxTurns":2,"maxOutputTokens":128,"maxTokensPerTurn":64,"timeoutSeconds":30}})).unwrap()).await.unwrap();
     let selected = pendingSelector(&host, &evidence).await;
     host.stopAgent(
         &armillaryHost::Caller::LocalOwner,
@@ -576,7 +576,7 @@ async fn selectorAdmissionRejectsChangedDigestParentTargetAndReusedHold() {
                 .unwrap()
                 .decision
                 .target;
-            spec.fixedTarget = Some(decision.target.clone());
+            // Retain the accepted route and forge only the candidate in the proposed decision.
         }
         host.store.acceptGatewayCall(&spec).await.unwrap();
         let result = host

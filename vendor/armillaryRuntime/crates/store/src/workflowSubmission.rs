@@ -73,17 +73,32 @@ impl StoreJournal {
                 ));
             }
             let row = sqlx::query(
-                "SELECT intent,result,effect,capture FROM calls WHERE runId=? AND callId=?",
+                "SELECT intent,result,effect,capture,dispatchRunId FROM calls WHERE runId=? AND callId=?",
             )
             .bind(&key)
             .bind(&call.id)
             .fetch_optional(&mut **transaction)
             .await
             .map_err(database)?;
-            if let Some(row) = row
-                && let Some(result) = known(&row, call)?
-                && !result.isError
-            {
+            if let Some(row) = row {
+                let Some(result) = known(&row, call)? else {
+                    return Err(Fault::new(
+                        "tool.pendingEffect",
+                        "Prior submission has an unresolved intent",
+                    ));
+                };
+                if result.isError {
+                    if row.get::<Option<String>, _>("dispatchRunId").is_some()
+                        || row.get::<String, _>("effect") != "none"
+                    {
+                        return Err(Fault::new(
+                            "tool.pendingEffect",
+                            "A failed dispatched submission requires investigation",
+                        ));
+                    }
+                    parent = prior.attemptOf;
+                    continue;
+                }
                 let receipt = result
                     .receipt
                     .as_ref()
@@ -109,13 +124,14 @@ impl StoreJournal {
                     return Err(Fault::new("workflow.receipt", "Job receipt owner differs"));
                 }
                 sqlx::query(
-                    "INSERT INTO calls(runId,callId,intent,effect,capture) VALUES(?,?,?,?,?)",
+                    "INSERT INTO calls(runId,callId,intent,effect,capture,dispatchRunId) VALUES(?,?,?,?,?,?)",
                 )
                 .bind(&self.runId)
                 .bind(&call.id)
                 .bind(row.get::<String, _>("intent"))
                 .bind(row.get::<String, _>("effect"))
                 .bind(row.get::<bool, _>("capture"))
+                .bind(row.get::<Option<String>, _>("dispatchRunId"))
                 .execute(&mut **transaction)
                 .await
                 .map_err(database)?;

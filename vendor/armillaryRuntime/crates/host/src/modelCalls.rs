@@ -226,6 +226,12 @@ impl Host {
     ) -> Result<ModelCall> {
         armillaryProtocol::validate("ModelCallRequest", &json!(request))
             .map_err(|error| Fault::new("request.invalid", error))?;
+        if !caller.hasScope(&Scope::CallsWrite) {
+            return Err(Fault::new(
+                "auth.scopeMissing",
+                "Submitting a model call requires calls:write",
+            ));
+        }
         let principal = caller.owner();
         if let Some(existing) = self
             .store
@@ -360,7 +366,7 @@ impl Host {
         };
         let (call, accepted) = self
             .store
-            .acceptModelCall(&callId, principal, key, model, &request, &target)
+            .acceptModelCall(&callId, caller, key, model, &request, &target)
             .await?;
         if accepted {
             self.spawnModelCall(call.id.clone()).await;

@@ -48,7 +48,7 @@ impl Host {
                 None
             };
             self.store
-                .enqueueInputWithSnapshot(session, key, &request, snapshot.as_ref())
+                .enqueueInputWithSnapshot(session, key, &request, snapshot.as_ref(), Some(caller))
                 .await?
         };
         if item.state == InputState::Pending
@@ -76,7 +76,7 @@ impl Host {
     ) -> Result<SessionInput> {
         self.reach(caller, session).await?;
         self.store
-            .enqueueJobNotice(session, job, crate::triggers::nowMs()?)
+            .enqueueJobNotice(session, job, crate::triggers::nowMs()?, caller)
             .await
     }
     pub async fn withdrawInput(
@@ -156,22 +156,6 @@ impl Host {
         }
         outcome
     }
-    pub(crate) async fn queueOwner(&self, session: &str) -> Result<Caller> {
-        let Some(id) = self.store.sessionPrincipal(session).await? else {
-            return Ok(Caller::LocalOwner);
-        };
-        let principal = self.store.principal(&id).await?;
-        if principal.status != PrincipalStatus::Active {
-            return Err(Fault::new(
-                "auth.principalDisabled",
-                "Session owner is disabled",
-            ));
-        }
-        Ok(Caller::Principal {
-            id,
-            access: principal.access,
-        })
-    }
     async fn dispatchSessionInputs(self: &Arc<Self>, session: &str) -> Result<()> {
         let items = self.store.inputs(session).await?.pending;
         if items.is_empty() {
@@ -193,10 +177,12 @@ impl Host {
         {
             return Ok(());
         }
-        let batch: Vec<_> = armillaryCore::inputs::textBatch(&items, false)
-            .into_iter()
-            .map(|input| items[input].clone())
-            .collect();
+        let (caller, batch) = match self.store.nextInputBatch(session).await {
+            Ok(Some(batch)) => batch,
+            Ok(None) => return Ok(()),
+            Err(error) if crate::supervision::storageFault(&error) => return Err(error),
+            Err(error) => return self.store.blockInputs(session, Some(&error.code)).await,
+        };
         let first = &batch[0];
         let request = RunRequest {
             compactionWindow: first.request.compactionWindow.clone(),
@@ -210,7 +196,17 @@ impl Host {
         };
         let key = format!("queue:{}", first.id);
         match self
-            .startSelected(None, session, &key, request, Some(batch))
+            .startSelected(
+                &caller,
+                ExecutionActor::Host(HostActor {
+                    kind: "host".into(),
+                    task: "sessionInputs".into(),
+                }),
+                session,
+                &key,
+                request,
+                Some(batch),
+            )
             .await
         {
             Ok(_) => Ok(()),

@@ -1,3 +1,5 @@
+#[path = "../../../vendor/armillaryRuntime/crates/host/tests/support/modelRoutes.rs"]
+mod modelRoutes;
 use armillarium::{Config, Service};
 use armillaryProtocol::*;
 use axum::{
@@ -111,7 +113,15 @@ async fn capabilityDiscoveryAndArtifactDownloadObeySessionOwnership() {
         .unwrap();
     validate("DriverCatalog", &catalog).unwrap();
     let items = catalog["items"].as_array().unwrap();
-    assert_eq!(items.len(), 18);
+    assert_eq!(catalog, json!(fixture.service.host.drivers()));
+    for (id, capability) in [
+        ("Seed-Images", "image.generate"),
+        ("Seed-Video", "video.generate"),
+    ] {
+        assert!(items.iter().any(|driver| driver["id"] == id
+            && driver["family"] == "seed"
+            && driver["capabilities"] == json!([capability])));
+    }
     for id in [
         "vLLM",
         "Ollama",
@@ -119,6 +129,7 @@ async fn capabilityDiscoveryAndArtifactDownloadObeySessionOwnership() {
         "Gemini",
         "DeepSeek",
         "TensorRT-LLM",
+        "Seed",
     ] {
         let native = items.iter().find(|driver| driver["id"] == id).unwrap();
         let profiles = native["modelRecipes"]["profiles"].as_array().unwrap();
@@ -287,9 +298,12 @@ impl Fixture {
             ),
             (
                 "recipes",
-                json!({"id":"agent","revision":1,"modelBinding":{"id":"brain","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":if jobs{vec!["StartJob"]}else{vec!["Read"]},"requireApproval":if jobs{vec!["StartJob"]}else if approval{vec!["Read"]}else{vec![]}},"budget":{"maxTurns":4,"maxOutputTokens":4096,"timeoutSeconds":60}}),
+                json!({"id":"agent","revision":1,"modelRoute":{"id":"brain","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":if jobs{vec!["StartJob"]}else{vec!["Read"]},"requireApproval":if jobs{vec!["StartJob"]}else if approval{vec!["Read"]}else{vec![]}},"budget":{"maxTurns":4,"maxOutputTokens":4096,"timeoutSeconds":60}}),
             ),
         ] {
+            if kind == "recipes" {
+                crate::modelRoutes::single(&service.host.store, "brain", 1).await;
+            }
             service.store.publishConfig(kind, 0, body).await.unwrap();
         }
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -411,6 +425,24 @@ async fn approvalIsOneUseAndDisconnectDoesNotStopRuntime() {
     fixture.wait(&run, &[RunState::AwaitingPermission]).await;
     let snapshot = fixture.service.store.snapshot(&session.id).await.unwrap();
     let approval = snapshot["approvals"][0]["id"].as_str().unwrap();
+    let call = snapshot["approvals"][0]["call"]["id"].as_str().unwrap();
+    let receiptPath = format!("/api/v2/runs/{}/effects/{call}", run.id);
+    let pending: Value = fixture
+        .request(reqwest::Method::GET, &receiptPath)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    validate("RunEffectReceipt", &pending).unwrap();
+    assert_eq!(
+        pending["actor"],
+        json!({"kind":"run","runId":run.id,"callId":call})
+    );
+    assert_eq!(pending["attempts"], json!([]));
     let path = format!("/api/v2/approvals/{approval}");
     let response = fixture
         .request(reqwest::Method::POST, &path)
@@ -430,6 +462,23 @@ async fn approvalIsOneUseAndDisconnectDoesNotStopRuntime() {
         409
     );
     fixture.wait(&run, &[RunState::Completed]).await;
+    let settled: Value = fixture
+        .request(reqwest::Method::GET, &receiptPath)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    validate("RunEffectReceipt", &settled).unwrap();
+    assert_eq!(settled["attempts"][0]["state"], "settled");
+    assert_eq!(settled["approval"]["decider"]["kind"], "operator");
+    assert_eq!(
+        settled["approval"]["decider"]["actor"]["keyId"],
+        settled["authority"]["keyId"]
+    );
     assert!(
         fixture.service.store.snapshot(&session.id).await.unwrap()["messages"]
             .to_string()
@@ -777,7 +826,8 @@ async fn separateInstancesRouteIndependentlyAndCapacityQueueCancels() {
         .await
         .unwrap();
     recipe["id"] = json!("second");
-    recipe["modelBinding"]["id"] = json!("second");
+    crate::modelRoutes::single(&fixture.service.store, "second", 1).await;
+    recipe["modelRoute"]["id"] = json!("second");
     fixture
         .service
         .store
@@ -1519,7 +1569,7 @@ async fn deletingAConfigurationNeedsItsRevisionAndNoReferences() {
     spare["id"] = json!("spare");
     fixture
         .service
-        .publishConfig("bindings", 0, spare)
+        .publishConfig(&armillaryHost::Caller::LocalOwner, "bindings", 0, spare)
         .await
         .unwrap();
     let response = delete("/api/v2/config/bindings/spare")

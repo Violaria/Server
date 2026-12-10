@@ -158,7 +158,12 @@ impl Capabilities {
         }
         self.store.acceptGatewayCall(&spec).await?;
         let attempt = match self.store.latestGatewayAttempt(&id).await? {
-            Some(prior) if prior.state == GatewayAttemptState::Prepared => prior,
+            Some(prior)
+                if prior.state == GatewayAttemptState::Prepared
+                    || prior.remoteCapabilityId.is_some() =>
+            {
+                prior
+            }
             Some(_) => {
                 return Err(Fault::new(
                     "gateway.reconcileRequired",

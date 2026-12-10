@@ -275,24 +275,7 @@ impl Runtime {
         let call = self
             .tools
             .workflowSubmission(WORKFLOW_SUBMISSION, workflow)?;
-        journal
-            .appendMessage(&Message {
-                native: None,
-                skill: None,
-                source: None,
-                id: id(),
-                role: "assistant".into(),
-                blocks: vec![ContentBlock {
-                    kind: "toolCall".into(),
-                    text: None,
-                    toolCall: Some(call.clone()),
-                    toolResult: None,
-                    artifact: None,
-                    nativeTool: None,
-                }],
-            })
-            .await?;
-        self.executeCalls(context, journal, std::slice::from_ref(&call))
+        self.executeWorkflowCall(context, journal, &call, workflow)
             .await?;
         let result = journal.savedCall(&call).await?.ok_or_else(|| {
             Fault::new(
@@ -431,7 +414,7 @@ impl Runtime {
                         crate::inference::ModelRequest {
                             context,
                             messages: &source,
-                            tools: &context.snapshot.toolDefinitions,
+                            tools: &deferredTools::visible(&context.snapshot, &source),
                             remainingTokens: remaining,
                         },
                         journal,
@@ -542,7 +525,7 @@ impl Runtime {
                     crate::inference::ModelRequest {
                         context,
                         messages: &messages,
-                        tools: &context.snapshot.toolDefinitions,
+                        tools: &deferredTools::visible(&context.snapshot, &source),
                         remainingTokens: reservation.tokens,
                     },
                     journal,
@@ -579,5 +562,25 @@ impl Runtime {
             }
         }
         Ok(Some(woke))
+    }
+}
+
+/// Confirmation identifies the plan in the exact Session and workspace reviewed.
+pub fn workflowConfirmation(
+    session: &str,
+    workspace: &str,
+    fingerprint: Option<&str>,
+    plan: &JobToolPreview,
+) -> String {
+    crate::stableJson::digest(&(session, workspace, fingerprint, &plan.digest))
+}
+pub fn checkWorkflowConfirmation(expected: &str, current: &str) -> Result<()> {
+    if expected == current {
+        Ok(())
+    } else {
+        Err(Fault::new(
+            "workflow.confirmationChanged",
+            "The reviewed workflow plan or workspace changed",
+        ))
     }
 }

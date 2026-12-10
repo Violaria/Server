@@ -1,19 +1,66 @@
 //! Publication validates configuration data without inference or resource allocation.
 use crate::*;
+fn publishedModelRoute<'a>(
+    route: &'a Option<VersionRef>,
+    binding: &Option<VersionRef>,
+) -> Result<&'a VersionRef> {
+    match (route, binding) {
+        (Some(route), None) => Ok(route),
+        _ => Err(Fault::new(
+            "gateway.modelRoute",
+            "Select a configured model route",
+        )),
+    }
+}
+
+fn chatRoute(route: &GatewayRoute) -> Result<()> {
+    if !route.requirements.capabilities.iter().any(|c| c == "chat")
+        || !route
+            .candidates
+            .iter()
+            .all(|c| matches!(c.target, GatewayTargetRef::Model(_)))
+    {
+        return Err(Fault::new(
+            "binding.capability",
+            "The selected route must serve chat models",
+        )
+        .param("route", route.id.as_str()));
+    }
+    Ok(())
+}
+
 impl Host {
+    async fn requireChatRoute(&self, reference: &VersionRef) -> Result<()> {
+        let route = armillaryGateway::resolveRoute(
+            &self.store,
+            Some(armillaryGateway::RouteSelector::Revision(reference)),
+            "session",
+            None,
+        )
+        .await?
+        .route;
+        chatRoute(&route)
+    }
     async fn validateRecipeBody(&self, body: &Value) -> Result<()> {
         let recipe: AgentRecipe = decode(body)?;
-        if recipe.modelRoute.is_some() == recipe.modelBinding.is_some() {
-            return Err(Fault::new(
-                "config.invalid",
-                "A recipe names either modelRoute or modelBinding",
-            ));
+        let route = publishedModelRoute(&recipe.modelRoute, &recipe.modelBinding)?;
+        self.requireChatRoute(route).await?;
+        for mapping in recipe.modelRoutes.iter().flatten() {
+            self.requireChatRoute(&mapping.route).await?;
         }
-        if let Some(route) = &recipe.modelRoute {
-            use armillaryCore::gateway::GatewayConfigurationStore;
-            self.store
-                .gatewayConfiguration(armillaryCore::gateway::kinds::ROUTES, route)
-                .await?;
+        for (alias, binding) in recipe.modelBindings.iter().flatten() {
+            if !recipe
+                .modelRoutes
+                .iter()
+                .flatten()
+                .any(|mapping| &mapping.modelBinding == binding)
+            {
+                return Err(Fault::new(
+                    "gateway.modelRoute",
+                    "A workflow model alias requires a configured route",
+                )
+                .param("alias", alias.as_str()));
+            }
         }
         if let Some(route) = recipe
             .compaction
@@ -59,18 +106,8 @@ impl Host {
             }
             "agents" => {
                 let definition: AgentDefinition = decode(body)?;
-                if definition.modelRoute.is_some() == definition.modelBinding.is_some() {
-                    return Err(Fault::new(
-                        "config.invalid",
-                        "An agent definition names either modelRoute or modelBinding",
-                    ));
-                }
-                if let Some(route) = &definition.modelRoute {
-                    use armillaryCore::gateway::GatewayConfigurationStore;
-                    self.store
-                        .gatewayConfiguration(armillaryCore::gateway::kinds::ROUTES, route)
-                        .await?;
-                }
+                let route = publishedModelRoute(&definition.modelRoute, &definition.modelBinding)?;
+                self.requireChatRoute(route).await?;
                 armillaryCore::agents::validateDefinition(&definition)?;
                 armillaryCore::agents::validateToolScopes(&definition, &self.tools.describe())?;
             }
@@ -143,6 +180,7 @@ impl Host {
                     binding.driver.as_ref(),
                 );
                 self.driver.validateBinding(&instance, &binding)?;
+                self.probedSupport(&instance, &binding).await?;
                 if let Some(schema) = self
                     .driver
                     .manifests()
@@ -243,6 +281,7 @@ impl Host {
             )
             .await?
             .route;
+            chatRoute(&route)?;
             if route.id != *id {
                 return Err(Fault::new(
                     "config.invalid",
@@ -278,13 +317,6 @@ impl Host {
                 bindings.push(binding);
             }
             choices.push(bindings);
-        }
-        if let (true, Some(primary)) = (choices.is_empty(), &recipe.modelBinding) {
-            choices.push(vec![decode(
-                &self
-                    .config("bindings", &primary.id, primary.revision)
-                    .await?,
-            )?]);
         }
         let Some(pinned) = &recipe.pinnedControls else {
             return Ok(());
@@ -340,4 +372,70 @@ impl Host {
         }
         Ok(family)
     }
+}
+
+impl Host {
+    /// Refuses a provider tool or medium the last probe of the binding's
+    /// instance revision reported unsupported for its model. What the probe
+    /// did not report, and an instance never probed, stay available.
+    async fn probedSupport(
+        &self,
+        instance: &BackendInstance,
+        binding: &ModelBinding,
+    ) -> Result<()> {
+        use armillaryCore::gateway::ledger::GatewayLedger;
+        let reference = VersionRef {
+            id: instance.id.clone(),
+            revision: instance.revision,
+        };
+        let timestamp = chrono::Utc::now().timestamp_millis().max(0) as u64;
+        let health = self.store.gatewayHealth(&reference, timestamp).await?;
+        let Some(reported) = health
+            .state
+            .probedModels
+            .filter(|probed| probed.instanceRevision == instance.revision)
+            .and_then(|probed| probed.capabilities)
+            .and_then(|capabilities| capabilities.get(&binding.providerModel).cloned())
+        else {
+            return Ok(());
+        };
+        for tool in binding.parameters["tools"].as_array().into_iter().flatten() {
+            let Some(name) = declaredToolName(tool) else {
+                continue;
+            };
+            if reported["nativeTools"][name] == false {
+                return Err(Fault::new(
+                    "binding.nativeToolUnsupported",
+                    "The model does not support this provider tool",
+                )
+                .param("tool", name)
+                .param("model", binding.providerModel.as_str()));
+            }
+        }
+        for medium in &binding.capabilities {
+            if reported["media"][medium.as_str()] == false {
+                return Err(Fault::new(
+                    "binding.mediaUnsupported",
+                    "The model does not accept this medium",
+                )
+                .param("medium", medium.as_str())
+                .param("model", binding.providerModel.as_str()));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The grant name of a provider tool declaration: its `name`, else its
+/// `type`, else the single key of a declaration such as `{"googleSearch":{}}`.
+fn declaredToolName(tool: &Value) -> Option<&str> {
+    tool["name"]
+        .as_str()
+        .or_else(|| tool["type"].as_str())
+        .or_else(|| {
+            tool.as_object()
+                .filter(|fields| fields.len() == 1)
+                .and_then(|fields| fields.keys().next())
+                .map(String::as_str)
+        })
 }

@@ -86,7 +86,7 @@ pub(super) async fn schedule(
             "Retry cannot fit within the original deadline",
         ));
     }
-    let count = sqlx::query("INSERT INTO workflowWaits(jobId,stepPath,kind,state,config,input,createdMs,deadlineMs,wakeMs) VALUES(?,?,'retry','waiting',?,?,?,?,?) ON CONFLICT(jobId,stepPath) DO UPDATE SET state='waiting',config=excluded.config,createdMs=excluded.createdMs,deadlineMs=min(workflowWaits.deadlineMs,excluded.deadlineMs),wakeMs=excluded.wakeMs WHERE workflowWaits.kind='retry' AND workflowWaits.state='completed' AND workflowWaits.input=excluded.input")
+    let count = sqlx::query("INSERT INTO workflowWaits(jobId,stepPath,kind,state,config,input,createdMs,deadlineMs,wakeMs) VALUES(?,?,'retry','waiting',?,?,?,?,?) ON CONFLICT(jobId,stepPath) DO UPDATE SET kind='retry',state='waiting',input=excluded.input,config=excluded.config,createdMs=excluded.createdMs,deadlineMs=min(workflowWaits.deadlineMs,excluded.deadlineMs),wakeMs=excluded.wakeMs WHERE (workflowWaits.kind='retry' AND workflowWaits.state='completed' AND workflowWaits.input=excluded.input) OR (workflowWaits.kind='approval' AND workflowWaits.state IN ('completed','expired'))")
         .bind(&context.workflowId).bind(&context.stepPath).bind(encode(observation)?).bind(input).bind(now as i64).bind(deadline as i64).bind(observation.nextEligibleUnixMs as i64)
         .execute(&mut **transaction).await.map_err(database)?.rows_affected();
     if count != 1 {

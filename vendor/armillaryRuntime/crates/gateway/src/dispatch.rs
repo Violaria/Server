@@ -76,7 +76,13 @@ async fn grant(
 ) -> Result<DispatchGrant> {
     let attempt = ledger.gatewayAttempt(id).await?;
     let call = ledger.gatewayCall(&attempt.callId).await?;
-    if attempt.state != GatewayAttemptState::Prepared {
+    let retrieving = call.spec.intent.purpose == GatewayPurpose::Capability
+        && attempt.remoteCapabilityId.is_some()
+        && matches!(
+            attempt.state,
+            GatewayAttemptState::Dispatched | GatewayAttemptState::Uncertain
+        );
+    if !retrieving && attempt.state != GatewayAttemptState::Prepared {
         return Err(Fault::new(
             "gateway.replayRequired",
             "Use the saved response or reconcile the dispatched attempt; do not send again",
@@ -197,7 +203,7 @@ async fn grant(
     let mut pending = PendingAttempt {
         ledger: ledger.clone(),
         id: id.into(),
-        armed: true,
+        armed: !retrieving,
     };
     let permit = match request
         .scheduler
@@ -222,17 +228,21 @@ async fn grant(
     }
     // Store rechecks the current worker fence, budget and all quota scopes in
     // the same transaction as the send marker, after waiting for the GPU.
-    match ledger.dispatchGatewayAttempt(id, now()).await {
-        Ok(true) => pending.armed = false,
-        Ok(false) => {
-            return Err(Fault::new(
-                "gateway.replayRequired",
-                "Another caller already owns this dispatch attempt",
-            ));
-        }
-        Err(error) => {
-            pending.cancel(&error.code).await?;
-            return Err(error);
+    if retrieving {
+        ledger.checkCapabilityRetrieval(id).await?;
+    } else {
+        match ledger.dispatchGatewayAttempt(id, now()).await {
+            Ok(true) => pending.armed = false,
+            Ok(false) => {
+                return Err(Fault::new(
+                    "gateway.replayRequired",
+                    "Another caller already owns this dispatch attempt",
+                ));
+            }
+            Err(error) => {
+                pending.cancel(&error.code).await?;
+                return Err(error);
+            }
         }
     }
     Ok(DispatchGrant {
@@ -252,6 +262,9 @@ struct PendingAttempt {
 }
 impl PendingAttempt {
     async fn cancel(&mut self, code: &str) -> Result<()> {
+        if !self.armed {
+            return Ok(());
+        }
         self.ledger
             .cancelPreparedGatewayAttempt(&self.id, code, now())
             .await?;
@@ -744,10 +757,17 @@ impl PreparedCapability {
             self.context.as_ref().map(InferenceOwner::Session),
         )?;
         let result = async {
-            grant
-                .ledger
-                .checkGatewayDispatch(&grant.attempt.attemptId)
-                .await?;
+            if grant.attempt.remoteCapabilityId.is_some() {
+                grant
+                    .ledger
+                    .checkCapabilityRetrieval(&grant.attempt.attemptId)
+                    .await?;
+            } else {
+                grant
+                    .ledger
+                    .checkGatewayDispatch(&grant.attempt.attemptId)
+                    .await?;
+            }
             self.recheck()?;
             self.backend
                 .invokeGranted(
@@ -772,7 +792,24 @@ impl PreparedCapability {
                 Ok(output)
             }
             Err(error) => {
-                grant.failed(&error).await?;
+                // A failed poll or download says nothing about whether submission was billed.
+                let current = grant
+                    .ledger
+                    .gatewayAttempt(&grant.attempt.attemptId)
+                    .await?;
+                if current.state == GatewayAttemptState::Dispatched {
+                    if current.remoteCapabilityId.is_some() {
+                        grant
+                            .failed(&Fault::new(
+                                &error.code,
+                                "Remote capability outcome needs reconciliation",
+                            ))
+                            .await?;
+                    } else {
+                        grant.failed(&error).await?;
+                    }
+                }
+
                 Err(error)
             }
         }

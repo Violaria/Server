@@ -286,30 +286,29 @@ pub fn inspectVideo(bytes: &[u8]) -> Result<Media> {
     {
         for (kind, body, bodyEnd) in boxes(bytes, start, end) {
             if kind == b"mvhd" {
-                let version = bytes.get(body).copied().unwrap_or(0);
+                let header = &bytes[body..bodyEnd];
+                let version = header.first().copied().unwrap_or(0);
                 let (scale, duration) = if version == 1 {
-                    (readBe32(bytes, body + 20), readBe64(bytes, body + 24))
+                    (readBe32(header, 20), readBe64(header, 24))
                 } else {
-                    (
-                        readBe32(bytes, body + 12),
-                        readBe32(bytes, body + 16).map(u64::from),
-                    )
+                    (readBe32(header, 12), readBe32(header, 16).map(u64::from))
                 };
                 if let (Some(scale), Some(duration)) = (scale.filter(|scale| *scale > 0), duration)
                 {
-                    properties.insert(
-                        "durationMs".into(),
-                        json!(duration * 1000 / u64::from(scale)),
-                    );
+                    let millis = u128::from(duration) * 1000 / u128::from(scale);
+                    if let Ok(millis) = u64::try_from(millis) {
+                        properties.insert("durationMs".into(), json!(millis));
+                    }
                 }
             }
             if kind == b"trak" {
-                for (inner, at, _) in boxes(bytes, body, bodyEnd) {
+                for (inner, at, end) in boxes(bytes, body, bodyEnd) {
                     if inner == b"tkhd" && !properties.contains_key("width") {
-                        let version = bytes.get(at).copied().unwrap_or(0);
-                        let offset = if version == 1 { at + 88 } else { at + 76 };
+                        let header = &bytes[at..end];
+                        let version = header.first().copied().unwrap_or(0);
+                        let offset = if version == 1 { 88 } else { 76 };
                         if let (Some(width), Some(height)) =
-                            (readBe32(bytes, offset), readBe32(bytes, offset + 4))
+                            (readBe32(header, offset), readBe32(header, offset + 4))
                         {
                             if width >> 16 > 0 && height >> 16 > 0 {
                                 properties.insert("width".into(), json!(width >> 16));

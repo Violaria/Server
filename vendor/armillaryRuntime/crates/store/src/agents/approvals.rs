@@ -85,7 +85,9 @@ impl Store {
             "denied"
         }
         .into();
-        sqlx::query("UPDATE agentApprovals SET state=? WHERE id=?")
+        value.decider = crate::approvalModes::manualDecider()?;
+        sqlx::query("UPDATE executionApprovals SET decider=?,state=? WHERE ownerKind='agent' AND id=?")
+            .bind(value.decider.as_ref().map(encode).transpose()?)
             .bind(&value.status)
             .bind(id)
             .execute(&mut **transaction)
@@ -169,7 +171,7 @@ impl SessionAgentJournal {
             } else {
                 "pending"
             };
-            sqlx::query("INSERT INTO agentApprovals(id,sessionId,agentId,executionId,epoch,callId,body,state,decider,hook) VALUES(?,?,?,?,?,?,?,?,?,?)")
+            sqlx::query("INSERT INTO executionApprovals(ownerKind,id,sessionId,agentId,executionId,epoch,callId,body,state,decider,hook) VALUES('agent',?,?,?,?,?,?,?,?,?,?)")
                 .bind(&key).bind(&self.session).bind(&self.agent).bind(&self.execution).bind(self.epoch as i64).bind(&call.id).bind(encode(&body)?).bind(state).bind(decider.as_ref().map(encode).transpose()?).bind(hook.map(encode).transpose()?).execute(&mut **transaction).await.map_err(database)?;
             sqlx::query("UPDATE agentActivities SET sideEffect=?,preview=?,approvalId=?,attempt=?,state='running' WHERE agentId=? AND executionId=? AND kind='tool' AND id=? AND dispatched=0 AND result IS NULL")
                 .bind(wire(effect)?).bind(preview.map(encode).transpose()?).bind(&key).bind(self.epoch as i64).bind(&self.agent).bind(&self.execution).bind(&call.id).execute(&mut **transaction).await.map_err(database)?;

@@ -161,7 +161,7 @@ async fn authorizeTransactionMode(
         return Err(Fault::cancelled());
     }
     call.spec.intent.executionFence = authority.fence.clone();
-    execution::authorize(transaction, &call.spec.intent).await?;
+    execution::authorizeCall(transaction, &call.spec).await?;
     execution::checkWorkspace(transaction, &call).await?;
     currentTarget(transaction, &attempt.decision).await?;
     if !matches!(

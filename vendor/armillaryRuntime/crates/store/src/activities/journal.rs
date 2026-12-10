@@ -196,6 +196,7 @@ impl Journal for StepJournal {
             {
                 return Ok(Some(result));
             }
+            crate::runEffects::runCaller(&mut transaction, &self.context.session.runId).await?;
             let row=sqlx::query("SELECT dispatched,state,approvalId FROM workflowActivities WHERE jobId=? AND stepPath=? AND kind='tool' AND id=?").bind(&self.context.workflowId).bind(&self.context.stepPath).bind(&call.id).fetch_one(&mut **transaction).await.map_err(database)?;
             if row.get::<i64, _>("dispatched") != 0 && row.get::<String, _>("state") == "running" {
                 return Err(Fault::new("workflow.busy", "Tool call is already running"));
@@ -213,7 +214,7 @@ impl Journal for StepJournal {
                 let key = row.get::<Option<String>, _>("approvalId").ok_or_else(|| {
                     Fault::new("approval.required", "Workflow call requires approval")
                 })?;
-                let changed=sqlx::query("UPDATE workflowApprovals SET consumed=1 WHERE id=? AND jobId=? AND stepPath=? AND attempt=? AND callId=? AND body=? AND state='approved' AND consumed=0").bind(key).bind(&self.context.workflowId).bind(&self.context.stepPath).bind(self.context.attempt as i64).bind(&call.id).bind(encode(&body)?).execute(&mut **transaction).await.map_err(database)?.rows_affected();
+                let changed=sqlx::query("UPDATE executionApprovals SET consumed=1 WHERE ownerKind='workflow' AND id=? AND jobId=? AND stepPath=? AND attempt=? AND callId=? AND body=? AND state='approved' AND consumed=0").bind(key).bind(&self.context.workflowId).bind(&self.context.stepPath).bind(self.context.attempt as i64).bind(&call.id).bind(encode(&body)?).execute(&mut **transaction).await.map_err(database)?.rows_affected();
                 if changed != 1 {
                     return Err(Fault::new(
                         "approval.expired",

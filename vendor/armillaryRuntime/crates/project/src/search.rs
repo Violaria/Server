@@ -48,6 +48,29 @@ impl Rules {
 }
 
 impl Project {
+    /// Whether the project's ignore rules leave out this directory or one above it.
+    pub(super) fn ignored(&self, path: &Path) -> bool {
+        let Ok(mut dir) = self.directory.try_clone() else {
+            return true;
+        };
+        let mut place = PathBuf::new();
+        let mut rules = None;
+        for part in path.components() {
+            let Ok(entered) = Rules::enter(&dir, &place, rules.take()) else {
+                return true;
+            };
+            place.push(part);
+            if entered.ignores(&place, true) {
+                return true;
+            }
+            rules = Some(entered);
+            match dir.open_dir(part) {
+                Ok(child) => dir = child,
+                Err(_) => return true,
+            }
+        }
+        false
+    }
     pub(super) fn search(&self, name: &str, pattern: &str) -> io::Result<Value> {
         if pattern.is_empty() || pattern.len() > 1024 {
             return Err(invalid("Invalid pattern length"));

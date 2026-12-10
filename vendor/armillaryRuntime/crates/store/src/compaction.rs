@@ -10,6 +10,15 @@ pub(crate) async fn latest(
     row.map(|row| Ok((decode(row.get("body"))?, row.get("throughOrdinal"))))
         .transpose()
 }
+/// The history a checkpoint begins with: its summary, then the task memo it
+/// kept. The checkpoint never changes, so this prefix stays cacheable.
+pub(crate) fn afterCompaction(checkpoint: &ContextCompaction) -> Vec<Message> {
+    let mut messages = vec![summaryMessage(checkpoint)];
+    if let Some(memo) = &checkpoint.taskMemo {
+        messages.push(armillaryCore::taskMemo::message(&checkpoint.id, memo));
+    }
+    messages
+}
 pub(crate) async fn projection(
     transaction: &mut Transaction<'_, Sqlite>,
     session: &str,
@@ -26,7 +35,7 @@ pub(crate) async fn projection(
     .map_err(database)?;
     let mut messages: Vec<_> = checkpoint
         .iter()
-        .map(|(checkpoint, _)| summaryMessage(checkpoint))
+        .flat_map(|(checkpoint, _)| afterCompaction(checkpoint))
         .collect();
     for body in rows {
         messages.push(decode(&body)?);
@@ -283,6 +292,12 @@ impl StoreJournal {
                 "Checkpoint has no matching confirmed summary usage",
             ));
         }
+        // The checkpoint keeps the task memo as the model sees it now.
+        let mut checkpoint = checkpoint.clone();
+        checkpoint.taskMemo = crate::taskMemo::latest(&mut transaction, &self.sessionId)
+            .await?
+            .map(|memo| armillaryCore::taskMemo::modelCopy(&memo));
+        let checkpoint = &checkpoint;
         sqlx::query("INSERT INTO contextCompactions(id,sessionId,runId,throughOrdinal,body) VALUES(?,?,?,?,?)")
             .bind(&checkpoint.id).bind(&self.sessionId).bind(&self.runId).bind(boundary).bind(encode(checkpoint)?).execute(&mut **transaction).await.map_err(database)?;
         eventTransaction(

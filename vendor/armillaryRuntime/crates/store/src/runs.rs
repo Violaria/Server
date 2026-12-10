@@ -1,6 +1,15 @@
 //! Run admission, approval decisions, effect reconciliation and startup recovery.
 use super::*;
 
+#[derive(Default)]
+pub struct RunAdmission<'a> {
+    pub actor: Option<&'a ExecutionActor>,
+    pub caller: Option<&'a armillaryCore::principals::Caller>,
+    pub inputs: Option<&'a [SessionInput]>,
+    pub trial: Option<SessionSnapshot>,
+    pub refreshed: Option<(&'a SessionSnapshot, Option<&'a VersionRef>)>,
+}
+
 impl Store {
     /// Query a previously accepted request before consulting mutable dependencies.
     pub async fn lookupRun(
@@ -38,7 +47,7 @@ impl Store {
         key: &str,
         request: &RunRequest,
     ) -> Result<(RunView, bool)> {
-        self.acceptRunSelected(session, key, request, None, None, None)
+        self.acceptRunSelected(session, key, request, RunAdmission::default())
             .await
     }
     pub async fn acceptRunSelected(
@@ -46,21 +55,11 @@ impl Store {
         session: &str,
         key: &str,
         request: &RunRequest,
-        inputs: Option<&[SessionInput]>,
-        trial: Option<SessionSnapshot>,
-        refreshed: Option<(&SessionSnapshot, Option<&VersionRef>)>,
+        admission: RunAdmission<'_>,
     ) -> Result<(RunView, bool)> {
         let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        let (run, accepted) = acceptRunIn(
-            &mut transaction,
-            session,
-            key,
-            request,
-            inputs,
-            trial,
-            refreshed,
-        )
-        .await?;
+        let (run, accepted) =
+            acceptRunIn(&mut transaction, session, key, request, admission).await?;
         let _guard = transaction.commit().await.map_err(database)?;
         Ok((self.run(&run).await?, accepted))
     }
@@ -73,6 +72,7 @@ impl Store {
         workspace: &str,
         snapshot: &SessionSnapshot,
         terms: &crate::SessionTerms,
+        caller: &armillaryCore::principals::Caller,
         key: &str,
         request: &RunRequest,
     ) -> Result<(RunView, bool)> {
@@ -86,8 +86,18 @@ impl Store {
             crate::sessions::insertSession(&mut transaction, session, workspace, snapshot, terms)
                 .await?;
         }
-        let (run, accepted) =
-            acceptRunIn(&mut transaction, session, key, request, None, None, None).await?;
+        let (run, accepted) = acceptRunIn(
+            &mut transaction,
+            session,
+            key,
+            request,
+            RunAdmission {
+                actor: Some(&caller.actor()),
+                caller: Some(caller),
+                ..RunAdmission::default()
+            },
+        )
+        .await?;
         let _guard = transaction.commit().await.map_err(database)?;
         Ok((self.run(&run).await?, accepted))
     }
@@ -126,11 +136,16 @@ async fn acceptRunIn(
     session: &str,
     key: &str,
     request: &RunRequest,
-    inputs: Option<&[SessionInput]>,
-    trial: Option<SessionSnapshot>,
-    refreshed: Option<(&SessionSnapshot, Option<&VersionRef>)>,
+    admission: RunAdmission<'_>,
 ) -> Result<(String, bool)> {
     {
+        let RunAdmission {
+            actor,
+            caller,
+            inputs,
+            trial,
+            refreshed,
+        } = admission;
         crate::requireIdempotencyKey(key)?;
         armillaryProtocol::validate("RunRequest", &json!(request))
             .map_err(|error| Fault::new("run.request", error))?;
@@ -253,8 +268,14 @@ async fn acceptRunIn(
         }
         let run = id();
         let settings = crate::sessionSettings::settingsTransaction(transaction, session).await?;
-        sqlx::query("INSERT INTO runs(id,sessionId,state,request,settings,snapshot,idemKey,requestHash) VALUES(?,?,'queued',?,?,?,?,?)")
-            .bind(&run).bind(session).bind(body).bind(encode(&settings)?).bind(row.get::<String,_>("snapshot")).bind(key).bind(hash).execute(&mut **transaction).await.map_err(database)?;
+        let access = match caller {
+            Some(armillaryCore::principals::Caller::Principal { access, .. }) => {
+                Some(encode(access)?)
+            }
+            _ => None,
+        };
+        sqlx::query("INSERT INTO runs(id,sessionId,state,request,settings,snapshot,idemKey,requestHash,actor,authority,admittedAccess) VALUES(?,?,'queued',?,?,?,?,?,?,?,?)")
+            .bind(&run).bind(session).bind(body).bind(encode(&settings)?).bind(row.get::<String,_>("snapshot")).bind(key).bind(hash).bind(actor.map(encode).transpose()?).bind(caller.map(|c| encode(&c.actor())).transpose()?).bind(access).execute(&mut **transaction).await.map_err(database)?;
         let mut snapshot = match (
             request.workflow.as_ref().and_then(|w| w.candidate.as_ref()),
             trial,
@@ -297,7 +318,7 @@ async fn acceptRunIn(
             Some(&run),
             None,
             "run.accepted",
-            json!({"runId":run,"state":"queued","attemptOf":request.attemptOf}),
+            json!({"runId":run,"state":"queued","attemptOf":request.attemptOf,"actor":actor}),
         )
         .await?;
         if let Some(items) = inputs {
@@ -480,7 +501,9 @@ impl Store {
             "denied"
         }
         .into();
-        sqlx::query("UPDATE approvals SET state=? WHERE id=?")
+        approval.decider = crate::approvalModes::manualDecider()?;
+        sqlx::query("UPDATE executionApprovals SET decider=?,state=? WHERE ownerKind='run' AND id=?")
+            .bind(approval.decider.as_ref().map(encode).transpose()?)
             .bind(&approval.status)
             .bind(key)
             .execute(&mut **transaction)
@@ -530,7 +553,7 @@ impl Store {
             ),
         };
         let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        let row = sqlx::query("SELECT sessionId,state FROM runs WHERE id=?")
+        let row = sqlx::query("SELECT sessionId,state,(actor IS NOT NULL AND json_extract(request,'$.workflow') IS NOT NULL) AS directWorkflow FROM runs WHERE id=?")
             .bind(run)
             .fetch_optional(&mut **transaction)
             .await
@@ -565,7 +588,21 @@ impl Store {
                 artifacts: vec![],
                 receipt: None,
             };
-            finishResultTransaction(&mut transaction, &session, run, &result).await?;
+            if outcome == "unknown" {
+                sqlx::query("UPDATE calls SET outcomeUnknown=1 WHERE runId=? AND callId=?")
+                    .bind(run)
+                    .bind(&call.id)
+                    .execute(&mut **transaction)
+                    .await
+                    .map_err(database)?;
+            }
+            if row.get::<bool, _>("directWorkflow")
+                && call.id == armillaryCore::engine::WORKFLOW_SUBMISSION
+            {
+                saveResultTransaction(&mut transaction, &session, run, &result).await?;
+            } else {
+                finishResultTransaction(&mut transaction, &session, run, &result).await?;
+            }
             eventTransaction(
                 &mut transaction,
                 &session,
@@ -618,7 +655,14 @@ impl Store {
             self.storedArtifact(&mut **transaction, &view.sessionId, &artifact.id)
                 .await?;
         }
-        finishResultTransaction(&mut transaction, &view.sessionId, run, result).await?;
+        if view.workflow.is_some()
+            && view.actor.is_some()
+            && result.callId == armillaryCore::engine::WORKFLOW_SUBMISSION
+        {
+            saveResultTransaction(&mut transaction, &view.sessionId, run, result).await?;
+        } else {
+            finishResultTransaction(&mut transaction, &view.sessionId, run, result).await?;
+        }
         eventTransaction(
             &mut transaction,
             &view.sessionId,
@@ -762,6 +806,10 @@ pub(crate) fn runRow(row: &SqliteRow) -> Result<RunView> {
     Ok(RunView {
         settings: settings.map(|body| decode(&body)).transpose()?,
         unresolved: unresolvedCalls(row)?,
+        actor: row
+            .get::<Option<&str>, _>("actor")
+            .map(decode)
+            .transpose()?,
         controls: request.controls,
         compaction: request.compaction,
         skill: request.skill,
@@ -801,7 +849,7 @@ impl Store {
     /// The Session a Run, workflow or Agent approval belongs to.
     pub async fn approvalSession(&self, approval: &str) -> Result<String> {
         sqlx::query_scalar(
-            "SELECT sessionId FROM approvals WHERE id=?1 UNION ALL SELECT sessionId FROM workflowApprovals WHERE id=?1 UNION ALL SELECT sessionId FROM agentApprovals WHERE id=?1 LIMIT 1",
+            "SELECT sessionId FROM executionApprovals WHERE id=?1",
         )
         .bind(approval)
             .fetch_optional(&self.pool)

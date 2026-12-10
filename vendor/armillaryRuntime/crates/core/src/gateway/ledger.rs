@@ -60,6 +60,8 @@ pub enum ExecutionReservation {
 pub struct CostBound {
     pub inputTokens: u64,
     pub outputTokens: u64,
+    /// Native billable quantities with an exact (metric, unit) price.
+    pub quantities: std::collections::BTreeMap<(String, String), u64>,
     /// Provider tool uses by usage metric, such as `webSearch`.
     pub requests: std::collections::BTreeMap<String, u64>,
 }
@@ -368,6 +370,8 @@ pub trait GatewayLedger: Send + Sync {
     /// Returns true exactly once. A repeated marker never authorizes another send.
     async fn dispatchGatewayAttempt(&self, attemptId: &str, atUnixMs: u64) -> Result<bool>;
     /// Atomic compare-and-cancel: never releases a dispatched attempt's liability.
+    async fn checkpointCapability(&self, attemptId: &str, remoteId: &str) -> Result<()>;
+    async fn checkCapabilityRetrieval(&self, attemptId: &str) -> Result<()>;
     async fn checkGatewayDispatch(&self, attemptId: &str) -> Result<()>;
     async fn cancelPreparedGatewayAttempt(
         &self,

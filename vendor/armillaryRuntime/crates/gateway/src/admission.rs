@@ -1,4 +1,4 @@
-//! Astra admissible(): ask the same locality, capability and native questions of
+//! Astra admissible(): ask the same capability and native questions of
 //! every candidate before resource admission. Rendering stays with the adapter.
 use crate::*;
 use armillaryCore::{
@@ -56,9 +56,6 @@ fn common(
             "gateway.instanceDisabled",
         ));
     }
-    if localityRank(&instance.locality) > localityRank(&policy.maximumLocality) {
-        return Err(refused(GatewayRejection::Locality, "gateway.locality"));
-    }
     // A policy belongs to an instance ID and serves every revision of it.
     if instance.instance.id != targetIdentity(target).instance.id {
         return Err(invalid("Candidate policy does not own its instance"));
@@ -80,9 +77,8 @@ pub struct FixedAdmission {
     pub published: Option<VersionRef>,
 }
 /// The fixed-target rule. The call is admitted to exactly its own instance:
-/// one attempt, no alternative endpoint, and the instance's own locality as
-/// the ceiling. An instance without a published policy is enabled and
-/// classified `external`, the most restrictive locality.
+/// one attempt and no alternative endpoint. An instance without a published
+/// policy is enabled.
 pub fn fixedAdmission(
     instance: &VersionRef,
     published: Option<GatewayInstancePolicy>,
@@ -97,7 +93,6 @@ pub fn fixedAdmission(
         revision: 1,
         instance: instance.clone(),
         enabled: true,
-        locality: GatewayLocality::External,
         quotaGroup: None,
         circuit: None,
         probe: None,
@@ -105,7 +100,6 @@ pub fn fixedAdmission(
     let policy = GatewayPolicy {
         id: "fixed".into(),
         revision: 1,
-        maximumLocality: instancePolicy.locality.clone(),
         retry: GatewayRetryPolicy {
             maxAttempts: 1,
             allowFallback: false,
@@ -366,6 +360,9 @@ impl PreparedModel {
                 || ["urlContext", "url_context", "deepseek_read_url"].contains(&name)
             {
                 "webFetch"
+            } else if name == "code_interpreter" {
+                // OpenAI bills each container session the code interpreter opens.
+                "codeContainers"
             } else {
                 continue;
             };

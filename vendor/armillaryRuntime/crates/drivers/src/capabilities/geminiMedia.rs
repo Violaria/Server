@@ -406,6 +406,7 @@ impl CapabilityDriver for GeminiSpeech {
     fn manifest(&self) -> DriverManifest {
         DriverManifest {
             promptCacheSeconds: None,
+            nativeTools: None,
             id: Self::ID.into(),
             version: "1.0.0".into(),
             protocol: Self::ID.into(),
@@ -462,6 +463,7 @@ impl CapabilityDriver for GeminiSpeech {
             inputTokens: (speech.text.len() + speech.style.map_or(0, str::len)) as u64 + 64,
             outputTokens: seconds * AUDIO_TOKENS_PER_SECOND,
             requests: Default::default(),
+            ..Default::default()
         }))
     }
     async fn invoke(
@@ -809,6 +811,7 @@ impl CapabilityDriver for GeminiVideo {
     fn manifest(&self) -> DriverManifest {
         DriverManifest {
             promptCacheSeconds: None,
+            nativeTools: None,
             id: Self::ID.into(),
             version: "1.0.0".into(),
             protocol: Self::ID.into(),
@@ -870,6 +873,7 @@ impl CapabilityDriver for GeminiVideo {
             inputTokens: video.prompt.len() as u64 + video.images.len() as u64 * IMAGE_TOKENS,
             outputTokens: video.seconds * videoTokensPerSecond(video.resolution),
             requests: Default::default(),
+            ..Default::default()
         }))
     }
     async fn invoke(

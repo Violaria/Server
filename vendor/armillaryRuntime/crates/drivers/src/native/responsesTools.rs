@@ -58,14 +58,8 @@ pub(super) fn declarations(
             let kind = tool["type"]
                 .as_str()
                 .ok_or_else(|| Fault::new("model.parameter", "Native tool type is missing"))?;
-            if ![
-                "web_search",
-                "web_search_preview",
-                "file_search",
-                "code_interpreter",
-                "image_generation",
-            ]
-            .contains(&kind)
+            // `web_search_preview` stays accepted on existing bindings and is not offered.
+            if !(super::providerTools::known("OpenAI", kind) || kind == "web_search_preview")
                 || (kind == "image_generation" && !["media", "background"].contains(&profile))
             {
                 return Err(Fault::new(

@@ -34,6 +34,7 @@ pub(crate) async fn previewTrigger(
     ))
 }
 pub(crate) async fn setTriggerState(
+    Extension(caller): Extension<armillaryHost::Caller>,
     State(service): State<Arc<Service>>,
     RoutePath(id): RoutePath<String>,
     body: Body,
@@ -41,11 +42,12 @@ pub(crate) async fn setTriggerState(
     Ok(Json(
         service
             .host
-            .setTriggerState(&id, &parse(body, "TriggerStateRequest")?)
+            .setTriggerState(&caller, &id, &parse(body, "TriggerStateRequest")?)
             .await?,
     ))
 }
 pub(crate) async fn deliverTriggerEvent(
+    Extension(caller): Extension<armillaryHost::Caller>,
     State(service): State<Arc<Service>>,
     RoutePath(id): RoutePath<String>,
     body: Body,
@@ -53,7 +55,7 @@ pub(crate) async fn deliverTriggerEvent(
     Ok(Json(
         service
             .host
-            .deliverTriggerEvent(&id, &parse(body, "TriggerEventRequest")?)
+            .deliverTriggerEvent(&caller, &id, &parse(body, "TriggerEventRequest")?)
             .await?,
     ))
 }
@@ -79,6 +81,7 @@ pub(crate) async fn triggerFire(
     Ok(Json(service.host.triggerFire(&id, &fire).await?))
 }
 pub(crate) async fn decideTriggerFire(
+    Extension(caller): Extension<armillaryHost::Caller>,
     State(service): State<Arc<Service>>,
     RoutePath((id, fire)): RoutePath<(String, String)>,
     body: Body,
@@ -86,7 +89,7 @@ pub(crate) async fn decideTriggerFire(
     Ok(Json(
         service
             .host
-            .decideTriggerFire(&id, &fire, &parse(body, "TriggerFireDecision")?)
+            .decideTriggerFire(&caller, &id, &fire, &parse(body, "TriggerFireDecision")?)
             .await?,
     ))
 }

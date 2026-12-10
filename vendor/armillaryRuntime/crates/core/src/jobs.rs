@@ -108,11 +108,14 @@ pub trait JobExecutor: Send + Sync {
 }
 
 pub fn jobPreview(job: JobPlan) -> ToolPreview {
-    ToolPreview::Job(JobToolPreview {
+    ToolPreview::Job(preparedJob(job))
+}
+pub fn preparedJob(job: JobPlan) -> JobToolPreview {
+    JobToolPreview {
         kind: "job".into(),
         digest: digest(&crate::stableJson::toVec(&json!(job)).expect("JSON value")),
         job,
-    })
+    }
 }
 
 pub fn jobInteractionResult(call: &ToolCall, receipt: JobInteractionReceipt) -> ToolResult {

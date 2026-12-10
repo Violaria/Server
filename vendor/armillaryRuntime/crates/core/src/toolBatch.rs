@@ -74,6 +74,26 @@ impl Runtime {
         journal: &dyn Journal,
         calls: &[ToolCall],
     ) -> Result<Vec<Fault>> {
+        self.executeBatch(context, journal, calls, None).await
+    }
+    pub(crate) async fn executeWorkflowCall(
+        &self,
+        context: &SessionContext,
+        journal: &dyn Journal,
+        call: &ToolCall,
+        workflow: &WorkflowRunInput,
+    ) -> Result<()> {
+        self.executeBatch(context, journal, std::slice::from_ref(call), Some(workflow))
+            .await
+            .map(|_| ())
+    }
+    async fn executeBatch(
+        &self,
+        context: &SessionContext,
+        journal: &dyn Journal,
+        calls: &[ToolCall],
+        submission: Option<&WorkflowRunInput>,
+    ) -> Result<Vec<Fault>> {
         let mut failures = Vec::new();
         let mut notices = Vec::new();
         let mut next = 0;
@@ -111,13 +131,29 @@ impl Runtime {
                         if let Some(value) = &preview {
                             validatePreview(value)?;
                         }
+                        let confirmation = submission.and_then(|w| w.confirmationDigest.as_ref());
+                        if let Some(expected) = confirmation {
+                            let Some(ToolPreview::Job(plan)) = &preview else {
+                                return Err(Fault::new(
+                                    "job.preview",
+                                    "Workflow confirmation requires a Job plan",
+                                ));
+                            };
+                            let current = crate::engine::workflowConfirmation(
+                                &context.sessionId,
+                                &context.workspaceId,
+                                context.snapshot.workspaceFingerprint.as_deref(),
+                                plan,
+                            );
+                            crate::engine::checkWorkflowConfirmation(expected, &current)?;
+                        }
                         let approved = context
                             .snapshot
                             .recipe
                             .permissions
                             .requireApproval
                             .contains(&call.name);
-                        if (approved || hook.is_some())
+                        if ((approved && confirmation.is_none()) || hook.is_some())
                             && !journal
                                 .approval(
                                     call,
@@ -166,7 +202,9 @@ impl Runtime {
             }
             for outcome in outcomes {
                 let outcome = outcome?;
-                journal.finishCall(&outcome.result).await?;
+                if submission.is_none() {
+                    journal.finishCall(&outcome.result).await?;
+                }
                 failures.extend(outcome.failure);
                 notices.extend(outcome.notices);
             }

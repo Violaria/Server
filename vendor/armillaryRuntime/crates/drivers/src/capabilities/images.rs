@@ -176,7 +176,7 @@ pub fn generation<'a>(parameters: &'a Value, input: &'a Value) -> Result<Generat
     })
 }
 
-fn checkCapability(resolved: &ResolvedCapability) -> Result<()> {
+pub(super) fn checkCapability(resolved: &ResolvedCapability) -> Result<()> {
     let capability = &resolved.capability;
     if capability.id != CAPABILITY
         || capability.version != "1.0.0"
@@ -286,7 +286,7 @@ fn bounds(input: u64, output: u64) -> Vec<QuotaBound> {
 }
 
 /// Reads the reference images of a call from its Session.
-async fn references(
+pub(super) async fn references(
     artifacts: &dyn SessionMediaPort,
     context: &SessionContext,
     generation: &Generation<'_>,
@@ -353,7 +353,7 @@ async fn publish(
         .await
 }
 
-fn decode(data: &Value) -> Result<Vec<u8>> {
+pub(super) fn decode(data: &Value) -> Result<Vec<u8>> {
     data.as_str()
         .and_then(|data| STANDARD.decode(data).ok())
         .ok_or_else(|| invalidOutput("Provider returned an undecodable image"))
@@ -503,7 +503,7 @@ impl OpenAiImages {
     }
 }
 
-fn output(
+pub(super) fn output(
     images: Vec<ArtifactRef>,
     revised: Option<String>,
     usage: Value,
@@ -693,6 +693,7 @@ macro_rules! imageDriver {
             fn manifest(&self) -> DriverManifest {
                 DriverManifest {
                     promptCacheSeconds: None,
+                    nativeTools: None,
                     id: Self::ID.into(), version: "1.0.0".into(), protocol: Self::ID.into(),
                     family: Some($family.into()),
                     capabilities: vec![CAPABILITY.into()], modelRecipes: None,
@@ -745,6 +746,7 @@ macro_rules! imageDriver {
                     inputTokens: input,
                     outputTokens: generation.count * perImage(&generation),
                     requests: Default::default(),
+                    ..Default::default()
                 }))
             }
             async fn invoke(&self, context: &SessionContext, resolved: &ResolvedCapability, callId: &str, input: &Value)

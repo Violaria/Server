@@ -490,6 +490,7 @@ impl Journal for SessionAgentJournal {
                 .row(&mut transaction, "tool", &call.id)
                 .await?
                 .ok_or_else(notFound)?;
+            crate::runEffects::agentCaller(&mut transaction, &self.execution).await?;
             if row.get::<i64, _>("dispatched") != 0 && row.get::<String, _>("state") == "running" {
                 return Err(Fault::new("agent.busy", "Tool call already dispatched"));
             }
@@ -504,7 +505,7 @@ impl Journal for SessionAgentJournal {
                 let key: String = row.get::<Option<String>, _>("approvalId").ok_or_else(|| {
                     Fault::new("approval.required", "Agent call requires approval")
                 })?;
-                let changed = sqlx::query("UPDATE agentApprovals SET consumed=1 WHERE id=? AND sessionId=? AND agentId=? AND executionId=? AND epoch=? AND callId=? AND body=? AND state='approved' AND consumed=0")
+                let changed = sqlx::query("UPDATE executionApprovals SET consumed=1 WHERE ownerKind='agent' AND id=? AND sessionId=? AND agentId=? AND executionId=? AND epoch=? AND callId=? AND body=? AND state='approved' AND consumed=0")
                     .bind(key).bind(&self.session).bind(&self.agent).bind(&self.execution).bind(self.epoch as i64).bind(&call.id).bind(encode(&body)?).execute(&mut **transaction).await.map_err(database)?.rows_affected();
                 if changed != 1 {
                     return Err(Fault::new(
@@ -1052,7 +1053,7 @@ impl SessionAgentJournal {
         view.error = error.map(|error| error.errorInfo(&self.execution));
         sqlx::query("UPDATE agentActivities SET state='interrupted',updatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE executionId=? AND state='running'")
             .bind(&self.execution).execute(&mut **transaction).await.map_err(database)?;
-        sqlx::query("UPDATE agentApprovals SET state='expired' WHERE executionId=? AND consumed=0 AND state IN ('pending','approved')")
+        sqlx::query("UPDATE executionApprovals SET state='expired' WHERE ownerKind='agent' AND executionId=? AND consumed=0 AND state IN ('pending','approved')")
             .bind(&self.execution).execute(&mut **transaction).await.map_err(database)?;
         sqlx::query("UPDATE agentExecutions SET state=?,body=?,epoch=epoch+1 WHERE id=?")
             .bind(wire(&view.state)?)

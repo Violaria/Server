@@ -9,6 +9,8 @@ mod inbox;
 mod journal;
 pub(crate) mod notifications;
 mod recovery;
+mod teams;
+pub use teams::TeamMember;
 
 /// The Agent's model context: the summary of its latest compaction followed by the
 /// messages after it, or the whole transcript before any compaction.
@@ -24,10 +26,7 @@ pub(crate) async fn projection(
     .await
     .map_err(database)?;
     let (through, mut messages) = match latest {
-        Some((through, body)) => (
-            through,
-            vec![armillaryCore::compaction::summaryMessage(&decode(&body)?)],
-        ),
+        Some((through, body)) => (through, crate::compaction::afterCompaction(&decode(&body)?)),
         None => (0, vec![]),
     };
     let rows: Vec<String> = sqlx::query_scalar(
@@ -315,7 +314,7 @@ impl Store {
             let unknown: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM agentActivities WHERE executionId=? AND kind='tool' AND sideEffect!='none' AND dispatched=1 AND result IS NULL)")
                 .bind(&view.id).fetch_one(&mut **transaction).await.map_err(database)?;
             sqlx::query("UPDATE agentActivities SET state='interrupted',updatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE executionId=? AND state='running'").bind(&view.id).execute(&mut **transaction).await.map_err(database)?;
-            sqlx::query("UPDATE agentApprovals SET state='expired' WHERE executionId=? AND consumed=0 AND state IN ('pending','approved')").bind(&view.id).execute(&mut **transaction).await.map_err(database)?;
+            sqlx::query("UPDATE executionApprovals SET state='expired' WHERE ownerKind='agent' AND executionId=? AND consumed=0 AND state IN ('pending','approved')").bind(&view.id).execute(&mut **transaction).await.map_err(database)?;
             let stopped: bool = sqlx::query_scalar(
                 "SELECT EXISTS(SELECT 1 FROM agentStopIntents WHERE executionId=?)",
             )

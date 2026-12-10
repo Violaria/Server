@@ -60,6 +60,7 @@ impl Project {
         let path = projectPath(text)?;
         let (directory, inside) = self.place(&path);
         let content = readText(directory.open(&inside)?)?;
+        self.touch(&path);
         self.observed.insert(path, hash(content.as_bytes()));
         Ok(json!({"path":text,"content":content}))
     }
@@ -161,6 +162,7 @@ impl Project {
         {
             return Err(e);
         }
+        self.touch(&change.path);
         self.observed
             .insert(change.path.clone(), hash(change.after.as_bytes()));
         Ok(())

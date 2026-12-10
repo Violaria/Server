@@ -2,7 +2,7 @@
 use super::*;
 use armillaryCore::workflow::NodeContext;
 
-fn nowMs() -> Result<i64> {
+pub(super) fn nowMs() -> Result<i64> {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(database)

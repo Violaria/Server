@@ -192,6 +192,34 @@ pub(crate) async fn restoreSession(
     ))
 }
 
+pub(crate) async fn labelSession(
+    Extension(caller): Extension<armillaryHost::Caller>,
+    State(service): State<Arc<Service>>,
+    RoutePath(session): RoutePath<String>,
+    body: Body,
+) -> Api<SessionView> {
+    Ok(Json(
+        service
+            .host
+            .labelSession(&caller, &session, parse(body, "SessionLabels")?)
+            .await?,
+    ))
+}
+
+pub(crate) async fn moveSession(
+    Extension(caller): Extension<armillaryHost::Caller>,
+    State(service): State<Arc<Service>>,
+    RoutePath(session): RoutePath<String>,
+    body: Body,
+) -> Api<SessionView> {
+    Ok(Json(
+        service
+            .host
+            .moveSession(&caller, &session, parse(body, "SessionMove")?)
+            .await?,
+    ))
+}
+
 pub(crate) async fn deleteSession(
     Extension(caller): Extension<armillaryHost::Caller>,
     State(service): State<Arc<Service>>,

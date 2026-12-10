@@ -41,7 +41,7 @@ pub(crate) async fn eventTransaction(
             .await
             .map_err(database)?;
     sqlx::query(
-        "INSERT INTO events(sessionId,sequence,runId,callId,kind,payload) VALUES(?,?,?,?,?,?)",
+        "INSERT INTO events(sessionId,sequence,runId,callId,kind,payload,actor) VALUES(?,?,?,?,?,?,?)",
     )
     .bind(session)
     .bind(sequence)
@@ -49,6 +49,7 @@ pub(crate) async fn eventTransaction(
     .bind(call)
     .bind(kind)
     .bind(encoded)
+    .bind(commandActor().as_ref().map(encode).transpose()?)
     .execute(&mut **transaction)
     .await
     .map_err(database)?;

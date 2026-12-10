@@ -1,3 +1,5 @@
+#[path = "support/modelRoutes.rs"]
+mod modelRoutes;
 use armillaryCore::{
     AgentJournal, Control, EventSink, Journal, LanguageModel, ModelOutput, Runtime, SessionContext,
     ToolHost, ToolSpec, digest,
@@ -41,10 +43,15 @@ async fn setup(root: &Path) -> (Arc<Host>, Arc<Tools>, SessionContext) {
         ),
         (
             "recipes",
-            json!({"id":"agent","revision":1,"modelBinding":{"id":"brain","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["local.echo"],"requireApproval":["local.echo"]},"budget":{"maxTurns":4,"maxOutputTokens":4096,"timeoutSeconds":20}}),
+            json!({"id":"agent","revision":1,"modelRoute":{"id":"brain","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["local.echo"],"requireApproval":["local.echo"]},"budget":{"maxTurns":4,"maxOutputTokens":4096,"timeoutSeconds":20}}),
         ),
     ] {
-        host.publishConfig(kind, 0, body).await.unwrap();
+        if kind == "recipes" {
+            crate::modelRoutes::single(&host.store, "brain", 1).await;
+        }
+        host.publishConfig(&armillaryHost::Caller::LocalOwner, kind, 0, body)
+            .await
+            .unwrap();
     }
     let session = host
         .createSession(
@@ -422,14 +429,16 @@ async fn childAgentPrivateJournalApprovesAndReusesMcpResult() {
 async fn escapementEffectNodeUsesMcpAndItsOwnApprovalJournal() {
     let root = tempfile::tempdir().unwrap();
     let (host, _tools, context) = setup(root.path()).await;
-    host.publishConfig("workflows",0,json!({"id":"mcp-flow","revision":1,"inputSchema":{"type":"object"},"outputSchema":{},"nodes":[{"id":"echo","kind":"toolWithEffects","config":{"tool":"local.echo"},"input":{"message":"workflow","mode":"normal"},"dependsOn":[],"timeoutSeconds":20,"maxAttempts":1}],"output":{"$step":"echo","pointer":""},"maxConcurrent":1,"timeoutSeconds":30})).await.unwrap();
+    host.publishConfig(&armillaryHost::Caller::LocalOwner, "workflows",0,json!({"id":"mcp-flow","revision":1,"inputSchema":{"type":"object"},"outputSchema":{},"nodes":[{"id":"echo","kind":"toolWithEffects","config":{"tool":"local.echo"},"input":{"message":"workflow","mode":"normal"},"dependsOn":[],"timeoutSeconds":20,"maxAttempts":1}],"output":{"$step":"echo","pointer":""},"maxConcurrent":1,"timeoutSeconds":30})).await.unwrap();
     let mut recipe = host.config("recipes", "agent", 1).await.unwrap();
     recipe["revision"] = json!(2);
     recipe["workflowBindings"] = json!({"flow":{"id":"mcp-flow","revision":1}});
     recipe["permissions"]["allowedTools"] =
         json!(["local.echo", "StartJob", "GetJob", "CancelJob"]);
     recipe["permissions"]["requireApproval"] = json!(["local.echo", "StartJob"]);
-    host.publishConfig("recipes", 1, recipe).await.unwrap();
+    host.publishConfig(&armillaryHost::Caller::LocalOwner, "recipes", 1, recipe)
+        .await
+        .unwrap();
     let session = host
         .createSession(
             &armillaryHost::Caller::LocalOwner,
@@ -462,6 +471,7 @@ async fn escapementEffectNodeUsesMcpAndItsOwnApprovalJournal() {
                 compaction: None,
                 skill: None,
                 workflow: Some(WorkflowRunInput {
+                    confirmationDigest: None,
                     candidate: None,
                     workflow: "flow".into(),
                     input: json!({}),

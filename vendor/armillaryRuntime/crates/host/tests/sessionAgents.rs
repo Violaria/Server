@@ -1,3 +1,5 @@
+#[path = "support/modelRoutes.rs"]
+mod modelRoutes;
 use armillaryHost::{Host, HostConfig};
 use armillaryProtocol::*;
 use axum::{Json, Router, extract::State, http::header, response::IntoResponse, routing::post};
@@ -87,13 +89,15 @@ impl Fixture {
         let host = Host::open(config, armillaryHost::HostExtensions::default())
             .await
             .unwrap();
-        host.publishConfig("instances",0,json!({"id":"local","revision":1,"driver":"vLLM","endpoint":endpoint,"resourceGroup":"gpu","maxConcurrency":concurrency,"parameters":{"contextMeter":"utf8Estimate"}})).await.unwrap();
+        host.publishConfig(&armillaryHost::Caller::LocalOwner, "instances",0,json!({"id":"local","revision":1,"driver":"vLLM","endpoint":endpoint,"resourceGroup":"gpu","maxConcurrency":concurrency,"parameters":{"contextMeter":"utf8Estimate"}})).await.unwrap();
         for name in ["root", "helper"] {
-            host.publishConfig("bindings",0,json!({"id":name,"revision":1,"instance":{"id":"local","revision":1},"providerModel":name,"contextTokens":32768,"maxOutputTokens":512,"capabilities":["chat"],"parameters":{},"recipe":{"version":"1","profile":"agent"}})).await.unwrap();
+            host.publishConfig(&armillaryHost::Caller::LocalOwner, "bindings",0,json!({"id":name,"revision":1,"instance":{"id":"local","revision":1},"providerModel":name,"contextTokens":32768,"maxOutputTokens":512,"capabilities":["chat"],"parameters":{},"recipe":{"version":"1","profile":"agent"}})).await.unwrap();
         }
-        host.publishConfig("agents",0,json!({"id":"helper","revision":1,"modelBinding":{"id":"helper","revision":1},"prompt":{"mode":"none"},"tools":["Read"],"delegates":[],"budget":{"maxTurns":8,"maxOutputTokens":4096,"maxTokensPerTurn":512,"timeoutSeconds":60}})).await.unwrap();
-        host.publishConfig("agents",0,json!({"id":"coordinator","revision":1,"modelBinding":{"id":"root","revision":1},"prompt":{"mode":"none"},"tools":["Read","AgentStart"],"delegates":["helper"],"budget":{"maxTurns":8,"maxOutputTokens":4096,"maxTokensPerTurn":512,"timeoutSeconds":60}})).await.unwrap();
-        host.publishConfig("recipes",0,json!({"id":"r","revision":1,"modelBinding":{"id":"root","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["Read","AgentStart","AgentContinue","AgentSend","AgentResult","AgentStop"],"requireApproval":[]},"budget":{"maxTurns":8,"maxOutputTokens":8192,"timeoutSeconds":60},"agents":{"bindings":{"helper":{"id":"helper","revision":1},"coordinator":{"id":"coordinator","revision":1}},"maxAgents":8,"maxActiveExecutions":4,"maxDepth":3,"maxExecutions":16,"maxInboxMessages":16,"maxInboxBytes":65536,"maxTranscriptBytes":131072}})).await.unwrap();
+        crate::modelRoutes::single(&host.store, "root", 1).await;
+        crate::modelRoutes::single(&host.store, "helper", 1).await;
+        host.publishConfig(&armillaryHost::Caller::LocalOwner, "agents",0,json!({"id":"helper","revision":1,"modelRoute":{"id":"helper","revision":1},"prompt":{"mode":"none"},"tools":["Read"],"delegates":[],"budget":{"maxTurns":8,"maxOutputTokens":4096,"maxTokensPerTurn":512,"timeoutSeconds":60}})).await.unwrap();
+        host.publishConfig(&armillaryHost::Caller::LocalOwner, "agents",0,json!({"id":"coordinator","revision":1,"modelRoute":{"id":"root","revision":1},"prompt":{"mode":"none"},"tools":["Read","AgentStart"],"delegates":["helper"],"budget":{"maxTurns":8,"maxOutputTokens":4096,"maxTokensPerTurn":512,"timeoutSeconds":60}})).await.unwrap();
+        host.publishConfig(&armillaryHost::Caller::LocalOwner, "recipes",0,json!({"id":"r","revision":1,"modelRoute":{"id":"root","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["Read","AgentStart","AgentContinue","AgentSend","AgentResult","AgentStop"],"requireApproval":[]},"budget":{"maxTurns":8,"maxOutputTokens":8192,"timeoutSeconds":60},"agents":{"bindings":{"helper":{"id":"helper","revision":1},"coordinator":{"id":"coordinator","revision":1}},"maxAgents":8,"maxActiveExecutions":4,"maxDepth":3,"maxExecutions":16,"maxInboxMessages":16,"maxInboxBytes":65536,"maxTranscriptBytes":131072}})).await.unwrap();
         Self {
             dir,
             host,
@@ -165,6 +169,53 @@ impl Fixture {
 }
 fn request(input: &str) -> AgentStartRequest {
     serde_json::from_value(json!({"agent":"helper","input":input,"origin":{"kind":"host"},"contextMode":"empty","mode":"background","budget":{"maxTurns":8,"maxOutputTokens":4096,"maxTokensPerTurn":128,"timeoutSeconds":30}})).unwrap()
+}
+
+#[tokio::test]
+async fn operatorCommandsRequireHostOriginBeforeAdmission() {
+    let fixture = Fixture::new().await;
+    let session = fixture.session().await;
+    let owner = armillaryHost::Caller::LocalOwner;
+    let mut start = request("Observe.");
+    start.origin = AgentOrigin::Run(AgentRunOrigin {
+        kind: "run".into(),
+        runId: armillaryCore::id(),
+    });
+    let continuation = AgentContinueRequest {
+        input: start.input.clone(),
+        origin: start.origin.clone(),
+        budget: start.budget.clone(),
+        mode: start.mode.clone(),
+        waitMs: None,
+    };
+    assert_eq!(
+        fixture
+            .host
+            .startAgent(&owner, &session, "start", &start)
+            .await
+            .unwrap_err()
+            .code,
+        "agent.invalid"
+    );
+    assert_eq!(
+        fixture
+            .host
+            .continueAgent(&owner, &session, "absent", "continue", &continuation)
+            .await
+            .unwrap_err()
+            .code,
+        "agent.invalid"
+    );
+    assert!(
+        fixture
+            .host
+            .agents(&owner, &session)
+            .await
+            .unwrap()
+            .items
+            .is_empty()
+    );
+    fixture.stop().await;
 }
 
 #[tokio::test]
@@ -725,11 +776,62 @@ async fn aCancelledCallerStopsWaitingForItsForegroundAgent() {
 async fn anAgentDefinitionCannotBeGrantedAMainScopedTool() {
     let fixture = Fixture::new().await;
     for tool in ["StartJob", "GetJob", "CancelJob"] {
-        let error = fixture.host.publishConfig("agents",0,json!({"id":"scoped","revision":1,"modelBinding":{"id":"helper","revision":1},"prompt":{"mode":"none"},"tools":["Read",tool],"delegates":[],"budget":{"maxTurns":4,"maxOutputTokens":1024,"maxTokensPerTurn":128,"timeoutSeconds":30}})).await.unwrap_err();
+        let error = fixture.host.publishConfig(&armillaryHost::Caller::LocalOwner, "agents",0,json!({"id":"scoped","revision":1,"modelRoute":{"id":"helper","revision":1},"prompt":{"mode":"none"},"tools":["Read",tool],"delegates":[],"budget":{"maxTurns":4,"maxOutputTokens":1024,"maxTokensPerTurn":128,"timeoutSeconds":30}})).await.unwrap_err();
         assert_eq!(error.code, "agent.permission", "{tool}");
         assert_eq!(error.params["tool"], tool);
     }
     // A tool declared for every scope is accepted.
-    fixture.host.publishConfig("agents",0,json!({"id":"scoped","revision":1,"modelBinding":{"id":"helper","revision":1},"prompt":{"mode":"none"},"tools":["Read","AgentStart"],"delegates":[],"budget":{"maxTurns":4,"maxOutputTokens":1024,"maxTokensPerTurn":128,"timeoutSeconds":30}})).await.unwrap();
+    fixture.host.publishConfig(&armillaryHost::Caller::LocalOwner, "agents",0,json!({"id":"scoped","revision":1,"modelRoute":{"id":"helper","revision":1},"prompt":{"mode":"none"},"tools":["Read","AgentStart"],"delegates":[],"budget":{"maxTurns":4,"maxOutputTokens":1024,"maxTokensPerTurn":128,"timeoutSeconds":30}})).await.unwrap();
     fixture.stop().await;
+}
+
+#[tokio::test]
+async fn anOperatorWithOnlyTheParentRouteCannotDispatchTheHelperModel() {
+    let fixture = Fixture::new().await;
+    let host = &fixture.host;
+    let owner = armillaryHost::Caller::LocalOwner;
+    let access = json!({"scopes":["sessions:write"],"grants":{"models":{"kind":"ids","ids":["root"]},"recipes":{"kind":"ids","ids":["r"]},"workspaces":{"kind":"ids","ids":["w"]}}});
+    host.createPrincipal(
+        &owner,
+        serde_json::from_value(json!({"id":"writer","name":"Writer","access":access})).unwrap(),
+    )
+    .await
+    .unwrap();
+    let key = host
+        .createKey(
+            &owner,
+            "writer",
+            serde_json::from_value(json!({"name":"parent-only","access":access})).unwrap(),
+        )
+        .await
+        .unwrap();
+    let (caller, _) = host.authenticate(&key.secret).await.unwrap();
+    let session = host
+        .createSession(
+            &caller,
+            serde_json::from_value(json!({"recipe":{"id":"r","revision":1},"workspaceId":"w"}))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let request = serde_json::from_value(json!({"agent":"helper","input":"read","origin":{"kind":"host"},"contextMode":"empty","mode":"background","budget":{"maxTurns":1,"maxTokensPerTurn":32,"maxOutputTokens":32,"timeoutSeconds":5}})).unwrap();
+    let child = host
+        .startAgent(&caller, &session.id, "restricted-child", &request)
+        .await
+        .unwrap();
+    let settled = host
+        .waitAgent(
+            &owner,
+            &session.id,
+            &child.agentId,
+            &child.executionId,
+            5000,
+        )
+        .await
+        .unwrap();
+    assert_eq!(settled.state, AgentExecutionState::Failed);
+    assert_eq!(settled.error.unwrap().code, "auth.grantRevoked");
+    assert!(fixture.backend.requests.lock().await.is_empty());
+    host.stop().await;
+    fixture.task.abort();
 }

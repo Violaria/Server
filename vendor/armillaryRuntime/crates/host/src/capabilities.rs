@@ -40,11 +40,19 @@ pub(crate) fn assemble(
         transport: driver.transport.clone(),
         artifacts: Arc::new(store.clone()),
     }));
+    drivers.push(Arc::new(armillaryDrivers::capabilities::SeedImages {
+        transport: driver.transport.clone(),
+        artifacts: Arc::new(store.clone()),
+    }));
     drivers.push(Arc::new(armillaryDrivers::capabilities::GeminiImages {
         transport: driver.transport.clone(),
         artifacts: Arc::new(store.clone()),
     }));
     drivers.push(Arc::new(armillaryDrivers::capabilities::GeminiSpeech {
+        transport: driver.transport.clone(),
+        artifacts: Arc::new(store.clone()),
+    }));
+    drivers.push(Arc::new(armillaryDrivers::capabilities::SeedVideo {
         transport: driver.transport.clone(),
         artifacts: Arc::new(store.clone()),
     }));
@@ -96,7 +104,7 @@ pub(crate) use armillaryCore::sourceContext::RETRIEVAL;
 
 #[derive(Clone)]
 pub struct Capabilities {
-    store: Store,
+    pub(crate) store: Store,
     drivers: BTreeMap<String, Arc<dyn CapabilityDriver>>,
     artifacts: Arc<dyn ArtifactPublisher>,
     pub scheduler: Arc<ResourceScheduler>,
@@ -136,7 +144,7 @@ impl Capabilities {
             .map(|driver| driver.manifest())
             .collect()
     }
-    fn driver(&self, id: &str) -> Result<&Arc<dyn CapabilityDriver>> {
+    pub(crate) fn driver(&self, id: &str) -> Result<&Arc<dyn CapabilityDriver>> {
         self.drivers.get(id).ok_or_else(|| {
             Fault::new("driver.missing", "Capability driver is not registered").param("driver", id)
         })

@@ -407,6 +407,7 @@ impl CapabilityDriver for ComfyUiVideo {
     fn manifest(&self) -> DriverManifest {
         DriverManifest {
             promptCacheSeconds: None,
+            nativeTools: None,
             id: Self::ID.into(),
             version: "1.0.0".into(),
             protocol: Self::ID.into(),

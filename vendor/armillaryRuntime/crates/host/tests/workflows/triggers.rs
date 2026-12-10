@@ -42,6 +42,7 @@ async fn publish(host: &Arc<Host>, definition: TriggerDefinition) -> TriggerView
 }
 async fn enable(host: &Arc<Host>, view: &TriggerView) -> TriggerView {
     host.setTriggerState(
+        &armillaryHost::Caller::LocalOwner,
         &view.definition.id,
         &TriggerStateRequest {
             expectedVersion: view.version,
@@ -210,7 +211,11 @@ async fn assertInterruptedRunRetriesOnlyWithItsWorkflowSelector(
 async fn assertDeniedApprovalSubmitsNoJob(fixture: &Fixture) {
     let denied = fixture
         .host
-        .deliverTriggerEvent("event", &delivery("denied"))
+        .deliverTriggerEvent(
+            &armillaryHost::Caller::LocalOwner,
+            "event",
+            &delivery("denied"),
+        )
         .await
         .unwrap();
     let denied = fireState(&fixture.host, "event", &denied.id, "submitted").await;
@@ -244,6 +249,7 @@ async fn assertDeletedTriggerReplaysOnlyKnownDeliveries(
     fixture
         .host
         .setTriggerState(
+            &armillaryHost::Caller::LocalOwner,
             "event",
             &TriggerStateRequest {
                 expectedVersion: activeVersion,
@@ -255,7 +261,11 @@ async fn assertDeletedTriggerReplaysOnlyKnownDeliveries(
     assert_eq!(
         fixture
             .host
-            .deliverTriggerEvent("event", &delivery("one"))
+            .deliverTriggerEvent(
+                &armillaryHost::Caller::LocalOwner,
+                "event",
+                &delivery("one")
+            )
             .await
             .unwrap()
             .id,
@@ -264,7 +274,11 @@ async fn assertDeletedTriggerReplaysOnlyKnownDeliveries(
     assert!(
         fixture
             .host
-            .deliverTriggerEvent("event", &delivery("new"))
+            .deliverTriggerEvent(
+                &armillaryHost::Caller::LocalOwner,
+                "event",
+                &delivery("new")
+            )
             .await
             .is_err()
     );
@@ -290,7 +304,11 @@ async fn eventDeliveryIsOwnedIdempotentAndUsesRealWorkflowApprovalPath() {
     assert!(
         fixture
             .host
-            .deliverTriggerEvent("event", &delivery("one"))
+            .deliverTriggerEvent(
+                &armillaryHost::Caller::LocalOwner,
+                "event",
+                &delivery("one")
+            )
             .await
             .is_err()
     );
@@ -299,6 +317,7 @@ async fn eventDeliveryIsOwnedIdempotentAndUsesRealWorkflowApprovalPath() {
         fixture
             .host
             .setTriggerState(
+                &armillaryHost::Caller::LocalOwner,
                 "event",
                 &TriggerStateRequest {
                     expectedVersion: 1,
@@ -310,7 +329,11 @@ async fn eventDeliveryIsOwnedIdempotentAndUsesRealWorkflowApprovalPath() {
     );
     let receipt = fixture
         .host
-        .deliverTriggerEvent("event", &delivery("one"))
+        .deliverTriggerEvent(
+            &armillaryHost::Caller::LocalOwner,
+            "event",
+            &delivery("one"),
+        )
         .await
         .unwrap();
     let other = publish(&fixture.host, eventDefinition("other")).await;
@@ -326,7 +349,11 @@ async fn eventDeliveryIsOwnedIdempotentAndUsesRealWorkflowApprovalPath() {
     assert_eq!(
         fixture
             .host
-            .deliverTriggerEvent("event", &delivery("one"))
+            .deliverTriggerEvent(
+                &armillaryHost::Caller::LocalOwner,
+                "event",
+                &delivery("one")
+            )
             .await
             .unwrap()
             .id,
@@ -337,7 +364,7 @@ async fn eventDeliveryIsOwnedIdempotentAndUsesRealWorkflowApprovalPath() {
     assert_eq!(
         fixture
             .host
-            .deliverTriggerEvent("event", &conflicting)
+            .deliverTriggerEvent(&armillaryHost::Caller::LocalOwner, "event", &conflicting)
             .await
             .unwrap_err()
             .code,
@@ -346,10 +373,23 @@ async fn eventDeliveryIsOwnedIdempotentAndUsesRealWorkflowApprovalPath() {
     let submitted = fireState(&fixture.host, "event", &receipt.id, "submitted").await;
     let session = submitted.sessionId.as_deref().unwrap();
     let run = submitted.runId.as_deref().unwrap();
+    let accepted = fixture
+        .host
+        .run(&armillaryHost::Caller::LocalOwner, run)
+        .await
+        .unwrap();
+    assert_eq!(
+        json!(accepted.actor),
+        json!({"kind":"trigger","triggerId":submitted.triggerId, "revision":submitted.revision,"fireId":submitted.id})
+    );
     assert_eq!(
         fixture
             .host
-            .deliverTriggerEvent("event", &delivery("busy"))
+            .deliverTriggerEvent(
+                &armillaryHost::Caller::LocalOwner,
+                "event",
+                &delivery("busy")
+            )
             .await
             .unwrap_err()
             .code,
@@ -465,6 +505,7 @@ async fn missedOneShotRequiresReviewAndRecurringCatchupIsCoalesced() {
     fixture
         .host
         .setTriggerState(
+            &armillaryHost::Caller::LocalOwner,
             "review",
             &TriggerStateRequest {
                 expectedVersion: active.version,
@@ -476,6 +517,7 @@ async fn missedOneShotRequiresReviewAndRecurringCatchupIsCoalesced() {
     fixture
         .host
         .decideTriggerFire(
+            &armillaryHost::Caller::LocalOwner,
             "review",
             &fire.id,
             &TriggerFireDecision {
@@ -488,6 +530,7 @@ async fn missedOneShotRequiresReviewAndRecurringCatchupIsCoalesced() {
         fixture
             .host
             .decideTriggerFire(
+                &armillaryHost::Caller::LocalOwner,
                 "review",
                 &fire.id,
                 &TriggerFireDecision {
@@ -502,6 +545,7 @@ async fn missedOneShotRequiresReviewAndRecurringCatchupIsCoalesced() {
         fixture
             .host
             .decideTriggerFire(
+                &armillaryHost::Caller::LocalOwner,
                 "review",
                 &fire.id,
                 &TriggerFireDecision {
@@ -613,7 +657,7 @@ async fn publicationPreviewExpirationSchemaAndCapacityAreExplicit() {
     assert_eq!(
         fixture
             .host
-            .deliverTriggerEvent("one", &invalid)
+            .deliverTriggerEvent(&armillaryHost::Caller::LocalOwner, "one", &invalid)
             .await
             .unwrap_err()
             .code,
@@ -621,14 +665,14 @@ async fn publicationPreviewExpirationSchemaAndCapacityAreExplicit() {
     );
     let first = fixture
         .host
-        .deliverTriggerEvent("one", &delivery("one"))
+        .deliverTriggerEvent(&armillaryHost::Caller::LocalOwner, "one", &delivery("one"))
         .await
         .unwrap();
     fireState(&fixture.host, "one", &first.id, "submitted").await;
     assert_eq!(
         fixture
             .host
-            .deliverTriggerEvent("two", &delivery("two"))
+            .deliverTriggerEvent(&armillaryHost::Caller::LocalOwner, "two", &delivery("two"))
             .await
             .unwrap_err()
             .code,
@@ -751,6 +795,7 @@ async fn triggerRecoveryChild() {
                         compaction: None,
                         skill: None,
                         input: armillaryCore::stableJson::toString(&WorkflowRunInput {
+                            confirmationDigest: None,
                             candidate: None,
                             workflow: "flow".into(),
                             input: request.payload.clone(),
@@ -758,6 +803,7 @@ async fn triggerRecoveryChild() {
                         .unwrap(),
                         attemptOf: None,
                         workflow: Some(WorkflowRunInput {
+                            confirmationDigest: None,
                             candidate: None,
                             workflow: "flow".into(),
                             input: request.payload,
@@ -833,10 +879,14 @@ async fn actualProcessExitPreservesOccurrenceSessionAndAcceptedRunIdentity() {
             2
         );
         assert_eq!(
-            host.deliverTriggerEvent("crash", &delivery("crash-event"))
-                .await
-                .unwrap()
-                .id,
+            host.deliverTriggerEvent(
+                &armillaryHost::Caller::LocalOwner,
+                "crash",
+                &delivery("crash-event")
+            )
+            .await
+            .unwrap()
+            .id,
             fire
         );
         if stage == "run" {

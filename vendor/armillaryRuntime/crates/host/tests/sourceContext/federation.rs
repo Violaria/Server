@@ -28,7 +28,7 @@ impl Relay {
         let source = Host::open(config, armillaryHost::HostExtensions::default())
             .await
             .unwrap();
-        source.publishConfig("memoryArchives",0,json!({"id":"archive","revision":1,"identity":{"authority":source.hostId,"spaceId":"personal"},"scope":{"kind":"personal","key":"owner"},"workspaceIds":["w"],"maxSourceBytes":4096,"maxTotalBytes":65536,"maxVersions":100})).await.unwrap();
+        source.publishConfig(&armillaryHost::Caller::LocalOwner, "memoryArchives",0,json!({"id":"archive","revision":1,"identity":{"authority":source.hostId,"spaceId":"personal"},"scope":{"kind":"personal","key":"owner"},"workspaceIds":["w"],"maxSourceBytes":4096,"maxTotalBytes":65536,"maxVersions":100})).await.unwrap();
         let archive = VersionRef {
             id: "archive".into(),
             revision: 1,
@@ -107,7 +107,7 @@ async fn session(fixture: &Fixture, policy: &str) -> String {
         json!({"maxBytes":4096,"maxSources":4,"onUnavailable":policy});
     fixture
         .host
-        .publishConfig("recipes", 1, recipe)
+        .publishConfig(&armillaryHost::Caller::LocalOwner, "recipes", 1, recipe)
         .await
         .unwrap();
     fixture

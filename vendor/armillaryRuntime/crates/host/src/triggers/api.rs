@@ -54,15 +54,24 @@ impl Host {
         caller: &Caller,
         request: &TriggerPublishRequest,
     ) -> Result<TriggerView> {
-        use armillaryCore::principals::Resource;
-        let definition = &request.definition;
-        let (recipeId, _) = self.store.recipeNames(&definition.recipe.id).await?;
-        caller.require(Resource::Recipes, recipeId, || {
-            Fault::new("recipe.notFound", "Agent Recipe does not exist")
-        })?;
-        caller.require(Resource::Workspaces, &definition.workspaceId, || {
-            Fault::new("workspace.notFound", "Workspace does not exist")
-        })?;
+        self.authorizeTrigger(caller, &request.definition).await?;
+        let publisher = match caller {
+            Caller::LocalOwner => TriggerPublisher::LocalOwner,
+            Caller::Principal {
+                id,
+                keyId: Some(key),
+                ..
+            } => TriggerPublisher::Key {
+                principalId: id.clone(),
+                keyId: key.clone(),
+            },
+            Caller::Principal { .. } => {
+                return Err(Fault::new(
+                    "auth.keyInvalid",
+                    "Trigger publication requires an authenticated key",
+                ));
+            }
+        };
         let manager = self.triggerService()?;
         let _gate = manager.gate.lock().await;
         self.triggerService()?;
@@ -73,19 +82,43 @@ impl Host {
             .triggerSnapshot(&request.definition, "triggerDependency")
             .await?;
         self.store
-            .publishTrigger(request, &hash, calendar::TZDB_VERSION, caller.principalId())
+            .publishTrigger(request, &hash, calendar::TZDB_VERSION, &publisher)
             .await
+    }
+    pub(super) async fn authorizeTrigger(
+        &self,
+        caller: &Caller,
+        definition: &TriggerDefinition,
+    ) -> Result<()> {
+        use armillaryCore::principals::Resource;
+        if !caller.hasScope(&Scope::TriggersWrite) || !caller.hasScope(&Scope::SessionsWrite) {
+            return Err(Fault::new(
+                "auth.scopeMissing",
+                "Trigger execution requires trigger and Session write scopes",
+            ));
+        }
+        let (recipeId, _) = self.store.recipeNames(&definition.recipe.id).await?;
+        caller.require(Resource::Recipes, recipeId, || {
+            Fault::new("recipe.notFound", "Agent Recipe does not exist")
+        })?;
+        caller.require(Resource::Workspaces, &definition.workspaceId, || {
+            Fault::new("workspace.notFound", "Workspace does not exist")
+        })?;
+        Ok(())
     }
     pub async fn setTriggerState(
         &self,
+        caller: &Caller,
         id: &str,
         request: &TriggerStateRequest,
     ) -> Result<TriggerView> {
         validate("TriggerStateRequest", &json!(request))
             .map_err(|error| Fault::new("trigger.invalid", error))?;
+        caller.requireScope(&Scope::TriggersWrite)?;
         let manager = self.triggerService()?;
         let _gate = manager.gate.lock().await;
         self.triggerService()?;
+        self.store.requireTriggerOwner(id, caller).await?;
         let current = self.store.trigger(id).await?;
         if current.version == request.expectedVersion + 1 && current.state == request.state {
             return Ok(current);
@@ -133,12 +166,15 @@ impl Host {
     }
     pub async fn deliverTriggerEvent(
         &self,
+        caller: &Caller,
         id: &str,
         request: &TriggerEventRequest,
     ) -> Result<TriggerFireView> {
+        caller.requireScope(&Scope::TriggersWrite)?;
         let manager = self.triggerService()?;
         let _gate = manager.gate.lock().await;
         self.triggerService()?;
+        self.store.requireTriggerOwner(id, caller).await?;
         validate("TriggerEventRequest", &json!(request))
             .map_err(|error| Fault::new("trigger.invalid", error))?;
         let hash = digest(&armillaryCore::stableJson::toVec(request).expect("JSON"));
@@ -154,13 +190,16 @@ impl Host {
     }
     pub async fn decideTriggerFire(
         &self,
+        caller: &Caller,
         id: &str,
         fire: &str,
         request: &TriggerFireDecision,
     ) -> Result<TriggerFireView> {
+        caller.requireScope(&Scope::ApprovalsWrite)?;
         let manager = self.triggerService()?;
         let _gate = manager.gate.lock().await;
         self.triggerService()?;
+        self.store.requireTriggerOwner(id, caller).await?;
         validate("TriggerFireDecision", &json!(request))
             .map_err(|error| Fault::new("trigger.invalid", error))?;
         if request.decision == "run" && self.store.triggerFire(id, fire).await?.state == "missed" {

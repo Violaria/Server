@@ -99,6 +99,16 @@ async fn parallelEffectApprovalsAreScopedAndParentRunStaysCompleted() {
             .unwrap();
         assert!(page.items[0].result.as_ref().unwrap()["receipt"].is_object());
         assert_eq!(page.items[0].approval.as_ref().unwrap().status, "approved");
+        assert_eq!(
+            page.items[0]
+                .approval
+                .as_ref()
+                .unwrap()
+                .decider
+                .as_ref()
+                .and_then(|d| d.actor.clone()),
+            Some(armillaryHost::Caller::LocalOwner.actor())
+        );
         assert_ne!(page.items[0].reconciliationRequired, Some(true));
     }
     fixture.host.stop().await;
@@ -222,15 +232,19 @@ async fn exitProcessAfterTheApprovedEffect(path: String) {
     let mode = std::env::var("ARMILLARY_WORKFLOW_EFFECT_MODE").unwrap();
     let fixture = Fixture::new(vec![writer("write")]).await;
     let (sessionId, jobId) = fixture.launch().await;
-    pending(&fixture.host, &sessionId, 1).await;
+    let approval = pending(&fixture.host, &sessionId, 1).await.remove(0);
+    fixture.wait(&sessionId, &jobId, JobState::Waiting).await;
     fixture.host.stop().await;
-    // Drive the same persistent boundary directly to exit precisely between
-    // a real filesystem mutation and its result/step commits.
     let store = &fixture.host.store;
     store
-        .queueWorkflowResume(&sessionId, &jobId, 4)
+        .decidePreparedApproval(
+            &approval.id,
+            "approve",
+            approval.preview.as_ref().map(ToolPreview::digest),
+        )
         .await
         .unwrap();
+    store.queueWorkflowWakeup(&sessionId, &jobId).await.unwrap();
     store.startJob(&sessionId, &jobId).await.unwrap();
     let definition: WorkflowNode = serde_json::from_value(writer("write")).unwrap();
     let step = store
@@ -282,29 +296,18 @@ async fn exitProcessAfterTheApprovedEffect(path: String) {
         arguments: definition.input,
     };
     let preview = tools.prepare(&session, &call).await.unwrap().unwrap();
-    let task = {
-        let journal = journal.clone();
-        let call = call.clone();
-        let preview = preview.clone();
-        let cancel = session.control.cancel.clone();
-        tokio::spawn(async move {
-            journal
-                .approval(
-                    &call,
-                    Some(&preview),
-                    &armillaryCore::toolAttributes::plain(&call.name),
-                    None,
-                    &cancel,
-                )
-                .await
-        })
-    };
-    let approval = pending(&fixture.host, &sessionId, 1).await.remove(0);
-    store
-        .decidePreparedApproval(&approval.id, "approve", Some(preview.digest()))
-        .await
-        .unwrap();
-    assert!(task.await.unwrap().unwrap());
+    assert!(
+        journal
+            .approval(
+                &call,
+                Some(&preview),
+                &armillaryCore::toolAttributes::plain(&call.name),
+                None,
+                &session.control.cancel
+            )
+            .await
+            .unwrap()
+    );
     journal
         .beginPreparedCall(
             &call,
@@ -544,6 +547,224 @@ async fn effectAgentContinuesReasoningOnlyAfterOwnedApproval() {
     assert_eq!(
         std::fs::read_to_string(fixture.dir.path().join("agent.txt")).unwrap(),
         "agent effect"
+    );
+    fixture.host.stop().await;
+}
+
+#[tokio::test]
+async fn confirmedWorkflowKeepsNodeApprovalSeparateAndExpiresItsPreviewAcrossRestart() {
+    let mut fixture = Fixture::new(vec![writer("write")]).await;
+    let owner = armillaryHost::Caller::LocalOwner;
+    let session = fixture.session().await.unwrap().id;
+    let mut selector: WorkflowRunInput =
+        serde_json::from_value(json!({"workflow":"flow","input":{}})).unwrap();
+    let preview = fixture
+        .host
+        .previewWorkflowSubmission(&owner, &session, &selector)
+        .await
+        .unwrap();
+    selector.confirmationDigest = Some(preview.confirmationDigest);
+    let request: RunRequest =
+        serde_json::from_value(json!({"input":"launch","workflow":selector})).unwrap();
+    let mut changed = request.clone();
+    changed.workflow.as_mut().unwrap().input = json!({"updated":true});
+    assert_eq!(
+        fixture
+            .host
+            .startRun(&owner, &session, "launch", changed)
+            .await
+            .unwrap_err()
+            .code,
+        "workflow.confirmationChanged"
+    );
+    let run = fixture
+        .host
+        .startRun(&owner, &session, "launch", request.clone())
+        .await
+        .unwrap();
+    assert_eq!(run.actor, Some(owner.actor()));
+    let approval = pending(&fixture.host, &session, 1).await.remove(0);
+    let effect = fixture
+        .host
+        .runEffect(&owner, &run.id, armillaryCore::engine::WORKFLOW_SUBMISSION)
+        .await
+        .unwrap();
+    assert_eq!(effect.actor, run.actor);
+    assert_eq!(effect.authority.workspaceId, "work");
+    assert_eq!(effect.attempts.len(), 1);
+    assert_eq!(effect.attempts[0].state, EffectAttemptState::Settled);
+    assert!(effect.approval.is_none());
+    let snapshot = fixture.host.snapshot(&owner, &session).await.unwrap();
+    assert!(
+        snapshot["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|m| m["role"] != "assistant" && m["role"] != "tool")
+    );
+    let job = approval.workflow.as_ref().unwrap().jobId.clone();
+    let waiting = fixture.wait(&session, &job, JobState::Waiting).await;
+    assert_eq!(waiting.workflowWaits.unwrap()[0].kind, "approval");
+    let config = fixture.host.config.clone();
+    fixture.host.stop().await;
+    drop(fixture.host);
+    let file = fixture.dir.path().join("write.txt");
+    std::fs::write(&file, "edited during restart").unwrap();
+    fixture.host = Host::open(config, Default::default()).await.unwrap();
+    let decision = fixture
+        .host
+        .decidePreparedApproval(
+            &owner,
+            &approval.id,
+            "approve",
+            approval.preview.as_ref().map(ToolPreview::digest),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        decision.decider.as_ref().and_then(|d| d.actor.clone()),
+        Some(owner.actor())
+    );
+    fixture.wait(&session, &job, JobState::Failed).await;
+    let page = fixture
+        .host
+        .workflowActivities(&owner, &session, &job, "write", 0)
+        .await
+        .unwrap();
+    assert_ne!(page.items[0].reconciliationRequired, Some(true));
+    let replay = fixture
+        .host
+        .startRun(&owner, &session, "launch", request)
+        .await
+        .unwrap();
+    assert_eq!(replay.id, run.id);
+    assert_eq!(
+        fixture
+            .host
+            .runEffect(&owner, &run.id, armillaryCore::engine::WORKFLOW_SUBMISSION)
+            .await
+            .unwrap(),
+        effect
+    );
+    assert_eq!(
+        std::fs::read_to_string(file).unwrap(),
+        "edited during restart"
+    );
+    fixture.host.stop().await;
+}
+
+#[tokio::test]
+async fn parkedApprovalsReleaseJobCapacityAndCannotOutliveTheIssuingKey() {
+    let fixture = Fixture::new(vec![writer("write")]).await;
+    let owner = armillaryHost::Caller::LocalOwner;
+    let access = json!({"scopes":["sessions:read","sessions:write"],"grants":{"recipes":{"kind":"all"},"workspaces":{"kind":"all"},"models":{"kind":"all"}}});
+    fixture
+        .host
+        .createPrincipal(
+            &owner,
+            serde_json::from_value(json!({"id":"runner","name":"Runner","access":access})).unwrap(),
+        )
+        .await
+        .unwrap();
+    let key = fixture
+        .host
+        .createKey(
+            &owner,
+            "runner",
+            serde_json::from_value(json!({"name":"workflow","access":access})).unwrap(),
+        )
+        .await
+        .unwrap();
+    let (caller, _) = fixture.host.authenticate(&key.secret).await.unwrap();
+    let mut parked = Vec::new();
+    // The fixture admits at most two Jobs. All three reach permission waits
+    // without any operator having to approve one to free a slot.
+    for _ in 0..3 {
+        let session = fixture.session().await.unwrap().id;
+        let mut selector: WorkflowRunInput =
+            serde_json::from_value(json!({"workflow":"flow","input":{}})).unwrap();
+        let preview = fixture
+            .host
+            .previewWorkflowSubmission(&caller, &session, &selector)
+            .await
+            .unwrap();
+        selector.confirmationDigest = Some(preview.confirmationDigest);
+        let request =
+            serde_json::from_value(json!({"input":"launch","workflow":selector})).unwrap();
+        let run = fixture
+            .host
+            .startRun(&caller, &session, "launch", request)
+            .await
+            .unwrap();
+        let effectId = armillaryCore::engine::WORKFLOW_SUBMISSION;
+        let approval = pending(&fixture.host, &session, 1).await.remove(0);
+        let effect = fixture
+            .host
+            .runEffect(&owner, &run.id, effectId)
+            .await
+            .unwrap();
+        assert_eq!(
+            effect.authority.keyId.as_deref(),
+            Some(key.key.keyId.as_str())
+        );
+        assert_eq!(effect.actor, Some(caller.actor()));
+        let job = approval.workflow.as_ref().unwrap().jobId.clone();
+        fixture.wait(&session, &job, JobState::Waiting).await;
+        parked.push((session, job, approval));
+    }
+    fixture
+        .host
+        .revokeKey(&armillaryHost::Caller::LocalOwner, "runner", &key.key.keyId)
+        .await
+        .unwrap();
+    for (session, job, approval) in parked {
+        fixture
+            .host
+            .decidePreparedApproval(
+                &owner,
+                &approval.id,
+                "approve",
+                approval.preview.as_ref().map(ToolPreview::digest),
+            )
+            .await
+            .unwrap();
+        let failed = fixture.wait(&session, &job, JobState::Failed).await;
+        assert_eq!(failed.error.unwrap().code, "auth.scopeMissing");
+    }
+    assert!(!fixture.dir.path().join("write.txt").exists());
+    fixture.host.stop().await;
+}
+
+#[tokio::test]
+async fn automaticApprovalWakesAParkedNodeAndRecordsTheMode() {
+    let fixture = Fixture::new(vec![writer("write")]).await;
+    let (session, job) = fixture.launch().await;
+    let approval = pending(&fixture.host, &session, 1).await.remove(0);
+    fixture.wait(&session, &job, JobState::Waiting).await;
+    let owner = armillaryHost::Caller::LocalOwner;
+    fixture
+        .host
+        .setApprovalMode(
+            &owner,
+            &session,
+            serde_json::from_value(json!({"mode":"approveAll"})).unwrap(),
+        )
+        .await
+        .unwrap();
+    fixture.wait(&session, &job, JobState::Completed).await;
+    let activity = fixture
+        .host
+        .workflowActivities(&owner, &session, &job, "write", 0)
+        .await
+        .unwrap();
+    let decided = activity.items[0].approval.as_ref().unwrap();
+    assert_eq!(decided.id, approval.id);
+    let decider = decided.decider.as_ref().unwrap();
+    assert_eq!(decider.kind, "approvalMode");
+    assert_eq!(decider.setBy, "localOwner");
+    assert_eq!(
+        std::fs::read_to_string(fixture.dir.path().join("write.txt")).unwrap(),
+        "approved effect 星"
     );
     fixture.host.stop().await;
 }

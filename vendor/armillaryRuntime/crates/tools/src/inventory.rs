@@ -4,6 +4,8 @@ use serde_json::json;
 
 pub(crate) const NAME: &str = "ListTools";
 
+pub(crate) use armillaryCore::deferredTools::SEARCH;
+
 pub(crate) fn specification() -> ToolSpec {
     ToolSpec {
         name: NAME.into(),
@@ -20,6 +22,41 @@ pub(crate) fn specification() -> ToolSpec {
         implementationDigest: "armillaryListTools".into(),
         attributes: toolAttributes::declared("tool.list", ToolApprovalKind::Never, ToolScope::Both),
     }
+}
+
+pub(crate) fn searchSpecification() -> ToolSpec {
+    ToolSpec {
+        name: SEARCH.into(),
+        description: "Find deferred tools. A deferred tool is known by its name alone until this tool returns its definition; from then on it can be called. The query is `select:` followed by tool names separated by commas, or words to look for in names and descriptions.".into(),
+        inputSchema: json!({"type":"object","additionalProperties":false,"required":["query"],
+            "properties":{"query":{"type":"string","minLength":1,"maxLength":1024}}}),
+        outputSchema: json!({
+            "type":"object","required":["tools"],"additionalProperties":false,
+            "properties":{"tools":{"type":"array","items":{
+                "type":"object","required":["name","description","inputSchema"],"additionalProperties":false,
+                "properties":{"name":{"type":"string"},"description":{"type":"string"},"inputSchema":{}}
+            }}}
+        }),
+        sideEffect: SideEffect::None,
+        implementationDigest: "armillaryToolSearch".into(),
+        attributes: toolAttributes::declared("tool.search", ToolApprovalKind::Never, ToolScope::Both),
+    }
+}
+
+pub(crate) fn validateSearch(call: &ToolCall) -> Result<ToolSpec> {
+    if call.arguments.as_object().is_some_and(|arguments| {
+        arguments.len() == 1
+            && arguments
+                .get("query")
+                .and_then(|query| query.as_str())
+                .is_some_and(|query| !query.trim().is_empty() && query.len() <= 4096)
+    }) {
+        return Ok(searchSpecification());
+    }
+    Err(Fault::new(
+        "tool.invalidArguments",
+        "ToolSearch takes a query",
+    ))
 }
 
 pub(crate) fn validate(call: &ToolCall) -> Result<ToolSpec> {

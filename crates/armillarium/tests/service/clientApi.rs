@@ -8,11 +8,11 @@ impl Fixture {
         for (kind, value) in [
             (
                 "policies",
-                json!({"id":"p","revision":1,"maximumLocality":"local","retry":{"maxAttempts":1,"allowFallback":false},"maxQueueMs":1000,"maxQueued":16}),
+                json!({"id":"p","revision":1,"retry":{"maxAttempts":1,"allowFallback":false},"maxQueueMs":1000,"maxQueued":16}),
             ),
             (
                 "instancePolicies",
-                json!({"id":"local","revision":1,"instance":{"id":"local","revision":1},"enabled":true,"locality":"local"}),
+                json!({"id":"local","revision":1,"instance":{"id":"local","revision":1},"enabled":true}),
             ),
             (
                 "routes",
@@ -493,7 +493,7 @@ async fn sessionsAreReachedThroughWorkspaceAndRecipeGrants() {
         .publishConfig(
             "recipes",
             0,
-            json!({"id":"other","revision":1,"modelBinding":{"id":"brain","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":[],"requireApproval":[]},"budget":{"maxTurns":2,"maxOutputTokens":1024,"timeoutSeconds":30}}),
+            json!({"id":"other","revision":1,"modelRoute":{"id":"brain","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":[],"requireApproval":[]},"budget":{"maxTurns":2,"maxOutputTokens":1024,"timeoutSeconds":30}}),
         )
         .await
         .unwrap();

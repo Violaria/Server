@@ -245,7 +245,10 @@ impl Store {
             ));
         }
         sqlx::query("UPDATE workflowActivities SET state='interrupted',updatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE jobId=? AND stepPath=? AND state='running'").bind(job).bind(node).execute(&mut **transaction).await.map_err(database)?;
-        activities::expireApprovals(&mut transaction, Some(job), Some(node)).await?;
+        if state != "waiting" {
+            activities::expireApprovals(&mut transaction, Some(job), Some(node)).await?;
+            sqlx::query("UPDATE workflowWaits SET state='expired' WHERE jobId=? AND stepPath=? AND kind='approval' AND state IN ('waiting','ready')").bind(job).bind(node).execute(&mut **transaction).await.map_err(database)?;
+        }
         if let Some((context, observation)) = retry {
             crate::workflowRetries::schedule(&mut transaction, context, observation).await?;
         }

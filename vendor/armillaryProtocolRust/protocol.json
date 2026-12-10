@@ -165,6 +165,14 @@
           "type": "string",
           "minLength": 1,
           "description": "Server family: drivers of one family read the same endpoint and credential, so a binding may select any of them on an instance of that family."
+        },
+        "nativeTools": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "$ref": "#/$defs/DriverNativeTool"
+          },
+          "description": "Provider tools the driver accepts in a binding's `parameters.tools` under the `nativeTools` profile: each with its grant name, kind, the declaration the driver writes with its current dated type, and the JSON Schema of the settings that declaration accepts."
         }
       },
       "required": [
@@ -174,6 +182,35 @@
         "capabilities",
         "remoteCancellation"
       ]
+    },
+    "DriverNativeTool": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Stable name used in Recipe grants, such as `web_search`."
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "webSearch",
+            "webFetch",
+            "fileSearch",
+            "codeExecution",
+            "imageGeneration"
+          ]
+        },
+        "declaration": {},
+        "parameters": {}
+      },
+      "required": [
+        "name",
+        "kind",
+        "declaration"
+      ],
+      "additionalProperties": false
     },
     "BackendInstance": {
       "type": "object",
@@ -419,6 +456,15 @@
           },
           "uniqueItems": true,
           "maxItems": 32
+        },
+        "deferredTools": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "uniqueItems": true,
+          "maxItems": 256,
+          "description": "Allowed tools whose definitions the model reads only after ToolSearch finds them."
         }
       },
       "required": [
@@ -1549,6 +1595,22 @@
         },
         "anonymous": {
           "type": "boolean"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "The name the operator gave the Session."
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "maxItems": 16,
+          "uniqueItems": true
         }
       },
       "required": [
@@ -1561,6 +1623,42 @@
         "lifetime",
         "activity"
       ]
+    },
+    "SessionLabels": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "maxItems": 16,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "tags"
+      ],
+      "additionalProperties": false,
+      "description": "The name and tags of a Session. Without a name the Session goes by its first message."
+    },
+    "SessionMove": {
+      "type": "object",
+      "properties": {
+        "worktree": {
+          "$ref": "#/$defs/SessionWorktreeRequest"
+        }
+      },
+      "required": [],
+      "additionalProperties": false,
+      "description": "The worktree an idle Session works in from its next Run on; without one it works in its workspace."
     },
     "RunRequest": {
       "type": "object",
@@ -1767,6 +1865,9 @@
           },
           "maxItems": 64,
           "description": "The calls to resolve while the Run is `reconcileRequired`."
+        },
+        "actor": {
+          "$ref": "#/$defs/ExecutionActor"
         }
       },
       "required": [
@@ -1801,7 +1902,10 @@
         "type": {
           "type": "string"
         },
-        "payload": {}
+        "payload": {},
+        "actor": {
+          "$ref": "#/$defs/ExecutionActor"
+        }
       },
       "required": [
         "protocolVersion",
@@ -4099,7 +4203,8 @@
           "enum": [
             "timer",
             "signal",
-            "retry"
+            "retry",
+            "approval"
           ]
         },
         "state": {
@@ -4185,6 +4290,10 @@
         "input": {},
         "candidate": {
           "$ref": "#/$defs/WorkflowDefinition"
+        },
+        "confirmationDigest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
         }
       },
       "required": [
@@ -4830,6 +4939,9 @@
         },
         "source": {
           "$ref": "#/$defs/InputSource"
+        },
+        "actor": {
+          "$ref": "#/$defs/ExecutionActor"
         }
       },
       "required": [
@@ -5243,6 +5355,160 @@
         "skill"
       ]
     },
+    "TaskMemoTask": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "pending",
+            "inProgress",
+            "done",
+            "dropped"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "state"
+      ]
+    },
+    "TaskMemoQuote": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "messageId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "text": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 2048
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "messageId",
+        "text",
+        "truncated"
+      ]
+    },
+    "TaskMemo": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 2000
+        },
+        "plan": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 4000
+        },
+        "tasks": {
+          "type": "array",
+          "maxItems": 150,
+          "items": {
+            "$ref": "#/$defs/TaskMemoTask"
+          }
+        },
+        "finished": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 150,
+          "description": "Done and dropped tasks the model's copy leaves out."
+        },
+        "quotes": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "$ref": "#/$defs/TaskMemoQuote"
+          }
+        }
+      },
+      "required": [
+        "revision",
+        "tasks",
+        "quotes"
+      ],
+      "description": "The task memo of a workspace: the person's words, a summary, the plan and the tasks."
+    },
+    "TaskMemoInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "operation": {
+          "type": "string",
+          "enum": [
+            "read",
+            "update"
+          ]
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 2000
+        },
+        "plan": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 4000
+        },
+        "tasks": {
+          "type": "array",
+          "maxItems": 150,
+          "items": {
+            "$ref": "#/$defs/TaskMemoTask"
+          }
+        },
+        "quote": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "description": "Each item names a person's message of this Session by its ID or by an excerpt of its text; the Host stores the whole message as written."
+        },
+        "unquote": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "description": "Message IDs of quotes to remove."
+        }
+      },
+      "required": [
+        "operation"
+      ]
+    },
     "ContextInputComposition": {
       "type": "object",
       "additionalProperties": false,
@@ -5535,6 +5801,10 @@
         "summaryBinding": {
           "$ref": "#/$defs/VersionRef",
           "description": "The model binding that wrote this summary when it differs from the Session's model."
+        },
+        "taskMemo": {
+          "$ref": "#/$defs/TaskMemo",
+          "description": "The Session's task memo when this checkpoint was made, as the model sees it; the history places it after the summary."
         }
       },
       "required": [
@@ -6603,6 +6873,13 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 30000
+        },
+        "team": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+          "description": "The team of the Session the Agent joins."
         }
       },
       "required": [
@@ -6723,6 +7000,12 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 64
+        },
+        "team": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
         }
       },
       "required": [
@@ -10989,14 +11272,6 @@
       ],
       "additionalProperties": false
     },
-    "GatewayLocality": {
-      "type": "string",
-      "enum": [
-        "local",
-        "lan",
-        "external"
-      ]
-    },
     "GatewayStrategy": {
       "type": "string",
       "enum": [
@@ -11059,7 +11334,6 @@
       "enum": [
         "disabled",
         "unauthorized",
-        "locality",
         "capability",
         "nativeProfile",
         "parameters",
@@ -11246,9 +11520,6 @@
           "minimum": 1,
           "maximum": 9007199254740991
         },
-        "maximumLocality": {
-          "$ref": "#/$defs/GatewayLocality"
-        },
         "retry": {
           "$ref": "#/$defs/GatewayRetryPolicy"
         },
@@ -11266,7 +11537,6 @@
       "required": [
         "id",
         "revision",
-        "maximumLocality",
         "retry",
         "maxQueueMs",
         "maxQueued"
@@ -11516,9 +11786,6 @@
         "enabled": {
           "type": "boolean"
         },
-        "locality": {
-          "$ref": "#/$defs/GatewayLocality"
-        },
         "quotaGroup": {
           "$ref": "#/$defs/VersionRef"
         },
@@ -11533,8 +11800,7 @@
         "id",
         "revision",
         "instance",
-        "enabled",
-        "locality"
+        "enabled"
       ],
       "additionalProperties": false
     },
@@ -12411,6 +12677,11 @@
         },
         "selectorBudget": {
           "$ref": "#/$defs/GatewaySelectorBudgetRef"
+        },
+        "remoteCapabilityId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
         }
       },
       "required": [
@@ -13634,6 +13905,35 @@
       ],
       "additionalProperties": false
     },
+    "GatewayDiscoveredModel": {
+      "type": "object",
+      "properties": {
+        "capabilities": {
+          "type": "array",
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "contextTokens": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "maxOutputTokens": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "capabilities"
+      ],
+      "additionalProperties": false
+    },
     "GatewayHealthView": {
       "type": "object",
       "properties": {
@@ -13706,11 +14006,19 @@
           },
           "description": "Models the last successful probe of this instance revision listed."
         },
+        "modelDetails": {
+          "type": "object",
+          "maxProperties": 256,
+          "additionalProperties": {
+            "$ref": "#/$defs/GatewayDiscoveredModel"
+          }
+        },
         "modelsObservedAtUnixMs": {
           "type": "integer",
           "minimum": 0,
           "maximum": 9007199254740991
-        }
+        },
+        "modelCapabilities": {}
       },
       "required": [
         "instance",
@@ -20042,7 +20350,8 @@
           "type": "string",
           "enum": [
             "approvalMode",
-            "permissionRule"
+            "permissionRule",
+            "operator"
           ]
         },
         "setBy": {
@@ -20057,6 +20366,9 @@
         },
         "rule": {
           "$ref": "#/$defs/PermissionRule"
+        },
+        "actor": {
+          "$ref": "#/$defs/ExecutionActor"
         }
       },
       "required": [
@@ -20065,7 +20377,7 @@
         "setAtUnixMs"
       ],
       "additionalProperties": false,
-      "description": "Present when the Session's approval mode or a permission rule approved the request; absent for a decision by a person. `setBy` and `setAtUnixMs` are those of the mode or the rule."
+      "description": "The manual decision or automatic mode or rule recorded at approval. Older manual decisions may omit the decider."
     },
     "HookEvent": {
       "type": "string",
@@ -20518,6 +20830,328 @@
       "required": [
         "id",
         "revision"
+      ],
+      "additionalProperties": false
+    },
+    "LocalOwnerActor": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "localOwner"
+          ]
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "OperatorActor": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "operator"
+          ]
+        },
+        "principalId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "keyId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "kind",
+        "principalId"
+      ],
+      "additionalProperties": false
+    },
+    "RunActor": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "run"
+          ]
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "callId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "kind",
+        "runId",
+        "callId"
+      ],
+      "additionalProperties": false
+    },
+    "EpicycleActor": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "epicycle"
+          ]
+        },
+        "executionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "kind",
+        "executionId"
+      ],
+      "additionalProperties": false
+    },
+    "TriggerActor": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "trigger"
+          ]
+        },
+        "triggerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "fireId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "kind",
+        "triggerId",
+        "revision",
+        "fireId"
+      ],
+      "additionalProperties": false
+    },
+    "WorkflowNodeActor": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "workflowNode"
+          ]
+        },
+        "jobId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "stepPath": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        }
+      },
+      "required": [
+        "kind",
+        "jobId",
+        "stepPath"
+      ],
+      "additionalProperties": false
+    },
+    "HostActor": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "host"
+          ]
+        },
+        "task": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "kind",
+        "task"
+      ],
+      "additionalProperties": false
+    },
+    "ExecutionActor": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/LocalOwnerActor"
+        },
+        {
+          "$ref": "#/$defs/OperatorActor"
+        },
+        {
+          "$ref": "#/$defs/RunActor"
+        },
+        {
+          "$ref": "#/$defs/EpicycleActor"
+        },
+        {
+          "$ref": "#/$defs/TriggerActor"
+        },
+        {
+          "$ref": "#/$defs/WorkflowNodeActor"
+        },
+        {
+          "$ref": "#/$defs/HostActor"
+        }
+      ]
+    },
+    "WorkflowSubmissionPreview": {
+      "type": "object",
+      "properties": {
+        "workspaceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "plan": {
+          "$ref": "#/$defs/JobToolPreview"
+        },
+        "confirmationDigest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "required": [
+        "workspaceId",
+        "plan",
+        "confirmationDigest"
+      ],
+      "additionalProperties": false
+    },
+    "ExecutionAuthorityRef": {
+      "type": "object",
+      "properties": {
+        "recipe": {
+          "$ref": "#/$defs/VersionRef"
+        },
+        "workspaceId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "principalId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "keyId": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "recipe",
+        "workspaceId"
+      ],
+      "additionalProperties": false
+    },
+    "EffectAttemptState": {
+      "type": "string",
+      "enum": [
+        "dispatched",
+        "uncertain",
+        "settled"
+      ]
+    },
+    "RunEffectAttempt": {
+      "type": "object",
+      "properties": {
+        "runId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "callId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "state": {
+          "$ref": "#/$defs/EffectAttemptState"
+        }
+      },
+      "required": [
+        "runId",
+        "callId",
+        "state"
+      ],
+      "additionalProperties": false
+    },
+    "RunEffectReceipt": {
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "accountId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "actor": {
+          "$ref": "#/$defs/ExecutionActor"
+        },
+        "authority": {
+          "$ref": "#/$defs/ExecutionAuthorityRef"
+        },
+        "call": {
+          "$ref": "#/$defs/ToolCall"
+        },
+        "attempts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RunEffectAttempt"
+          }
+        },
+        "preview": {
+          "$ref": "#/$defs/ToolPreview"
+        },
+        "result": {
+          "$ref": "#/$defs/ToolResult"
+        },
+        "approval": {
+          "$ref": "#/$defs/ApprovalView"
+        }
+      },
+      "required": [
+        "sessionId",
+        "runId",
+        "accountId",
+        "authority",
+        "call",
+        "attempts"
       ],
       "additionalProperties": false
     }

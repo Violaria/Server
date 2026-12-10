@@ -174,7 +174,7 @@ async fn gatewayManagementAuthenticatesEveryOperationAndMatchesEmbeddedResults()
             fixture
                 .service
                 .host
-                .gatewayOperation(operation, input)
+                .gatewayOperation(&armillaryHost::Caller::LocalOwner, operation, input)
                 .await
                 .unwrap()
         );
@@ -187,7 +187,7 @@ async fn gatewayManagementAuthenticatesEveryOperationAndMatchesEmbeddedResults()
 async fn gatewayPublicationErrorsLimitsAndNativeReadbackUseSharedContract() {
     let fixture = Fixture::new(false).await;
     let body = json!({"operationId":"policy","expectedRevision":0,"configuration":{"kind":"policies","value":{
-        "id":"local-policy","revision":1,"maximumLocality":"local","retry":{"maxAttempts":1,"allowFallback":false},"maxQueueMs":30000,"maxQueued":32}}});
+        "id":"local-policy","revision":1,"retry":{"maxAttempts":1,"allowFallback":false},"maxQueueMs":30000,"maxQueued":32}}});
     let path = "/api/v2/gateway/configurations/publish";
     for _ in 0..2 {
         let response = fixture

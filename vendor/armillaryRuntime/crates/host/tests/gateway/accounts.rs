@@ -27,7 +27,7 @@ async fn sameUrlAndModelKeepCredentialsAndSettledUsageOnTheSelectedAccount() {
         target.model.instance.endpoint = url.clone();
         vllmTarget(&mut target, &drivers);
         target.model.instance.secretRef = Some(id.into());
-        persistTarget(&store, &target).await;
+        persistTarget(&store, &target, &policy(), &requirements).await;
         let prepared = PreparedModel::admit(
             drivers.clone(),
             &target,

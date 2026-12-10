@@ -37,6 +37,8 @@ pub(super) async fn recordModels(
     store: &Store,
     instance: &VersionRef,
     models: Vec<String>,
+    details: Option<std::collections::BTreeMap<String, armillaryProtocol::GatewayDiscoveredModel>>,
+    capabilities: Option<Value>,
     timestamp: u64,
 ) -> Result<()> {
     let mut transaction = store.write.begin(&store.pool).await.map_err(database)?;
@@ -44,7 +46,9 @@ pub(super) async fn recordModels(
     current.probedModels = Some(ProbedModels {
         instanceRevision: instance.revision,
         models,
+        details,
         atMs: timestamp,
+        capabilities,
     });
     save(&mut transaction, &instance.id, &current).await?;
     transaction.commit().await.map_err(database)?;

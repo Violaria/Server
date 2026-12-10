@@ -214,7 +214,21 @@ pub fn context(source: &SessionContext) -> Result<SessionContext> {
     snapshot.recipe.permissions.requireApproval.clear();
     snapshot.toolDefinitions.clear();
     snapshot.prompts = BTreeMap::from([("system".into(), selector.prompt.clone())]);
-    snapshot.gatewayRoutes = None;
+    let reference = VersionRef {
+        id: snapshot.binding.id.clone(),
+        revision: snapshot.binding.revision,
+    };
+    let key = modelKey(&reference);
+    let route = source
+        .snapshot
+        .gatewayRoutes
+        .as_ref()
+        .and_then(|routes| routes.get(&key))
+        .ok_or_else(|| invalid("Selector model requires a configured route"))?;
+    if !route.targets.iter().all(|target| matches!(target, GatewayFrozenTarget::Model(model) if model.model == selector.model)) {
+        return Err(invalid("Selector route candidates must match its frozen model"));
+    }
+    snapshot.gatewayRoutes = Some(BTreeMap::from([(key, route.clone())]));
     snapshot.modelSelectors = None;
     snapshot.modelBindings = None;
     snapshot.agentDefinitions = None;

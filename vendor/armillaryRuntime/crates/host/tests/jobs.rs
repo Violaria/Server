@@ -1,3 +1,5 @@
+#[path = "support/modelRoutes.rs"]
+mod modelRoutes;
 use armillaryCore::{
     Control, Fault, JobExecutor, JobExecutorSpec, JobOutput, Journal, Result, SessionContext,
 };
@@ -78,9 +80,12 @@ async fn context(store: &Store) -> SessionContext {
         ),
         (
             "recipes",
-            json!({"id":"r","revision":1,"modelBinding":{"id":"b","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["StartJob"],"requireApproval":["StartJob"]},"budget":{"maxTurns":4,"maxOutputTokens":4096,"timeoutSeconds":20}}),
+            json!({"id":"r","revision":1,"modelRoute":{"id":"b","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["StartJob"],"requireApproval":["StartJob"]},"budget":{"maxTurns":4,"maxOutputTokens":4096,"timeoutSeconds":20}}),
         ),
     ] {
+        if kind == "recipes" {
+            crate::modelRoutes::single(store, "b", 1).await;
+        }
         store.publishConfig(kind, 0, body).await.unwrap();
     }
     let snapshot = store

@@ -1,3 +1,5 @@
+#[path = "../../../vendor/armillaryRuntime/crates/host/tests/support/modelRoutes.rs"]
+mod modelRoutes;
 use armillarium::{Config, Service};
 use armillaryCore::{EventSink, ModelOutput, Result, ToolSpec, context, digest, textMessage};
 use armillaryHost::{HostExtensions, ModelDriver};
@@ -225,9 +227,12 @@ async fn authenticatedServicePreservesNativeConfigurationAndDispatchesRegistered
         ),
         (
             "recipes",
-            json!({"id":"recipe","revision":1,"modelBinding":{"id":"brain","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":[],"requireApproval":[]},"budget":{"maxTurns":2,"maxOutputTokens":256,"timeoutSeconds":30}}),
+            json!({"id":"recipe","revision":1,"modelRoute":{"id":"brain","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":[],"requireApproval":[]},"budget":{"maxTurns":2,"maxOutputTokens":256,"timeoutSeconds":30}}),
         ),
     ] {
+        if kind == "recipes" {
+            crate::modelRoutes::single(&service.host.store, "brain", 1).await;
+        }
         let response = auth(reqwest::Method::POST, &format!("/api/v2/config/{kind}"))
             .header("If-Match", "0")
             .json(&body)

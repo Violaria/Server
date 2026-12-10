@@ -97,6 +97,18 @@ impl Store {
         now: u64,
         run: Option<&str>,
     ) -> Result<SessionCronView> {
+        self.createCronFrom(session, key, request, now, run, None)
+            .await
+    }
+    pub async fn createCronFrom(
+        &self,
+        session: &str,
+        key: &str,
+        request: &SessionCronRequest,
+        now: u64,
+        run: Option<&str>,
+        caller: Option<&armillaryCore::principals::Caller>,
+    ) -> Result<SessionCronView> {
         let guard = self.write.lock().await;
         if self.anonymousSession(session).await? {
             return Err(crate::sessionRemoval::anonymousRefusal());
@@ -143,10 +155,25 @@ impl Store {
                 "Session already has 50 live Cron tasks",
             ));
         }
+        let (authority, access) = if let Some(run) = run {
+            let row =
+                sqlx::query("SELECT authority,admittedAccess FROM runs WHERE id=? AND sessionId=?")
+                    .bind(run)
+                    .bind(session)
+                    .fetch_one(&mut **transaction)
+                    .await
+                    .map_err(database)?;
+            (row.get("authority"), row.get("admittedAccess"))
+        } else {
+            (
+                caller.map(|c| encode(&c.actor())).transpose()?,
+                caller.and_then(|c| c.access()).map(encode).transpose()?,
+            )
+        };
         let id = id();
-        sqlx::query("INSERT INTO sessionCrons(id,sessionId,idemKey,request,state,recurring,durable,fold,expiresMs,createdMs,nextMs,tzdbVersion) VALUES(?,?,?,?,'scheduled',?,?,?,?,?,?,?)")
+        sqlx::query("INSERT INTO sessionCrons(id,sessionId,idemKey,request,state,recurring,durable,fold,expiresMs,createdMs,nextMs,tzdbVersion,authority,admittedAccess) VALUES(?,?,?,?,'scheduled',?,?,?,?,?,?,?,?,?)")
             .bind(&id).bind(session).bind(key).bind(encode(request)?).bind(timing.recurring).bind(timing.durable).bind(&timing.fold)
-            .bind(timing.expires as i64).bind(now as i64).bind(timing.next as i64).bind(calendar::TZDB_VERSION)
+            .bind(timing.expires as i64).bind(now as i64).bind(timing.next as i64).bind(calendar::TZDB_VERSION).bind(authority).bind(access)
             .execute(&mut **transaction).await.map_err(database)?;
         stateEvent(&mut transaction, session, &id, "scheduled").await?;
         let _guard = transaction.commit().await.map_err(database)?;
@@ -255,12 +282,23 @@ impl Store {
     /// An interrupted/failed Run can still own a possibly executing provider job.
     pub async fn requestRunCancel(&self, run: &str) -> Result<()> {
         let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        self.run(run).await?;
-        sqlx::query(cancelRuns!("id"))
+        let view = self.run(run).await?;
+        let changed = sqlx::query(cancelRuns!("id"))
             .bind(run)
             .execute(&mut **transaction)
             .await
             .map_err(database)?;
+        if changed.rows_affected() == 1 {
+            eventTransaction(
+                &mut transaction,
+                &view.sessionId,
+                Some(run),
+                None,
+                "extension.run.cancelRequested",
+                json!({}),
+            )
+            .await?;
+        }
         transaction.commit().await.map_err(database)?;
         Ok(())
     }

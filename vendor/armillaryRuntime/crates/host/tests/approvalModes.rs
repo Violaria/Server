@@ -2,6 +2,8 @@
 //! when they are raised and records the mode as decider; switching approves
 //! the waiting request; the Recipe's permissions still refuse other tools;
 //! other Sessions keep asking; the mode needs `approvals:auto`.
+#[path = "support/modelRoutes.rs"]
+mod modelRoutes;
 use armillaryHost::{Caller, Host, HostConfig};
 use armillaryProtocol::*;
 use axum::{Json, Router, http::header, response::IntoResponse, routing::post};
@@ -50,10 +52,15 @@ async fn open(dir: &std::path::Path, endpoint: &str) -> Arc<Host> {
         ),
         (
             "recipes",
-            json!({"id":"agent","revision":1,"modelBinding":{"id":"brain","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["Read"],"requireApproval":["Read"]},"budget":{"maxTurns":4,"maxOutputTokens":4096,"timeoutSeconds":20}}),
+            json!({"id":"agent","revision":1,"modelRoute":{"id":"brain","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["Read"],"requireApproval":["Read"]},"budget":{"maxTurns":4,"maxOutputTokens":4096,"timeoutSeconds":20}}),
         ),
     ] {
-        host.publishConfig(kind, 0, body).await.unwrap();
+        if kind == "recipes" {
+            crate::modelRoutes::single(&host.store, "brain", 1).await;
+        }
+        host.publishConfig(&armillaryHost::Caller::LocalOwner, kind, 0, body)
+            .await
+            .unwrap();
     }
     host
 }

@@ -31,18 +31,29 @@ pub fn costBound(prices: &[GatewayPrice], bound: &CostBound) -> Result<BTreeMap<
     // A call that consumes nothing, such as a probe, costs nothing whatever is priced.
     if bound.inputTokens == 0
         && bound.outputTokens == 0
+        && bound.quantities.values().all(|uses| *uses == 0)
         && bound.requests.values().all(|uses| *uses == 0)
     {
         return Ok(BTreeMap::new());
     }
     let mut rates: BTreeMap<(&str, bool), Amount> = BTreeMap::new();
     let mut totals: BTreeMap<String, Amount> = BTreeMap::new();
-    let mut tokenPriced = false;
+    let mut modelPriced = false;
     for price in prices {
         let rate: Amount = price.pricePerUnit.parse()?;
+        if let Some(quantity) = bound
+            .quantities
+            .get(&(price.metric.clone(), price.unit.clone()))
+        {
+            modelPriced = true;
+            let amount = Amount::from(*quantity).mulCeil(rate, CONVERSION_PRECISION)?;
+            let total = totals.entry(price.currency.clone()).or_default();
+            *total = total.checkedAdd(amount)?;
+            continue;
+        }
         match price.unit.as_str() {
             "token" => {
-                tokenPriced = true;
+                modelPriced = true;
                 let entry = rates
                     .entry((price.currency.as_str(), isOutput(&price.metric)))
                     .or_default();
@@ -50,7 +61,7 @@ pub fn costBound(prices: &[GatewayPrice], bound: &CostBound) -> Result<BTreeMap<
             }
             // A per-second price, like a per-request one, is bounded by the call's count of its unit.
             "request" | "second" => {
-                tokenPriced |= price.unit == "second";
+                modelPriced |= price.unit == "second";
                 let uses = bound.requests.get(&price.metric).copied().unwrap_or(0);
                 let amount = Amount::from(uses).mulCeil(rate, CONVERSION_PRECISION)?;
                 let total = totals.entry(price.currency.clone()).or_default();
@@ -67,7 +78,21 @@ pub fn costBound(prices: &[GatewayPrice], bound: &CostBound) -> Result<BTreeMap<
             }
         }
     }
-    if !tokenPriced {
+    for ((metric, unit), quantity) in &bound.quantities {
+        if *quantity > 0
+            && !prices
+                .iter()
+                .any(|price| price.metric == *metric && price.unit == *unit)
+        {
+            return Err(Fault::new(
+                "gateway.quotaEstimateUnavailable",
+                "A billable quantity has no price",
+            )
+            .param("metric", metric.clone())
+            .param("unit", unit.clone()));
+        }
+    }
+    if !modelPriced {
         return Err(Fault::new(
             "gateway.quotaEstimateUnavailable",
             "A cost quota requires the call's model to be priced",

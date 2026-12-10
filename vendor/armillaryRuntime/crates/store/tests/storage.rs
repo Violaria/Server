@@ -430,6 +430,11 @@ async fn unknownEffectIsNotRepeatedAndSuccessfulResultIsReusable() {
             .code,
         "tool.pendingEffect"
     );
+    store.resolveRun(&run.id, "unknown", None).await.unwrap();
+    let receipt = store.runEffect(&run.id, "w").await.unwrap();
+    assert!(receipt.result.unwrap().isError);
+    assert_eq!(receipt.attempts.len(), 1);
+    assert_eq!(receipt.attempts[0].state, EffectAttemptState::Uncertain);
     assert_eq!(
         std::fs::read_to_string(dir.path().join("external-effect")).unwrap(),
         "once"
@@ -613,6 +618,12 @@ async fn processCrashPreservesAcceptanceEventsAndRequiresEffectReconciliation() 
         .unwrap();
     assert!(!accepted);
     assert_eq!(same.id, run.id);
+    let receipt = store.runEffect(&same.id, "effect").await.unwrap();
+    assert_eq!(receipt.attempts.len(), 1);
+    assert_eq!(receipt.attempts[0].runId, run.id);
+    assert_eq!(receipt.attempts[0].state, EffectAttemptState::Uncertain);
+    assert!(receipt.result.is_none());
+    assert_eq!(receipt, store.runEffect(&run.id, "effect").await.unwrap());
     let events = store.events("crashed", 0, 128).await.unwrap();
     for (index, event) in events.iter().enumerate() {
         assert_eq!(event.sequence, (index + 1).to_string());

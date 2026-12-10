@@ -253,6 +253,7 @@ macro_rules! speechDriver {
             fn manifest(&self) -> DriverManifest {
                 DriverManifest {
                     promptCacheSeconds: None,
+                    nativeTools: None,
                     id: Self::ID.into(), version: "1.0.0".into(), protocol: Self::ID.into(),
                     family: Some(if Self::ID == "RVC" { "voice" } else { "speech" }.into()),
                     capabilities: vec![Self::CAPABILITY.into()], modelRecipes: None,

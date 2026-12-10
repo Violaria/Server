@@ -2,6 +2,8 @@
 //! outlives them, refused crons and branches, and deleted with their artifact
 //! files when they close; their gateway calls keep accounting under an
 //! anonymous owner. A Host that starts deletes those an earlier run left.
+#[path = "support/modelRoutes.rs"]
+mod modelRoutes;
 use armillaryHost::{Caller, Host, HostConfig};
 use armillaryProtocol::*;
 use axum::{Json, Router, http::header, response::IntoResponse, routing::post};
@@ -69,11 +71,16 @@ async fn open(dir: &std::path::Path, endpoint: &str) -> Arc<Host> {
         ),
         (
             "recipes",
-            json!({"id":"agent","revision":1,"modelBinding":{"id":"brain","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["Read","CronCreate","CronList","CronDelete"],"requireApproval":["CronCreate","CronDelete"]},"budget":{"maxTurns":4,"maxOutputTokens":4096,"timeoutSeconds":20}}),
+            json!({"id":"agent","revision":1,"modelRoute":{"id":"brain","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["Read","CronCreate","CronList","CronDelete"],"requireApproval":["CronCreate","CronDelete"]},"budget":{"maxTurns":4,"maxOutputTokens":4096,"timeoutSeconds":20}}),
         ),
     ] {
         // A reopened Host already has them.
-        let _ = host.publishConfig(kind, 0, body).await;
+        if kind == "recipes" {
+            crate::modelRoutes::single(&host.store, "brain", 1).await;
+        }
+        let _ = host
+            .publishConfig(&armillaryHost::Caller::LocalOwner, kind, 0, body)
+            .await;
     }
     host
 }
@@ -221,8 +228,8 @@ async fn anonymousSessionsLeaveNothingButAccounting() {
 
     // Its gateway calls keep their usage under an anonymous owner, without the result.
     let pool = database(dir.path()).await;
-    let owners: Vec<(String, Option<String>)> = sqlx::query_as(
-        "SELECT json_extract(c.body,'$.spec.intent.owner.kind'),\
+    let owners: Vec<(String, String, Option<String>)> = sqlx::query_as(
+        "SELECT json_extract(c.body,'$.spec.intent.owner.kind'), json_extract(c.body,'$.spec.intent.purpose'),\
          (SELECT max(json_extract(r.body,'$.payload.result')) FROM gatewayResponses r WHERE r.attemptId=a.id) \
          FROM gatewayCalls c JOIN gatewayAttempts a ON a.callId=c.id \
          WHERE json_extract(a.body,'$.usage') IS NOT NULL ORDER BY c.rowid",
@@ -230,9 +237,21 @@ async fn anonymousSessionsLeaveNothingButAccounting() {
     .fetch_all(&pool)
     .await
     .unwrap();
-    let kinds: Vec<_> = owners.iter().map(|(kind, _)| kind.as_str()).collect();
-    assert_eq!(kinds, ["anonymous", "anonymous", "run"]);
-    assert!(owners[..2].iter().all(|(_, result)| result.is_none()));
+    // Each generation also records its context measurement. Both retain usage,
+    // and erasure must discard the payload of every anonymous attempt.
+    for purpose in ["generate", "measure"] {
+        let kinds: Vec<_> = owners
+            .iter()
+            .filter(|(_, recorded, _)| recorded == purpose)
+            .map(|(kind, _, _)| kind.as_str())
+            .collect();
+        assert_eq!(kinds, ["anonymous", "anonymous", "run"], "{purpose}");
+    }
+    assert!(
+        owners
+            .iter()
+            .all(|(kind, _, result)| kind != "anonymous" || result.is_none())
+    );
     let left: i64 = sqlx::query_scalar(
         "SELECT (SELECT count(*) FROM messages WHERE sessionId=?1)+(SELECT count(*) FROM events WHERE sessionId=?1)+(SELECT count(*) FROM runs WHERE sessionId=?1)+(SELECT count(*) FROM artifacts WHERE sessionId=?1)",
     )

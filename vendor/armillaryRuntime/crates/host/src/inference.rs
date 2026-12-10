@@ -7,7 +7,7 @@ use armillaryCore::{
     inference::ModelRequest,
 };
 use armillaryGateway::{
-    admission::{FixedQueue, ModelInput, PreparedModel, fixedAdmission},
+    admission::{ModelInput, PreparedModel},
     dispatch::ModelPhase,
 };
 use async_trait::async_trait;
@@ -30,88 +30,36 @@ impl GovernedModel {
         &self,
         request: ModelRequest<'_>,
     ) -> Result<(PreparedModel, Option<VersionRef>)> {
-        if let Some(selected) = &request.context.gatewaySelection {
-            let choice = selected.choice.as_ref().ok_or_else(|| {
-                Fault::new("gateway.selectionPending", "Model choice is not frozen")
-            })?;
-            let target = selected
-                .intent
-                .route
-                .targets
-                .iter()
-                .find(|target| armillaryGateway::targetIdentity(target) == choice.target)
-                .ok_or_else(|| Fault::new("gateway.selectionTarget", "Selected target missing"))?;
-            let GatewayFrozenTarget::Model(target) = target else {
-                return Err(Fault::new(
-                    "gateway.selectionTarget",
-                    "Expected model target",
-                ));
-            };
-            let policy = &target.instancePolicy;
-            return Ok((
-                PreparedModel::admit(
-                    self.drivers.clone(),
-                    target,
-                    &selected.intent.route.policy,
-                    &selected.intent.route.route.requirements,
-                    ModelInput {
-                        owner: armillaryCore::InferenceOwner::Session(request.context),
-                        messages: request.messages,
-                        tools: request.tools,
-                        remaining: request.remainingTokens,
-                    },
-                )?,
-                Some(VersionRef {
-                    id: policy.id.clone(),
-                    revision: policy.revision,
-                }),
-            ));
-        }
-        if armillaryCore::gateway::selection::routeFor(&request.context.snapshot).is_some() {
-            return Err(Fault::new(
+        let selected = request.context.gatewaySelection.as_ref().ok_or_else(|| {
+            Fault::new(
                 "gateway.selectionRequired",
-                "Select the model before context processing",
+                "Select a configured route before model dispatch",
+            )
+        })?;
+        let choice = selected
+            .choice
+            .as_ref()
+            .ok_or_else(|| Fault::new("gateway.selectionPending", "Model choice is not frozen"))?;
+        let target = selected
+            .intent
+            .route
+            .targets
+            .iter()
+            .find(|target| armillaryGateway::targetIdentity(target) == choice.target)
+            .ok_or_else(|| Fault::new("gateway.selectionTarget", "Selected target missing"))?;
+        let GatewayFrozenTarget::Model(target) = target else {
+            return Err(Fault::new(
+                "gateway.selectionTarget",
+                "Expected model target",
             ));
-        }
-        let snapshot = &request.context.snapshot;
-        let reference = VersionRef {
-            id: snapshot.instance.id.clone(),
-            revision: snapshot.instance.revision,
         };
-        let terms = fixedAdmission(
-            &reference,
-            self.store.gatewayInstancePolicy(&reference).await?,
-            FixedQueue {
-                maxQueueMs: 30000,
-                maxQueued: 64,
-            },
-        );
-        let target = GatewayFrozenModelTarget {
-            kind: "model".into(),
-            id: snapshot.binding.id.clone(),
-            model: ResolvedModel {
-                binding: snapshot.binding.clone(),
-                instance: snapshot.instance.clone(),
-            },
-            driverDigest: self
-                .drivers
-                .implementationDigest(&snapshot.instance.driver)?
-                .into(),
-            instancePolicy: terms.instancePolicy,
-        };
-        let requirements = GatewayNativeRequirements {
-            capabilities: vec!["chat".into()],
-            profiles: vec![],
-            continuationFormats: vec![],
-            minimumContextTokens: None,
-            embeddingFingerprint: None,
-        };
+        let policy = &target.instancePolicy;
         Ok((
             PreparedModel::admit(
                 self.drivers.clone(),
-                &target,
-                &terms.policy,
-                &requirements,
+                target,
+                &selected.intent.route.policy,
+                &selected.intent.route.route.requirements,
                 ModelInput {
                     owner: armillaryCore::InferenceOwner::Session(request.context),
                     messages: request.messages,
@@ -119,7 +67,10 @@ impl GovernedModel {
                     remaining: request.remainingTokens,
                 },
             )?,
-            terms.published,
+            Some(VersionRef {
+                id: policy.id.clone(),
+                revision: policy.revision,
+            }),
         ))
     }
     async fn admit(
@@ -258,6 +209,7 @@ impl GovernedModel {
                         inputTokens: operation.contextLimit,
                         outputTokens: operation.outputLimit,
                         requests: prepared.providerToolUses(),
+                        ..Default::default()
                     }
                 }),
                 execution: operation.execution,

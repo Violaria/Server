@@ -4,7 +4,7 @@ use super::*;
 async fn selectedResearchCollectionRequiresAuthProtocolCsrfAndRealEvidence() {
     let fixture = Fixture::new(false).await;
     let session = fixture.session("a").await;
-    fixture.service.publishConfig("memoryArchives",0,json!({"id":"archive","revision":1,"identity":{"authority":fixture.service.host.hostId,"spaceId":"web"},"scope":{"kind":"project","key":"a"},"workspaceIds":["a"],"maxSourceBytes":4096,"maxTotalBytes":65536,"maxVersions":10})).await.unwrap();
+    fixture.service.publishConfig(&armillaryHost::Caller::LocalOwner, "memoryArchives",0,json!({"id":"archive","revision":1,"identity":{"authority":fixture.service.host.hostId,"spaceId":"web"},"scope":{"kind":"project","key":"a"},"workspaceIds":["a"],"maxSourceBytes":4096,"maxTotalBytes":65536,"maxVersions":10})).await.unwrap();
     let input = json!({"operationId":"collect-once","sessionId":session.id,"evidenceArtifactId":"not-a-page","archive":{"id":"archive","revision":1}});
     let url = format!("{}/api/v2/research/collect", fixture.url);
     assert_eq!(

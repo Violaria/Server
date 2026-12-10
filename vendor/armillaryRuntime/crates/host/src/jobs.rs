@@ -968,7 +968,7 @@ impl ToolHost for JobTools {
         Ok(ToolCall {
             id: id.into(),
             name: "StartJob".into(),
-            arguments: json!({"kind":"escapement","input":{"workflow":workflow.workflow,"input":workflow.input}}),
+            arguments: json!({"kind":"escapement","input":crate::executionEntry::workflowInput(workflow)}),
         })
     }
     fn describe(&self) -> Vec<ToolSpec> {

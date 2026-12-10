@@ -234,9 +234,20 @@ impl Host {
             workflow: None,
             attachments: None,
         };
-        self.startSelected(None, session, &format!("idle:{run}"), request, None)
-            .await
-            .map(|_| ())
+        let caller = self.store.runDispatchCaller(run).await?;
+        self.startSelected(
+            &caller,
+            ExecutionActor::Host(HostActor {
+                kind: "host".into(),
+                task: "idleCompaction".into(),
+            }),
+            session,
+            &format!("idle:{run}"),
+            request,
+            None,
+        )
+        .await
+        .map(|_| ())
     }
 }
 

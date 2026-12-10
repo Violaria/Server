@@ -144,8 +144,8 @@ async fn fireTransaction(
         taskId: task.id.clone(),
         nominalUnixMs: nominal,
     };
-    sqlx::query("INSERT INTO sessionInputs(id,sessionId,idemKey,request,state,source) VALUES(?,?,?,?,'pending',?)")
-        .bind(&input).bind(&task.sessionId).bind(format!("cron:{}:{nominal}",task.id)).bind(encode(&request)?).bind(encode(&source)?)
+    sqlx::query("INSERT INTO sessionInputs(id,sessionId,idemKey,request,state,source,actor,authority,admittedAccess) SELECT ?,?,?,?,'pending',?,?,authority,admittedAccess FROM sessionCrons WHERE id=?")
+        .bind(&input).bind(&task.sessionId).bind(format!("cron:{}:{nominal}",task.id)).bind(encode(&request)?).bind(encode(&source)?).bind(encode(&ExecutionActor::Host(HostActor {kind:"host".into(),task:"sessionCron".into()}))?).bind(&task.id)
         .execute(&mut **transaction).await.map_err(database)?;
     sqlx::query("INSERT INTO sessionCronFires(id,sessionId,taskId,nominalMs,acceptedMs,inputId) VALUES(?,?,?,?,?,?)")
         .bind(id()).bind(&task.sessionId).bind(&task.id).bind(nominal as i64).bind(now as i64).bind(&input).execute(&mut **transaction).await.map_err(database)?;

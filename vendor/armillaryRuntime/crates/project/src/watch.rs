@@ -127,6 +127,7 @@ impl Watches {
         let receipt = json!({"watch":id,"source":description,"initial":previous,"seconds":seconds});
         let sender = self.sender.clone();
         let key = id.clone();
+        let ended = description.clone();
         let step = match source {
             Source::File(_) => Duration::from_millis(500),
             Source::PullRequest { .. } => Duration::from_secs(30),
@@ -143,7 +144,7 @@ impl Watches {
                         Ok(_) => (),
                         Err(error) => {
                             return sender
-                                .send(json!({"watch":key,"error":error.to_string()}))
+                                .send(json!({"watch":key,"source":source.describe(),"error":error.to_string()}))
                                 .await;
                         }
                     }
@@ -151,7 +152,11 @@ impl Watches {
             };
             match time::timeout(Duration::from_secs(seconds), watch).await {
                 Ok(outcome) => outcome,
-                Err(_) => sender.send(json!({"watch":key,"status":"expired"})).await,
+                Err(_) => {
+                    sender
+                        .send(json!({"watch":key,"source":ended,"status":"expired"}))
+                        .await
+                }
             }
         });
         self.tasks.insert(id, (description, task));

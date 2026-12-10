@@ -27,6 +27,9 @@ pub(crate) fn restrict(snapshot: &mut SessionSnapshot) {
     let permissions = &mut snapshot.recipe.permissions;
     permissions.allowedTools.retain(kept);
     permissions.requireApproval.retain(kept);
+    if let Some(deferred) = &mut permissions.deferredTools {
+        deferred.retain(kept);
+    }
     snapshot.toolDefinitions.retain(|tool| kept(&tool.name));
 }
 

@@ -108,6 +108,14 @@ pub trait NativeApi: Send + Sync + 'static {
         request: EffectiveRequest,
         sink: &dyn EventSink,
     ) -> Result<ModelOutcome>;
+    async fn responseError(&self, response: reqwest::Response) -> Fault {
+        crate::transport::responseFailure(
+            &response,
+            Self::REFUSALS,
+            "model.http",
+            "Responses endpoint rejected the request",
+        )
+    }
     async fn probe(&self, instance: &BackendInstance) -> Result<Value>;
     /// Retrieve or cancel a remote operation this API created.
     async fn operation(

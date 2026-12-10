@@ -19,10 +19,27 @@ const WIRE: history::ChatWire = history::ChatWire {
 fn endpoint(base: &str, path: &str) -> String {
     format!("{}/{}", base.trim_end_matches('/'), path)
 }
+/// The media a model list entry reports in `input_modalities`. An image it
+/// leaves out is unsupported; files and audio are only ever reported present.
+pub(super) fn modelCapabilities(model: &Value) -> Option<Value> {
+    let inputs: Vec<&str> = model["input_modalities"]
+        .as_array()?
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    let mut media = json!({"imageInput": inputs.contains(&"image")});
+    if inputs.contains(&"file") {
+        media["documentInput"] = json!(true);
+    }
+    if inputs.contains(&"audio") {
+        media["audioInput"] = json!(true);
+    }
+    Some(json!({"nativeTools":{},"media":media}))
+}
 /// The grant name of a DeepSeek web tool, which is its type.
 fn webTool(tool: &Value) -> Option<String> {
     let kind = tool["type"].as_str()?;
-    (["deepseek_web_search", "deepseek_read_url"].contains(&kind)
+    (providerTools::known("DeepSeek", kind)
         && tool.as_object().is_some_and(|fields| fields.len() == 1))
     .then(|| kind.to_owned())
 }
@@ -133,7 +150,11 @@ impl NativeApi for DeepSeekDriver {
     }
     async fn probe(&self, instance: &BackendInstance) -> Result<Value> {
         self.transport
-            .probeModels(instance, &endpoint(&instance.endpoint, "models"))
+            .probeModelsWith(
+                instance,
+                &endpoint(&instance.endpoint, "models"),
+                modelCapabilities,
+            )
             .await
     }
 }

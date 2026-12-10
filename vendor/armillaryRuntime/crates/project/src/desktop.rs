@@ -40,21 +40,40 @@ impl Page {
                 "--disable-extensions",
                 "--disable-background-networking",
                 "--window-size=1280,800",
-                "--timeout=12000",
+                // Waiting for a key ring that no desktop provides takes longer than the page.
+                "--password-store=basic",
+                "--timeout=20000",
+                "--dump-dom",
             ])
             .arg(profileArg);
         if self.screenshot {
-            command.arg("--screenshot=capture.png");
-        } else {
-            command.arg("--dump-dom");
+            // On Windows the browser works in its own directory.
+            let mut capture = std::ffi::OsString::from("--screenshot=");
+            capture.push(profile.path().join("capture.png"));
+            command.arg(capture);
         }
         command.arg(self.url.as_str());
         let result = super::shell::output(command).await?;
+        if result["stderr"]
+            .as_str()
+            .is_some_and(|said| said.contains("No usable sandbox"))
+        {
+            return Err(io::Error::other(
+                "The system gives this browser no sandbox. Install Chromium or Chrome as a package of the system, or name one with ARMILLARY_BROWSER",
+            ));
+        }
         if result["exitCode"] != 0 {
             return Err(io::Error::other(format!(
                 "Browser exited with {}: {}",
                 result["exitCode"], result["stderr"]
             )));
+        }
+        // The browser answers with an empty document when the time is over.
+        if result["stdout"].as_str().is_none_or(|dom| {
+            let dom = dom.trim();
+            dom.is_empty() || dom == "<html><head></head><body></body></html>"
+        }) {
+            return Err(io::Error::other("The page did not load"));
         }
         if !self.screenshot {
             return Ok(
@@ -94,6 +113,8 @@ fn browser() -> io::Result<PathBuf> {
         "/usr/bin/chromium",
         "/usr/bin/chromium-browser",
         "/usr/bin/google-chrome",
+        "/usr/bin/microsoft-edge",
+        "/snap/bin/chromium",
         "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
     ]
     .into_iter()
@@ -103,6 +124,24 @@ fn browser() -> io::Result<PathBuf> {
         .find(|path| path.is_file())
         .ok_or_else(|| invalid("Install Chromium, Chrome or Edge, or set ARMILLARY_BROWSER"))
 }
+
+/// Shows a notification that stays in the notification center. Windows asks for the name of the
+/// program that shows one, which the registry holds.
+#[cfg(windows)]
+const NOTICE: &str = r#"
+$ErrorActionPreference='Stop'
+$id='Armillary'; $key="HKCU:\Software\Classes\AppUserModelId\$id"
+if(-not(Test-Path $key)){New-Item -Path $key -Force|Out-Null}
+Set-ItemProperty -Path $key -Name DisplayName -Value 'Armillary'
+[Windows.UI.Notifications.ToastNotificationManager,Windows.UI.Notifications,ContentType=WindowsRuntime]|Out-Null
+[Windows.Data.Xml.Dom.XmlDocument,Windows.Data.Xml.Dom,ContentType=WindowsRuntime]|Out-Null
+$x=New-Object Windows.Data.Xml.Dom.XmlDocument
+$x.LoadXml('<toast><visual><binding template="ToastGeneric"><text>Armillary</text><text>'+[Security.SecurityElement]::Escape($env:ARMILLARY_NOTICE_TEXT)+'</text></binding></visual></toast>')
+$n=[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($id)
+$n.Show((New-Object Windows.UI.Notifications.ToastNotification $x))
+Start-Sleep -Milliseconds 300
+if("$($n.Setting)" -ne 'Enabled'){throw "Windows does not show notifications: $($n.Setting)"}
+"#;
 
 pub(super) async fn notify(text: &str) -> io::Result<Value> {
     #[cfg(target_os = "macos")]
@@ -121,8 +160,12 @@ pub(super) async fn notify(text: &str) -> io::Result<Value> {
     #[cfg(windows)]
     let mut cmd = super::shell::powershell()?;
     #[cfg(windows)]
-    cmd.env("ARMILLARY_NOTICE_TEXT",text).args(["-NoProfile","-NonInteractive","-Command",
-        "$ErrorActionPreference='Stop'; Add-Type -AssemblyName System.Windows.Forms; Add-Type -AssemblyName System.Drawing; $n=New-Object System.Windows.Forms.NotifyIcon; try { $n.Icon=[System.Drawing.SystemIcons]::Information; $n.Visible=$true; $n.ShowBalloonTip(4000,'Armillary',$env:ARMILLARY_NOTICE_TEXT,[System.Windows.Forms.ToolTipIcon]::Info); Start-Sleep -Seconds 4 } finally { $n.Dispose() }"]);
+    cmd.env("ARMILLARY_NOTICE_TEXT", text).args([
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        NOTICE,
+    ]);
     #[cfg(not(any(windows, target_os = "macos")))]
     let mut cmd = Command::new("notify-send");
     #[cfg(not(any(windows, target_os = "macos")))]

@@ -9,7 +9,12 @@ const TOOLS: &[&str] = &[
     "AgentSend",
     "AgentResult",
     "AgentStop",
+    "TeamCreate",
+    "TeamSend",
+    "TeamDelete",
 ];
+/// The Agent tools that address a team.
+const TEAM_TOOLS: [&str; 3] = ["TeamCreate", "TeamSend", "TeamDelete"];
 /// Whether `name` is one of the Agent tools.
 pub(crate) fn owns(name: &str) -> bool {
     TOOLS.contains(&name)
@@ -19,6 +24,17 @@ pub(crate) struct OwnedAgent {
     pub session: String,
     pub control: Arc<Control>,
 }
+fn requireOperatorOrigin(origin: &AgentOrigin) -> Result<()> {
+    if matches!(origin, AgentOrigin::Host(host) if host.kind == "host") {
+        Ok(())
+    } else {
+        Err(Fault::new(
+            "agent.invalid",
+            "Operator commands require a Host origin",
+        ))
+    }
+}
+
 impl Host {
     /// Verify current dependencies against the frozen Session before admission
     /// and again immediately before dispatch/recovery.
@@ -62,8 +78,21 @@ impl Host {
         request: &AgentStartRequest,
     ) -> Result<AgentAcceptance> {
         self.reach(caller, session).await?;
-        self.startAgentFor(session, key, request, &CancellationToken::new())
-            .await
+        if !caller.hasScope(&Scope::SessionsWrite) {
+            return Err(Fault::new(
+                "auth.scopeMissing",
+                "Agent admission requires sessions:write",
+            ));
+        }
+        requireOperatorOrigin(&request.origin)?;
+        self.startAgentFor(
+            session,
+            key,
+            request,
+            Some(caller),
+            &CancellationToken::new(),
+        )
+        .await
     }
     /// `caller` ends the foreground wait only; the accepted execution continues.
     pub(crate) async fn startAgentFor(
@@ -71,6 +100,7 @@ impl Host {
         session: &str,
         key: &str,
         request: &AgentStartRequest,
+        operator: Option<&Caller>,
         caller: &CancellationToken,
     ) -> Result<AgentAcceptance> {
         let receipt = {
@@ -81,7 +111,9 @@ impl Host {
                 }
                 self.validateAgentDependencies(session).await?;
             }
-            self.store.acceptAgent(session, key, request).await?
+            self.store
+                .acceptAgentFrom(session, key, request, operator)
+                .await?
         };
         self.scheduleAgents().await?;
         self.waitAgentFor(
@@ -103,8 +135,22 @@ impl Host {
         request: &AgentContinueRequest,
     ) -> Result<AgentAcceptance> {
         self.reach(caller, session).await?;
-        self.continueAgentFor(session, agent, key, request, &CancellationToken::new())
-            .await
+        if !caller.hasScope(&Scope::SessionsWrite) {
+            return Err(Fault::new(
+                "auth.scopeMissing",
+                "Agent admission requires sessions:write",
+            ));
+        }
+        requireOperatorOrigin(&request.origin)?;
+        self.continueAgentFor(
+            session,
+            agent,
+            key,
+            request,
+            Some(caller),
+            &CancellationToken::new(),
+        )
+        .await
     }
     pub(crate) async fn continueAgentFor(
         self: &Arc<Self>,
@@ -112,6 +158,7 @@ impl Host {
         agent: &str,
         key: &str,
         request: &AgentContinueRequest,
+        operator: Option<&Caller>,
         caller: &CancellationToken,
     ) -> Result<AgentAcceptance> {
         let receipt = {
@@ -123,7 +170,7 @@ impl Host {
                 self.validateAgentDependencies(session).await?;
             }
             self.store
-                .continueAgent(session, agent, key, request)
+                .continueAgentFrom(session, agent, key, request, operator)
                 .await?
         };
         self.scheduleAgents().await?;

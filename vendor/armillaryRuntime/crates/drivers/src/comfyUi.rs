@@ -227,6 +227,7 @@ impl CapabilityDriver for ComfyUi {
     fn manifest(&self) -> DriverManifest {
         DriverManifest {
             promptCacheSeconds: None,
+            nativeTools: None,
             id: DRIVER.into(),
             family: Some("comfyUi".into()),
             version: "1.0.0".into(),

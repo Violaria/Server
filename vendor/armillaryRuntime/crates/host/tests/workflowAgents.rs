@@ -1,3 +1,5 @@
+#[path = "support/modelRoutes.rs"]
+mod modelRoutes;
 #[path = "workflowAgents/effects.rs"]
 mod workflowEffects;
 use armillaryCore::id;
@@ -144,18 +146,20 @@ impl Fixture {
             .await
             .unwrap();
         for name in ["root", "helper"] {
-            host.publishConfig("instances",0,json!({"id":name,"revision":1,"driver":"vLLM","endpoint":endpoint,"resourceGroup":name,"maxConcurrency":2,"parameters":{"contextMeter":"utf8Estimate"}})).await.unwrap();
-            host.publishConfig("bindings",0,json!({"id":name,"revision":1,"instance":{"id":name,"revision":1},"providerModel":name,"parameters":{},"contextTokens":32768,"maxOutputTokens":1024,"capabilities":["chat"],"recipe":{"version":"1","profile":"agent"}})).await.unwrap();
+            host.publishConfig(&armillaryHost::Caller::LocalOwner, "instances",0,json!({"id":name,"revision":1,"driver":"vLLM","endpoint":endpoint,"resourceGroup":name,"maxConcurrency":2,"parameters":{"contextMeter":"utf8Estimate"}})).await.unwrap();
+            host.publishConfig(&armillaryHost::Caller::LocalOwner, "bindings",0,json!({"id":name,"revision":1,"instance":{"id":name,"revision":1},"providerModel":name,"parameters":{},"contextTokens":32768,"maxOutputTokens":1024,"capabilities":["chat"],"recipe":{"version":"1","profile":"agent"}})).await.unwrap();
         }
-        host.publishConfig(
+        host.publishConfig(&armillaryHost::Caller::LocalOwner,
             "prompts",
             0,
             json!({"id":"review","revision":1,"content":"Configured review prompt.","variables":[]}),
         )
         .await
         .unwrap();
-        host.publishConfig("workflows",0,json!({"id":"flow","revision":1,"inputSchema":{"type":"object"},"outputSchema":{},"nodes":nodes,"output":{"$step":nodes[0]["id"],"pointer":""},"maxConcurrent":2,"timeoutSeconds":120})).await.unwrap();
-        let mut recipe = json!({"id":"r","revision":1,"modelBinding":{"id":"root","revision":1},"modelBindings":{"helper":{"id":"helper","revision":1}},"workflowBindings":{"flow":{"id":"flow","revision":1}},"prompts":{"system":{"mode":"none"},"review":{"mode":"reference","reference":{"id":"review","revision":1}}},"permissions":{"allowedTools":["Read","StartJob","GetJob","CancelJob"],"requireApproval":["StartJob"]},"budget":{"maxTurns":8,"maxOutputTokens":4096,"timeoutSeconds":30}});
+        host.publishConfig(&armillaryHost::Caller::LocalOwner, "workflows",0,json!({"id":"flow","revision":1,"inputSchema":{"type":"object"},"outputSchema":{},"nodes":nodes,"output":{"$step":nodes[0]["id"],"pointer":""},"maxConcurrent":2,"timeoutSeconds":120})).await.unwrap();
+        crate::modelRoutes::single(&host.store, "root", 1).await;
+        crate::modelRoutes::single(&host.store, "helper", 1).await;
+        let mut recipe = json!({"id":"r","revision":1,"modelRoute":{"id":"root","revision":1},"modelRoutes":[{"modelBinding":{"id":"helper","revision":1},"route":{"id":"helper","revision":1}}],"modelBindings":{"helper":{"id":"helper","revision":1}},"workflowBindings":{"flow":{"id":"flow","revision":1}},"prompts":{"system":{"mode":"none"},"review":{"mode":"reference","reference":{"id":"review","revision":1}}},"permissions":{"allowedTools":["Read","StartJob","GetJob","CancelJob"],"requireApproval":["StartJob"]},"budget":{"maxTurns":8,"maxOutputTokens":4096,"timeoutSeconds":30}});
         if nodes
             .iter()
             .any(|node| node["kind"] == "toolWithEffects" || node["kind"] == "agentWithEffects")
@@ -170,21 +174,23 @@ impl Fixture {
                 .extend([json!("Write"), json!("Edit")]);
         }
         if nodes.iter().any(|node| node["input"] == "partial") {
-            host.publishConfig("instances",0,json!({"id":"slow","revision":1,"driver":"OpenAI-Embeddings","endpoint":endpoint,"resourceGroup":"slow","maxConcurrency":1,"parameters":{}})).await.unwrap();
-            host.publishConfig("capabilities",0,json!({"id":"text.embedding","revision":1,"version":"1.0.0","inputSchema":{"type":"object","required":["texts"]},"outputSchema":{"type":"object","required":["vectors","dimensions"]},"parametersSchema":{"type":"object","additionalProperties":false},"streaming":false,"sideEffect":"none"})).await.unwrap();
-            host.publishConfig("capabilityBindings",0,json!({"id":"slow","revision":1,"capability":{"id":"text.embedding","revision":1},"instance":{"id":"slow","revision":1},"model":"fixture","parameters":{},"timeoutSeconds":30,"maxOutputBytes":4096})).await.unwrap();
+            host.publishConfig(&armillaryHost::Caller::LocalOwner, "instances",0,json!({"id":"slow","revision":1,"driver":"OpenAI-Embeddings","endpoint":endpoint,"resourceGroup":"slow","maxConcurrency":1,"parameters":{}})).await.unwrap();
+            host.publishConfig(&armillaryHost::Caller::LocalOwner, "capabilities",0,json!({"id":"text.embedding","revision":1,"version":"1.0.0","inputSchema":{"type":"object","required":["texts"]},"outputSchema":{"type":"object","required":["vectors","dimensions"]},"parametersSchema":{"type":"object","additionalProperties":false},"streaming":false,"sideEffect":"none"})).await.unwrap();
+            host.publishConfig(&armillaryHost::Caller::LocalOwner, "capabilityBindings",0,json!({"id":"slow","revision":1,"capability":{"id":"text.embedding","revision":1},"instance":{"id":"slow","revision":1},"model":"fixture","parameters":{},"timeoutSeconds":30,"maxOutputBytes":4096})).await.unwrap();
             recipe["capabilityBindings"] = json!({"slow":{"id":"slow","revision":1}});
             recipe["permissions"]["allowedTools"]
                 .as_array_mut()
                 .unwrap()
                 .push(json!("CallCapability"));
         }
-        host.publishConfig("memorySpaces",0,json!({"id":"parent-memory","revision":1,"store":"sqliteMemory","retriever":"textMemory","namespace":"parent","workspaceIds":["work"],"maxDocumentBytes":131072,"maxTotalBytes":16777216,"maxDocuments":1024})).await.unwrap();
-        host.publishConfig("prompts",0,json!({"id":"memory","revision":1,"content":"PRIVATE MAIN AGENT MEMORY INSTRUCTIONS","variables":[]})).await.unwrap();
+        host.publishConfig(&armillaryHost::Caller::LocalOwner, "memorySpaces",0,json!({"id":"parent-memory","revision":1,"store":"sqliteMemory","retriever":"textMemory","namespace":"parent","workspaceIds":["work"],"maxDocumentBytes":131072,"maxTotalBytes":16777216,"maxDocuments":1024})).await.unwrap();
+        host.publishConfig(&armillaryHost::Caller::LocalOwner, "prompts",0,json!({"id":"memory","revision":1,"content":"PRIVATE MAIN AGENT MEMORY INSTRUCTIONS","variables":[]})).await.unwrap();
         recipe["memory"] = json!({"bindings":{"project":{"space":{"id":"parent-memory","revision":1},"writable":false}},"indexMaxLines":200,"indexMaxBytes":25000});
         recipe["prompts"]["memory"] =
             json!({"mode":"reference","reference":{"id":"memory","revision":1}});
-        host.publishConfig("recipes", 0, recipe).await.unwrap();
+        host.publishConfig(&armillaryHost::Caller::LocalOwner, "recipes", 0, recipe)
+            .await
+            .unwrap();
         Self {
             dir,
             host,
@@ -293,7 +299,10 @@ impl Fixture {
                     return job;
                 }
                 assert!(
-                    matches!(job.summary.state, JobState::Queued | JobState::Running),
+                    matches!(
+                        job.summary.state,
+                        JobState::Queued | JobState::Running | JobState::Waiting
+                    ),
                     "{job:?}"
                 );
                 tokio::time::sleep(Duration::from_millis(10)).await;
@@ -610,7 +619,7 @@ async fn interruptedSamplingKeepsReservationsAndPinnedConfiguration() {
         .sessionSnapshot(&sessionId)
         .await
         .unwrap();
-    fixture.host.publishConfig("bindings",1,json!({"id":"helper","revision":2,"instance":{"id":"helper","revision":1},"providerModel":"replacement","parameters":{},"contextTokens":32768,"maxOutputTokens":1024,"capabilities":["chat"],"recipe":{"version":"1","profile":"agent"}})).await.unwrap();
+    fixture.host.publishConfig(&armillaryHost::Caller::LocalOwner, "bindings",1,json!({"id":"helper","revision":2,"instance":{"id":"helper","revision":1},"providerModel":"replacement","parameters":{},"contextTokens":32768,"maxOutputTokens":1024,"capabilities":["chat"],"recipe":{"version":"1","profile":"agent"}})).await.unwrap();
     let config = fixture.host.config.clone();
     fixture.host.stop().await;
     drop(fixture.host);
@@ -918,7 +927,10 @@ async fn assertRecoveryAfterProcessExit(mode: &str) {
                 break job;
             }
             assert!(
-                matches!(job.summary.state, JobState::Queued | JobState::Running),
+                matches!(
+                    job.summary.state,
+                    JobState::Queued | JobState::Running | JobState::Waiting
+                ),
                 "{job:?}"
             );
             tokio::time::sleep(Duration::from_millis(10)).await;
@@ -1087,7 +1099,7 @@ async fn retryPolicyRequiresEveryToolToDeclareReadOnlyRetry() {
         let host = fixture.host.clone();
         let current = revision;
         async move {
-            host.publishConfig("workflows",current-1,json!({"id":"flow","revision":current,"inputSchema":{"type":"object"},"outputSchema":{},"nodes":[candidate],"output":{"$step":"step","pointer":""},"maxConcurrent":2,"timeoutSeconds":120})).await
+            host.publishConfig(&armillaryHost::Caller::LocalOwner, "workflows",current-1,json!({"id":"flow","revision":current,"inputSchema":{"type":"object"},"outputSchema":{},"nodes":[candidate],"output":{"$step":"step","pointer":""},"maxConcurrent":2,"timeoutSeconds":120})).await
         }
     };
     // An Agent that only samples its model qualifies: confirmed replies are

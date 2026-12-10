@@ -1,5 +1,7 @@
 //! Session settings: the controls a Session's model offers, revisioned
 //! replacement, and their application to the next Run's native request.
+#[path = "support/modelRoutes.rs"]
+mod modelRoutes;
 use armillaryHost::{Caller, Host, HostConfig};
 use armillaryProtocol::RunState;
 use axum::{Json, Router, extract::State, routing::post};
@@ -71,16 +73,18 @@ async fn settingsOfferStandardControlsAndApplyFromTheNextRun() {
     let host = Host::open(config, armillaryHost::HostExtensions::default())
         .await
         .unwrap();
-    host.publishConfig("instances",0,json!({"id":"v","revision":1,"driver":"vLLM","endpoint":endpoint,"resourceGroup":"gpu","maxConcurrency":1,"parameters":{"contextMeter":"utf8Estimate"}})).await.unwrap();
-    host.publishConfig("bindings",0,json!({"id":"b","revision":1,"instance":{"id":"v","revision":1},"providerModel":"fixture","contextTokens":32768,"maxOutputTokens":256,"capabilities":["chat"],"parameters":{},"recipe":{"version":"1","profile":"agent"}})).await.unwrap();
+    host.publishConfig(&armillaryHost::Caller::LocalOwner, "instances",0,json!({"id":"v","revision":1,"driver":"vLLM","endpoint":endpoint,"resourceGroup":"gpu","maxConcurrency":1,"parameters":{"contextMeter":"utf8Estimate"}})).await.unwrap();
+    host.publishConfig(&armillaryHost::Caller::LocalOwner, "bindings",0,json!({"id":"b","revision":1,"instance":{"id":"v","revision":1},"providerModel":"fixture","contextTokens":32768,"maxOutputTokens":256,"capabilities":["chat"],"parameters":{},"recipe":{"version":"1","profile":"agent"}})).await.unwrap();
     host.publishConfig(
+        &armillaryHost::Caller::LocalOwner,
         "prompts",
         0,
         json!({"id":"system","revision":1,"variants":{"en":"Answer briefly.","zh-CN":"先列出触发条件。"},"variables":[]}),
     )
     .await
     .unwrap();
-    host.publishConfig("recipes",0,json!({"id":"r","revision":1,"modelBinding":{"id":"b","revision":1},"prompts":{"system":{"mode":"reference","reference":{"id":"system","revision":1,"language":"en"}}},"permissions":{"allowedTools":[],"requireApproval":[]},"budget":{"maxTurns":4,"maxOutputTokens":2048,"timeoutSeconds":30}})).await.unwrap();
+    crate::modelRoutes::single(&host.store, "b", 1).await;
+    host.publishConfig(&armillaryHost::Caller::LocalOwner, "recipes",0,json!({"id":"r","revision":1,"modelRoute":{"id":"b","revision":1},"prompts":{"system":{"mode":"reference","reference":{"id":"system","revision":1,"language":"en"}}},"permissions":{"allowedTools":[],"requireApproval":[]},"budget":{"maxTurns":4,"maxOutputTokens":2048,"timeoutSeconds":30}})).await.unwrap();
     let session = host
         .createSession(
             &Caller::LocalOwner,

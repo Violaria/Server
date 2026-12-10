@@ -1,5 +1,6 @@
-//! A folder of Markdown notes. The Host indexes the folder and searches its
-//! own index; this driver states what an instance and a binding may hold.
+//! Markdown notes, of a folder or copied from a service. The Host indexes them
+//! and searches its own index; these drivers state what an instance and a
+//! binding may hold.
 use super::*;
 use armillaryProtocol::VersionRef;
 use std::path::{Component, Path, PathBuf};
@@ -12,9 +13,10 @@ pub struct NotePassage {
     pub title: String,
     /// The note's file, and the headings the passage stands under.
     pub location: String,
+    pub url: Option<String>,
     pub score: f64,
 }
-/// The Host's side of note folders: their indexes and what they hold.
+/// The Host's side of notes: their indexes and what they hold.
 #[async_trait::async_trait]
 pub trait NoteFolders: Send + Sync {
     async fn search(
@@ -27,12 +29,25 @@ pub trait NoteFolders: Send + Sync {
     /// The folders below an instance's root, and the state of its indexes.
     async fn observe(&self, instance: &BackendInstance) -> Result<Value>;
 }
-pub struct Markdown {
+/// Where the notes of a driver come from.
+#[async_trait::async_trait]
+pub trait NoteSource: Send + Sync {
+    const ID: &'static str;
+    const FAMILY: &'static str;
+    /// Checks the driver's own part of an instance.
+    fn instance(&self, instance: &BackendInstance) -> Result<()>;
+    /// Asks the source whether it is up.
+    async fn reach(&self, _instance: &BackendInstance) -> Result<()> {
+        Ok(())
+    }
+}
+/// The driver of the notes of one source.
+pub struct NoteDriver<S> {
+    pub source: S,
     pub folders: Arc<dyn NoteFolders>,
 }
-impl Markdown {
-    pub const ID: &'static str = "Markdown";
-}
+/// Notes in a folder of the Host.
+pub struct Markdown;
 
 /// The folder a `file:` address names.
 pub fn noteRoot(endpoint: &str) -> Result<PathBuf> {
@@ -108,14 +123,10 @@ fn reference(value: &Value) -> Option<VersionRef> {
     serde_json::from_value(value.clone()).ok()
 }
 
-impl Markdown {
-    fn instance(instance: &BackendInstance) -> Result<()> {
-        if instance.driver != Self::ID {
-            return Err(Fault::new(
-                "driver.missing",
-                "Instance selects a different driver",
-            ));
-        }
+impl NoteSource for Markdown {
+    const ID: &'static str = "Markdown";
+    const FAMILY: &'static str = "markdown";
+    fn instance(&self, instance: &BackendInstance) -> Result<()> {
         noteRoot(&instance.endpoint)?;
         if !(1..=armillaryCore::limits::RESOURCE_GROUP_CAPACITY).contains(&instance.maxConcurrency)
             || instance.resourceGroup.is_empty()
@@ -136,6 +147,17 @@ impl Markdown {
             ));
         }
         Ok(())
+    }
+}
+impl<S: NoteSource> NoteDriver<S> {
+    fn instance(&self, instance: &BackendInstance) -> Result<()> {
+        if instance.driver != S::ID {
+            return Err(Fault::new(
+                "driver.missing",
+                "Instance selects a different driver",
+            ));
+        }
+        self.source.instance(instance)
     }
     async fn answer(
         &self,
@@ -158,7 +180,7 @@ impl Markdown {
                     &found.text,
                     Some(&found.title),
                     Some(&found.location),
-                    None,
+                    found.url.as_deref(),
                     Some(found.score),
                 )
             })
@@ -172,15 +194,16 @@ impl Markdown {
     }
 }
 #[async_trait::async_trait]
-impl CapabilityDriver for Markdown {
+impl<S: NoteSource> CapabilityDriver for NoteDriver<S> {
     fn manifest(&self) -> DriverManifest {
         DriverManifest {
             promptCacheSeconds: None,
+            nativeTools: None,
             modelRecipes: None,
-            id: Self::ID.into(),
-            family: Some("markdown".into()),
+            id: S::ID.into(),
+            family: Some(S::FAMILY.into()),
             version: "1.0.0".into(),
-            protocol: Self::ID.into(),
+            protocol: S::ID.into(),
             capabilities: vec!["text.retrieve".into()],
             remoteCancellation: false,
             instanceParametersSchema: Some(crate::configuration::instanceParameters(&[])),
@@ -188,13 +211,14 @@ impl CapabilityDriver for Markdown {
         }
     }
     fn implementationDigest(&self) -> String {
-        digest(format!("{}:armillaryCapabilities", Self::ID).as_bytes())
+        digest(format!("{}:armillaryCapabilities", S::ID).as_bytes())
     }
     fn validateInstance(&self, instance: &BackendInstance) -> Result<()> {
-        Self::instance(instance)
+        self.instance(instance)
     }
     async fn probe(&self, instance: &BackendInstance) -> Result<Value> {
-        Self::instance(instance)?;
+        self.instance(instance)?;
+        self.source.reach(instance).await?;
         let mut observation = json!({"reachable":true,"models":[],"capabilitiesVerified":false,"driver":instance.driver});
         if let Value::Object(entries) = self.folders.observe(instance).await? {
             for (key, value) in entries {
@@ -204,7 +228,7 @@ impl CapabilityDriver for Markdown {
         Ok(observation)
     }
     fn validate(&self, resolved: &ResolvedCapability) -> Result<()> {
-        Self::instance(&resolved.instance)?;
+        self.instance(&resolved.instance)?;
         if resolved.capability.id != "text.retrieve"
             || resolved.capability.version != "1.0.0"
             || resolved.capability.streaming

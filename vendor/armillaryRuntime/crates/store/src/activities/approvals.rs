@@ -28,6 +28,14 @@ pub(crate) fn approvalRow(row: &SqliteRow) -> Result<ApprovalView> {
     })
 }
 
+pub(crate) async fn wakeApproval(
+    transaction: &mut Transaction<'_, Sqlite>,
+    row: &SqliteRow,
+) -> Result<()> {
+    sqlx::query("UPDATE workflowWaits SET state='ready' WHERE jobId=? AND stepPath=? AND kind='approval' AND state='waiting'")
+            .bind(row.get::<&str,_>("jobId")).bind(row.get::<&str,_>("stepPath")).execute(&mut **transaction).await.map_err(database)?;
+    Ok(())
+}
 impl Store {
     pub(super) async fn workflowApproval(&self, id: &str) -> Result<ApprovalView> {
         let row = sqlx::query("SELECT * FROM workflowApprovals WHERE id=?")
@@ -53,7 +61,7 @@ impl Store {
             "denied"
         };
         let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        let row=sqlx::query("SELECT a.* FROM workflowApprovals a JOIN jobs j ON j.id=a.jobId JOIN workflowSteps w ON w.jobId=a.jobId AND w.stepPath=a.stepPath JOIN sessions s ON s.id=a.sessionId WHERE a.id=? AND a.state='pending' AND a.consumed=0 AND j.sessionId=a.sessionId AND j.runId=a.runId AND j.state='running' AND j.cancelRequested=0 AND w.attempt=a.attempt AND w.state='running' AND s.state IN ('active','paused','pausing')").bind(id).fetch_optional(&mut **transaction).await.map_err(database)?.ok_or_else(||Fault::new("approval.expired","Approval no longer belongs to a live workflow attempt"))?;
+        let row=sqlx::query("SELECT a.* FROM workflowApprovals a JOIN jobs j ON j.id=a.jobId JOIN workflowSteps w ON w.jobId=a.jobId AND w.stepPath=a.stepPath JOIN sessions s ON s.id=a.sessionId WHERE a.id=? AND a.state='pending' AND a.consumed=0 AND j.sessionId=a.sessionId AND j.runId=a.runId AND j.state IN ('queued','running','waiting') AND j.cancelRequested=0 AND w.attempt=a.attempt AND w.state IN ('running','waiting') AND s.state IN ('active','paused','pausing') AND EXISTS(SELECT 1 FROM workflowWaits t WHERE t.jobId=a.jobId AND t.stepPath=a.stepPath AND t.kind='approval' AND json_extract(t.config,'$.approvalId')=a.id AND t.state='waiting' AND ? BETWEEN t.createdMs AND t.deadlineMs-1)").bind(id).bind(crate::waits::nowMs()?).fetch_optional(&mut **transaction).await.map_err(database)?.ok_or_else(||Fault::new("approval.expired","Approval no longer belongs to a live workflow attempt"))?;
         let mut view = approvalRow(&row)?;
         if decision == "approve"
             && view
@@ -66,12 +74,15 @@ impl Store {
                 "Approval must acknowledge the displayed preview digest",
             ));
         }
-        sqlx::query("UPDATE workflowApprovals SET state=? WHERE id=?")
+        view.decider = crate::approvalModes::manualDecider()?;
+        sqlx::query("UPDATE executionApprovals SET decider=?,state=? WHERE ownerKind='workflow' AND id=?")
+            .bind(view.decider.as_ref().map(encode).transpose()?)
             .bind(status)
             .bind(id)
             .execute(&mut **transaction)
             .await
             .map_err(database)?;
+        wakeApproval(&mut transaction, &row).await?;
         view.status = status.into();
         let suggestion = view.suggestedRules.take();
         eventTransaction(
@@ -102,10 +113,10 @@ pub(crate) async fn expireApprovals(
     job: Option<&str>,
     path: Option<&str>,
 ) -> Result<()> {
-    let rows=sqlx::query("SELECT * FROM workflowApprovals WHERE consumed=0 AND state IN ('pending','approved') AND (? IS NULL OR jobId=?) AND (? IS NULL OR stepPath=?)").bind(job).bind(job).bind(path).bind(path).fetch_all(&mut **transaction).await.map_err(database)?;
+    let rows=sqlx::query("SELECT * FROM workflowApprovals WHERE consumed=0 AND state IN ('pending','approved') AND (? IS NULL OR jobId=?) AND (? IS NULL OR stepPath=?) AND (? IS NOT NULL OR NOT EXISTS(SELECT 1 FROM jobs j JOIN workflowSteps w ON w.jobId=j.id JOIN workflowWaits t ON t.jobId=j.id AND t.stepPath=w.stepPath WHERE j.id=workflowApprovals.jobId AND w.stepPath=workflowApprovals.stepPath AND w.attempt=workflowApprovals.attempt AND j.state IN ('waiting','queued') AND j.cancelRequested=0 AND w.state='waiting' AND t.kind='approval' AND t.state IN ('waiting','ready') AND json_extract(t.config,'$.approvalId')=workflowApprovals.id))").bind(job).bind(job).bind(path).bind(path).bind(job).fetch_all(&mut **transaction).await.map_err(database)?;
     for row in rows {
         let mut view = approvalRow(&row)?;
-        sqlx::query("UPDATE workflowApprovals SET state='expired' WHERE id=?")
+        sqlx::query("UPDATE executionApprovals SET state='expired' WHERE ownerKind='workflow' AND id=?")
             .bind(&view.id)
             .execute(&mut **transaction)
             .await
@@ -152,7 +163,10 @@ impl StepJournal {
                 "Effect tool requires a preview",
             ));
         }
-        let key = loop {
+        loop {
+            if cancel.is_cancelled() {
+                return Err(Fault::cancelled());
+            }
             self.ready().await?;
             let mut transaction = self
                 .store
@@ -169,8 +183,20 @@ impl StepJournal {
             self.ensureCall(&mut transaction, call, attributes.capture)
                 .await?;
             if let Some(row)=sqlx::query("SELECT * FROM workflowApprovals WHERE jobId=? AND stepPath=? AND callId=? AND attempt=?").bind(&self.context.workflowId).bind(&self.context.stepPath).bind(&call.id).bind(self.context.attempt as i64).fetch_optional(&mut **transaction).await.map_err(database)? {
-                if row.get::<String,_>("body")!=encode(&body)? {return Err(Fault::new("approval.previewMismatch","A prepared call changed within the same attempt"));}
-                break row.get::<String,_>("id");
+                if row.get::<String,_>("body") != encode(&body)? {
+                    return Err(Fault::new("approval.previewMismatch","Prepared call differs from its reviewed preview"));
+                }
+                match row.get::<&str,_>("state") {
+                    "approved" | "denied" => {
+                        let approved = row.get::<&str,_>("state") == "approved";
+                        sqlx::query("UPDATE workflowWaits SET state='completed' WHERE jobId=? AND stepPath=? AND kind='approval' AND state='ready' AND json_extract(config,'$.approvalId')=?")
+                            .bind(&self.context.workflowId).bind(&self.context.stepPath).bind(row.get::<&str,_>("id")).execute(&mut **transaction).await.map_err(database)?;
+                        transaction.commit().await.map_err(database)?;
+                        return Ok(approved);
+                    }
+                    "pending" => return Err(Fault::new("workflow.waiting","Workflow is awaiting approval")),
+                    _ => return Err(Fault::new("approval.expired","This approval is closed")),
+                }
             }
             let key = id();
             let request = crate::permissionRules::Request {
@@ -189,8 +215,25 @@ impl StepJournal {
             } else {
                 "pending"
             };
-            sqlx::query("INSERT INTO workflowApprovals(id,sessionId,runId,jobId,stepPath,attempt,callId,body,state,decider,hook) VALUES(?,?,?,?,?,?,?,?,?,?,?)").bind(&key).bind(&self.context.session.sessionId).bind(&self.context.session.runId).bind(&self.context.workflowId).bind(&self.context.stepPath).bind(self.context.attempt as i64).bind(&call.id).bind(encode(&body)?).bind(state).bind(decider.as_ref().map(encode).transpose()?).bind(hook.map(encode).transpose()?).execute(&mut **transaction).await.map_err(database)?;
+            sqlx::query("INSERT INTO executionApprovals(ownerKind,id,sessionId,runId,jobId,stepPath,attempt,callId,body,state,decider,hook) VALUES('workflow',?,?,?,?,?,?,?,?,?,?,?)").bind(&key).bind(&self.context.session.sessionId).bind(&self.context.session.runId).bind(&self.context.workflowId).bind(&self.context.stepPath).bind(self.context.attempt as i64).bind(&call.id).bind(encode(&body)?).bind(state).bind(decider.as_ref().map(encode).transpose()?).bind(hook.map(encode).transpose()?).execute(&mut **transaction).await.map_err(database)?;
             sqlx::query("UPDATE workflowActivities SET sideEffect=?,preview=?,approvalId=?,attempt=?,state='running' WHERE jobId=? AND stepPath=? AND kind='tool' AND id=? AND dispatched=0 AND result IS NULL").bind(wire(&effect)?).bind(preview.map(encode).transpose()?).bind(&key).bind(self.context.attempt as i64).bind(&self.context.workflowId).bind(&self.context.stepPath).bind(&call.id).execute(&mut **transaction).await.map_err(database)?;
+            if state == "pending" {
+                let now = crate::waits::nowMs()?;
+                let remaining = self
+                    .context
+                    .deadline
+                    .saturating_duration_since(tokio::time::Instant::now());
+                let deadline =
+                    now.saturating_add(i64::try_from(remaining.as_millis()).map_err(database)?);
+                let inserted = sqlx::query("INSERT INTO workflowWaits(jobId,stepPath,kind,state,config,input,createdMs,deadlineMs) VALUES(?,?,'approval','waiting',?,'null',?,?) ON CONFLICT(jobId,stepPath) DO UPDATE SET kind='approval',state='waiting',config=excluded.config,input='null',createdMs=excluded.createdMs,deadlineMs=excluded.deadlineMs,wakeMs=NULL,signal=NULL,idempotencyKey=NULL,payload=NULL WHERE workflowWaits.state IN ('completed','expired','cancelled')")
+                .bind(&self.context.workflowId).bind(&self.context.stepPath).bind(encode(&json!({"approvalId":key}))?).bind(now).bind(deadline).execute(&mut **transaction).await.map_err(database)?.rows_affected();
+                if inserted != 1 {
+                    return Err(Fault::new(
+                        "approval.pending",
+                        "Step already has a durable wait",
+                    ));
+                }
+            }
             let view = ApprovalView {
                 id: key.clone(),
                 sessionId: self.context.session.sessionId.clone(),
@@ -218,17 +261,13 @@ impl StepJournal {
             .await?;
             self.notice(&mut transaction, "tool", &call.id).await?;
             transaction.commit().await.map_err(database)?;
-            break key;
-        };
-        let mut approvals = self.store.subscribe(Topic::Approvals).await?;
-        loop {
-            match self.store.workflowApproval(&key).await?.status.as_str() {
-                "approved" => return Ok(true),
-                "denied" => return Ok(false),
-                "pending" => {}
-                _ => return Err(Fault::new("approval.expired", "Workflow approval expired")),
+            if state == "approved" {
+                return Ok(true);
             }
-            tokio::select! {_=cancel.cancelled()=>return Err(Fault::cancelled()),_=approvals.changed()=>{}}
+            return Err(Fault::new(
+                "workflow.waiting",
+                "Workflow is awaiting approval",
+            ));
         }
     }
 }

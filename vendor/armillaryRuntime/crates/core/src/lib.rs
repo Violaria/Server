@@ -21,7 +21,9 @@ pub use budget::{BudgetState, SamplingKind, SamplingReservation};
 pub mod chunkedCompaction;
 pub mod compaction;
 pub mod configuration;
+pub mod deferredTools;
 pub mod summaryProgram;
+pub mod taskMemo;
 pub use summaryProgram::{SummaryProgram, SummaryStep};
 pub mod context;
 pub mod gateway;
@@ -689,7 +691,7 @@ pub use toolAttributes::ToolAttributeRules;
 mod jobs;
 pub use jobs::{
     JobContext, JobExecutor, JobExecutorSpec, JobOutput, WorkspaceBusy, WorkspaceGate,
-    WorkspaceHold, jobInteractionResult, jobPreview,
+    WorkspaceHold, jobInteractionResult, jobPreview, preparedJob,
 };
 pub mod hooks;
 mod toolBatch;

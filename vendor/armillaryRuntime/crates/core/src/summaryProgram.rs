@@ -495,6 +495,7 @@ impl Runtime {
                 sourceDigest: program.serializedDigest.unwrap(),
                 steps: program.steps,
             }),
+            taskMemo: None,
         })
     }
 }

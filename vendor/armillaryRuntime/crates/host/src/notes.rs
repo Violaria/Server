@@ -1,5 +1,6 @@
-//! Knowledge bases of notes kept in folders. The Host reads the folders, keeps
-//! an index of each base as its notes change, and answers searches from it.
+//! Knowledge bases of notes kept in folders, or of pages the Host copies to
+//! one. It reads the folders, keeps an index of each base as its notes change,
+//! and answers searches from it.
 use crate::capabilities::CapabilityInvocation;
 use crate::memoryEmbedding::embeddingBatch;
 use crate::*;
@@ -10,7 +11,9 @@ use armillaryCore::{
     memoryQuery::rerank,
     memoryRetrieval::{FusedCandidate, FusionPlan, fuse},
 };
-use armillaryDrivers::capabilities::{Markdown, NoteFolders, NotePassage, NoteSelection, noteRoot};
+use armillaryDrivers::capabilities::{
+    Markdown, NoteFolders, NotePassage, NoteSelection, NoteSource, Notion, noteRoot,
+};
 use armillaryMemoryIndex::{EmbeddedIndex, StructureChunker};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{OnceLock, RwLock, Weak};
@@ -27,11 +30,8 @@ const RANKED: usize = 30;
 /// How long a base whose upkeep failed waits before it is tried again.
 const RETRY: Duration = Duration::from_secs(30);
 
-/// A note's text, without the invisible marks an editor leaves around values.
 fn readNote(path: &Path) -> std::io::Result<String> {
-    let mut text = String::from_utf8_lossy(&std::fs::read(path)?).into_owned();
-    text.retain(|character| !('\u{2061}'..='\u{2063}').contains(&character));
-    Ok(text)
+    Ok(String::from_utf8_lossy(&std::fs::read(path)?).into_owned())
 }
 fn isNote(name: &str) -> bool {
     Path::new(name)
@@ -94,12 +94,22 @@ fn walk(root: &Path, selection: &NoteSelection) -> std::io::Result<BTreeMap<Stri
 fn unreadable(error: impl std::fmt::Display) -> Fault {
     Fault::new("notes.unreadable", error.to_string())
 }
-async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T> {
+pub(crate) async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T> {
     tokio::task::spawn_blocking(work).await.map_err(unreadable)
 }
 
-/// A note's path without its extension, one name after another.
-fn names(path: &str) -> Vec<String> {
+/// What a note is found under: its path without the extension, one name after
+/// another, or the title of a copied page.
+fn names(path: &str, copied: bool) -> Vec<String> {
+    if copied {
+        let (_, title) = pages::named(path);
+        return (!title.is_empty())
+            .then(|| title.to_owned())
+            .into_iter()
+            .collect();
+    }
     let stem = path.rsplit_once('.').map_or(path, |(stem, _)| stem);
     stem.split('/').map(str::to_owned).collect()
 }
@@ -107,7 +117,12 @@ fn sourceId(path: &str) -> String {
     armillaryCore::digest(path.as_bytes())
 }
 /// The index rows of one note, found under its path and its headings.
-fn rows(target: &IndexTarget, path: &str, content: String) -> Result<Vec<IndexRow>> {
+fn rows(
+    target: &IndexTarget,
+    path: &str,
+    folders: &[String],
+    content: String,
+) -> Result<Vec<IndexRow>> {
     if content.trim().is_empty() {
         return Ok(vec![]);
     }
@@ -124,7 +139,6 @@ fn rows(target: &IndexTarget, path: &str, content: String) -> Result<Vec<IndexRo
         "content": content
     }))
     .map_err(invalid)?;
-    let folders = names(path);
     let plan = StructureChunker.chunk(&document, &target.spec.chunking)?;
     Ok(plan
         .chunks
@@ -153,6 +167,8 @@ fn rows(target: &IndexTarget, path: &str, content: String) -> Result<Vec<IndexRo
 struct Plan {
     instance: String,
     root: PathBuf,
+    /// Whether the root holds copied pages.
+    copied: bool,
     selection: NoteSelection,
     target: IndexTarget,
     embedding: Option<(ResolvedCapability, EmbeddingSpec)>,
@@ -202,6 +218,7 @@ impl Base {
 
 /// Why a revision of a base cannot be set up, and when it is tried again.
 struct Refusal {
+    instance: String,
     revision: u64,
     code: String,
     retry: Instant,
@@ -209,6 +226,7 @@ struct Refusal {
 
 pub(crate) struct Notes {
     directory: PathBuf,
+    pub pages: pages::Pages,
     pub host: OnceLock<Weak<Host>>,
     index: tokio::sync::OnceCell<EmbeddedIndex>,
     bases: RwLock<BTreeMap<String, Arc<Base>>>,
@@ -221,6 +239,7 @@ impl Notes {
     pub fn new(dataDir: &Path) -> Arc<Self> {
         Arc::new(Self {
             directory: dataDir.join("knowledge-index"),
+            pages: pages::Pages::new(dataDir),
             host: OnceLock::new(),
             index: tokio::sync::OnceCell::new(),
             bases: RwLock::default(),
@@ -238,6 +257,14 @@ impl Notes {
             .get()
             .and_then(Weak::upgrade)
             .ok_or_else(|| Fault::new("server.stopping", "The Host is stopping"))
+    }
+    /// The folder an instance's notes lie in.
+    fn root(&self, instance: &BackendInstance) -> Result<PathBuf> {
+        if instance.driver == Notion::ID {
+            Ok(self.pages.root(instance))
+        } else {
+            noteRoot(&instance.endpoint)
+        }
     }
     fn base(&self, id: &str) -> Option<Arc<Base>> {
         self.bases.read().expect("never poisoned").get(id).cloned()
@@ -370,6 +397,7 @@ impl Host {
                     refused.insert(
                         id,
                         Refusal {
+                            instance: binding.instance.id.clone(),
                             revision: binding.revision,
                             code: error.code,
                             retry: Instant::now() + RETRY,
@@ -394,10 +422,15 @@ impl Host {
                 .await?,
         )
         .map_err(invalid)?;
-        if instance.driver != Markdown::ID {
+        let copied = instance.driver == Notion::ID;
+        if !copied && instance.driver != Markdown::ID {
             return Ok(None);
         }
-        let root = noteRoot(&instance.endpoint)?;
+        // Pages are indexed once all of them were copied.
+        if copied && !self.notes.pages.ready(&instance)? {
+            return Ok(None);
+        }
+        let root = self.notes.root(&instance)?;
         let selection = NoteSelection::parse(&binding.parameters)?;
         let embedding = match &selection.embedding {
             Some(reference) => {
@@ -424,6 +457,7 @@ impl Host {
         Ok(Some(Plan {
             instance: instance.id,
             root,
+            copied,
             selection,
             target,
             embedding,
@@ -513,7 +547,7 @@ impl Host {
             })
             .collect();
         if !changed.is_empty() {
-            let (root, target) = (plan.root.clone(), plan.target.clone());
+            let (root, target, copied) = (plan.root.clone(), plan.target.clone(), plan.copied);
             let read = blocking(move || {
                 changed
                     .into_iter()
@@ -522,7 +556,9 @@ impl Host {
                         let rows = (stamp.1 <= NOTE_BYTES)
                             .then(|| readNote(&root.join(&path)).ok())
                             .flatten()
-                            .and_then(|content| rows(&target, &path, content).ok())
+                            .and_then(|content| {
+                                rows(&target, &path, &names(&path, copied), content).ok()
+                            })
                             .unwrap_or_default();
                         (path, stamp, rows)
                     })
@@ -754,6 +790,7 @@ impl Host {
 /// since it was indexed yields none until it is indexed again.
 fn passages(
     root: &Path,
+    copied: bool,
     paths: &HashMap<String, String>,
     selection: &NoteSelection,
     candidates: Vec<FusedCandidate>,
@@ -786,18 +823,22 @@ fn passages(
         if !seen.insert(text.trim().to_owned()) {
             continue;
         }
-        let names = names(path);
-        let mut location = file.to_string_lossy().into_owned();
-        for heading in candidate.chunk.headingPath.iter().skip(names.len()) {
-            location.push_str(" > ");
-            location.push_str(heading);
-        }
+        let names = names(path, copied);
+        let place = (!copied).then(|| file.to_string_lossy().into_owned());
+        let headings = candidate
+            .chunk
+            .headingPath
+            .iter()
+            .skip(names.len())
+            .cloned();
+        let location: Vec<String> = place.into_iter().chain(headings).collect();
         found.push((
             candidate.clone(),
             NotePassage {
                 text: text.to_owned(),
                 title: names.last().cloned().unwrap_or_default(),
-                location,
+                location: location.join(" > "),
+                url: copied.then(|| pages::address(pages::named(path).0)),
                 score: candidate.score,
             },
         ));
@@ -820,7 +861,8 @@ impl NoteFolders for Notes {
         let host = self.host()?;
         let selection = NoteSelection::parse(&resolved.binding.parameters)?;
         let base = self.base(&resolved.binding.id).filter(|base| {
-            noteRoot(&resolved.instance.endpoint).is_ok_and(|root| root == base.plan.root)
+            self.root(&resolved.instance)
+                .is_ok_and(|root| root == base.plan.root)
         });
         let Some((base, published)) =
             base.and_then(|base| base.published().map(|published| (base, published)))
@@ -831,9 +873,11 @@ impl NoteFolders for Notes {
             ));
         };
         let candidates = host.findNotes(&base, &published, query, cancel).await?;
-        let (root, folders) = (base.plan.root.clone(), selection.clone());
+        let (root, copied) = (base.plan.root.clone(), base.plan.copied);
+        let folders = selection.clone();
         let mut found =
-            blocking(move || passages(&root, &published.paths, &folders, candidates)).await?;
+            blocking(move || passages(&root, copied, &published.paths, &folders, candidates))
+                .await?;
         if let Some(reference) = &selection.rerank
             && found.len() > 1
         {
@@ -852,10 +896,18 @@ impl NoteFolders for Notes {
             .collect())
     }
     async fn observe(&self, instance: &BackendInstance) -> Result<Value> {
-        let root = noteRoot(&instance.endpoint)?;
-        let found = blocking(move || walk(&root, &NoteSelection::default()))
-            .await?
-            .map_err(unreadable)?;
+        let copied = instance.driver == Notion::ID;
+        let root = self.root(instance)?;
+        let (found, titles) = blocking(move || {
+            if copied {
+                // Pages not copied yet are none.
+                let found = walk(&root, &NoteSelection::default()).unwrap_or_default();
+                return Ok((found, pages::Pages::tops(&root)));
+            }
+            walk(&root, &NoteSelection::default()).map(|found| (found, BTreeMap::new()))
+        })
+        .await?
+        .map_err(unreadable)?;
         let mut folders: BTreeMap<&str, u64> = BTreeMap::new();
         for path in found.keys() {
             if let Some((folder, _)) = path.split_once('/') {
@@ -864,11 +916,15 @@ impl NoteFolders for Notes {
         }
         let collections: Vec<_> = folders
             .iter()
-            .map(|(name, notes)| json!({"id":name,"name":name,"documents":notes}))
+            .map(|(id, notes)| {
+                let name = titles.get(*id).map_or(*id, String::as_str);
+                json!({"id":id,"name":name,"documents":notes})
+            })
             .collect();
+        let failure = self.pages.error(&instance.id);
         let bases = self.bases.read().expect("never poisoned");
         let refused = self.refused.read().expect("never poisoned");
-        let indexes: Vec<_> = bases
+        let mut indexes: Vec<_> = bases
             .iter()
             .filter(|(_, base)| base.plan.instance == instance.id)
             .map(|(id, base)| {
@@ -882,12 +938,24 @@ impl NoteFolders for Notes {
                     .error
                     .as_ref()
                     .or(refused.get(id).map(|refusal| &refusal.code))
+                    .or(failure.as_ref())
                 {
                     index["error"] = json!(error);
                 }
                 index
             })
             .collect();
+        // A base that cannot be set up has no index to tell of.
+        indexes.extend(
+            refused
+                .iter()
+                .filter(|(id, refusal)| {
+                    refusal.instance == instance.id && !bases.contains_key(*id)
+                })
+                .map(|(id, refusal)| {
+                    json!({"base":id,"passages":0,"waiting":0,"error":refusal.code})
+                }),
+        );
         Ok(json!({"documents":found.len(),"collections":collections,"indexes":indexes}))
     }
 }
@@ -896,17 +964,6 @@ impl NoteFolders for Notes {
 mod tests {
     use super::*;
 
-    #[test]
-    fn aNoteIsReadWithoutItsInvisibleMarks() {
-        let root = tempfile::tempdir().unwrap();
-        let path = root.path().join("a.md");
-        std::fs::write(
-            &path,
-            "a=\u{2061}\u{2062}\u{2063}one\u{2063}\u{2062}\u{2061}\n",
-        )
-        .unwrap();
-        assert_eq!(readNote(&path).unwrap(), "a=one\n");
-    }
     #[test]
     fn theNotesOfAFolderAreFoundWithoutHiddenNamesOrLinks() {
         let root = tempfile::tempdir().unwrap();

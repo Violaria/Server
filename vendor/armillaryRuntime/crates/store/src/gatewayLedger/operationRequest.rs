@@ -79,7 +79,7 @@ pub(super) async fn bind(store: &Store, id: &str, request: &RemoteModelRequest) 
             "Remote input must be frozen before creation is dispatched",
         ));
     }
-    execution::authorize(&mut transaction, &call.spec.intent).await?;
+    execution::authorizeCall(&mut transaction, &call.spec).await?;
     execution::checkWorkspace(&mut transaction, &call).await?;
     operationContext::check(&mut transaction, &call, &attempt).await?;
     sqlx::query("INSERT INTO gatewayOperationRequests(attemptId,body) VALUES(?,?)")

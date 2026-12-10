@@ -39,6 +39,13 @@ impl GovernedModel {
             tools: &[],
             remainingTokens: sample.tokens,
         };
+        let context = self
+            .select(request, journal, &format!("selector:{}", sample.id))
+            .await?;
+        let request = ModelRequest {
+            context: &context,
+            ..request
+        };
         let (prepared, policy) = self.prepare(request).await?;
         let id = format!(
             "selector:{}",

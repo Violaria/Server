@@ -52,8 +52,18 @@ impl Store {
             .beginImmediate(&self.pool)
             .await
             .map_err(database)?;
-        let row = sqlx::query("SELECT r.*,s.state AS sessionState FROM runs r JOIN sessions s ON s.id=r.sessionId WHERE r.id=? AND r.sessionId=?")
-            .bind(run).bind(session).fetch_optional(&mut **transaction).await.map_err(database)?.ok_or_else(conflict)?;
+        let row = sqlx::query(concat!(
+            "SELECT ",
+            runColumns!(),
+            ", (SELECT state FROM sessions WHERE id=runs.sessionId) AS sessionState",
+            " FROM runs WHERE id=? AND sessionId=?"
+        ))
+        .bind(run)
+        .bind(session)
+        .fetch_optional(&mut **transaction)
+        .await
+        .map_err(database)?
+        .ok_or_else(conflict)?;
         let original: RunRequest = decode(row.get("request"))?;
         let summary = summaryCheckpoint(&mut transaction, session, run).await?;
         if row.get::<&str, _>("state") != "interrupted"

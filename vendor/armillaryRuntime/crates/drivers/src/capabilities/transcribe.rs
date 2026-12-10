@@ -109,6 +109,7 @@ fn sameDriver(id: &str, instance: &BackendInstance) -> Result<()> {
 fn manifest(id: &str, family: &str) -> DriverManifest {
     DriverManifest {
         promptCacheSeconds: None,
+        nativeTools: None,
         id: id.into(),
         version: "1.0.0".into(),
         protocol: id.into(),
@@ -216,6 +217,7 @@ impl CapabilityDriver for GeminiTranscribe {
             inputTokens: LONGEST_SECONDS * AUDIO_TOKENS_PER_SECOND + 512,
             outputTokens: TRANSCRIPT_TOKENS,
             requests: Default::default(),
+            ..Default::default()
         }))
     }
     async fn invoke(
@@ -339,6 +341,7 @@ impl CapabilityDriver for OpenAiTranscribe {
             inputTokens: LONGEST_SECONDS * AUDIO_TOKENS_PER_SECOND,
             outputTokens: TRANSCRIPT_TOKENS,
             requests: BTreeMap::from([("audioSeconds".to_owned(), LONGEST_SECONDS)]),
+            ..Default::default()
         }))
     }
     async fn invoke(

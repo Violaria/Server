@@ -1,3 +1,5 @@
+#[path = "support/modelRoutes.rs"]
+mod modelRoutes;
 use armillaryCore::Journal;
 use armillaryCore::gateway::GatewayConfigurationStore;
 use armillaryHost::{Host, HostConfig};
@@ -83,10 +85,15 @@ impl Fixture {
             ),
             (
                 "recipes",
-                json!({"id":"agent","revision":1,"modelBinding":{"id":"brain","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["Read"],"requireApproval":["Read"]},"budget":{"maxTurns":4,"maxOutputTokens":4096,"timeoutSeconds":20}}),
+                json!({"id":"agent","revision":1,"modelRoute":{"id":"brain","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["Read"],"requireApproval":["Read"]},"budget":{"maxTurns":4,"maxOutputTokens":4096,"timeoutSeconds":20}}),
             ),
         ] {
-            host.publishConfig(kind, 0, body).await.unwrap();
+            if kind == "recipes" {
+                crate::modelRoutes::single(&host.store, "brain", 1).await;
+            }
+            host.publishConfig(&armillaryHost::Caller::LocalOwner, kind, 0, body)
+                .await
+                .unwrap();
         }
         Self {
             _dir: dir,
@@ -262,6 +269,20 @@ async fn pausedBatchIsFifoDistinctAtomicReplayableAndWithdrawable() {
     let nowInput = fixture
         .enqueue(&session, "second", InputPriority::Now)
         .await;
+    assert_eq!(first.actor, Some(armillaryHost::Caller::LocalOwner.actor()));
+    assert_eq!(laterInput.actor, first.actor);
+    let run = fixture
+        .host
+        .run(
+            &armillaryHost::Caller::LocalOwner,
+            laterInput.runId.as_ref().unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        json!(run.actor),
+        json!({"kind":"host","task":"sessionInputs"})
+    );
     assert_eq!(laterInput.id, first.id);
     assert_eq!(nowInput.id, second.id);
     assert_eq!(laterInput.runId, nowInput.runId);
@@ -611,7 +632,21 @@ async fn unknownEffectBlocksQueueAndWithdrawRaceCannotCreatePartialBatch() {
     let item = fixture
         .enqueue(&session, "do not bypass", InputPriority::Now)
         .await;
-    tokio::time::sleep(Duration::from_millis(250)).await;
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while fixture
+            .host
+            .inputs(&armillaryHost::Caller::LocalOwner, &session)
+            .await
+            .unwrap()
+            .blockedReason
+            .is_none()
+        {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("input worker records the unresolved effect");
+
     assert_eq!(
         fixture
             .host
@@ -978,7 +1013,12 @@ async fn namedRecipeBranchesFollowAtAdmissionAndKeepAcceptedSnapshots() {
         .unwrap();
     let mut family = json!({"id":"agent","revision":1,"root":root,"branches":{"Coding":{"permissions":permissions}},"legacyBranches":{"1":"Coding"}});
     f.host
-        .publishConfig("recipeFamilies", 0, family.clone())
+        .publishConfig(
+            &armillaryHost::Caller::LocalOwner,
+            "recipeFamilies",
+            0,
+            family.clone(),
+        )
         .await
         .unwrap();
     assert!(
@@ -1009,7 +1049,12 @@ async fn namedRecipeBranchesFollowAtAdmissionAndKeepAcceptedSnapshots() {
     reserved["branches"]["root"] = json!({});
     assert_eq!(
         f.host
-            .publishConfig("recipeFamilies", 1, reserved)
+            .publishConfig(
+                &armillaryHost::Caller::LocalOwner,
+                "recipeFamilies",
+                1,
+                reserved
+            )
             .await
             .unwrap_err()
             .code,
@@ -1029,7 +1074,12 @@ async fn namedRecipeBranchesFollowAtAdmissionAndKeepAcceptedSnapshots() {
     family["revision"] = json!(2);
     family["root"]["budget"]["maxTurns"] = json!(6);
     f.host
-        .publishConfig("recipeFamilies", 1, family.clone())
+        .publishConfig(
+            &armillaryHost::Caller::LocalOwner,
+            "recipeFamilies",
+            1,
+            family.clone(),
+        )
         .await
         .unwrap();
     let next = f.run(&session, "after edit").await;
@@ -1042,7 +1092,12 @@ async fn namedRecipeBranchesFollowAtAdmissionAndKeepAcceptedSnapshots() {
     );
     assert!(
         f.host
-            .publishConfig("recipeFamilies", 1, family.clone())
+            .publishConfig(
+                &armillaryHost::Caller::LocalOwner,
+                "recipeFamilies",
+                1,
+                family.clone()
+            )
             .await
             .is_err()
     );
@@ -1050,7 +1105,12 @@ async fn namedRecipeBranchesFollowAtAdmissionAndKeepAcceptedSnapshots() {
     family["branches"]["Broken"] = json!({"budget":null});
     assert!(
         f.host
-            .publishConfig("recipeFamilies", 2, family)
+            .publishConfig(
+                &armillaryHost::Caller::LocalOwner,
+                "recipeFamilies",
+                2,
+                family
+            )
             .await
             .is_err()
     );
@@ -1068,11 +1128,16 @@ async fn explicitRootUsesTheFamilyGrantAndPreservesLegacyLiteralNames() {
     root.as_object_mut().unwrap().remove("revision");
     let family = json!({"id":"agent","revision":1,"root":root,"branches":{"Coding":{}},"legacyBranches":{"1":""}});
     f.host
-        .publishConfig("recipeFamilies", 0, family)
+        .publishConfig(
+            &armillaryHost::Caller::LocalOwner,
+            "recipeFamilies",
+            0,
+            family,
+        )
         .await
         .unwrap();
     let reader = armillaryHost::Caller::Principal {
-        id: "reader".into(),
+        keyId: None, id: "reader".into(),
         access: serde_json::from_value(json!({"scopes":[],"grants":{"models":{"kind":"all"},"recipes":{"kind":"ids","ids":["agent"]},"workspaces":{"kind":"all"}}})).unwrap()
     };
     let catalog = f.host.recipes(&reader, None).await.unwrap();
@@ -1093,7 +1158,12 @@ async fn explicitRootUsesTheFamilyGrantAndPreservesLegacyLiteralNames() {
     literal["revision"] = json!(1);
     assert_eq!(
         f.host
-            .publishConfig("recipes", 0, literal.clone())
+            .publishConfig(
+                &armillaryHost::Caller::LocalOwner,
+                "recipes",
+                0,
+                literal.clone()
+            )
             .await
             .unwrap_err()
             .code,
@@ -1139,7 +1209,12 @@ async fn renamingKeepsHistoryAndMovesGrants() {
     root.as_object_mut().unwrap().remove("revision");
     let family = json!({"id":"agent","revision":1,"root":root,"branches":{"Coding":{"budget":{"maxTurns":3}},"Other":{}},"legacyBranches":{"1":"Coding"}});
     f.host
-        .publishConfig("recipeFamilies", 0, family)
+        .publishConfig(
+            &armillaryHost::Caller::LocalOwner,
+            "recipeFamilies",
+            0,
+            family,
+        )
         .await
         .unwrap();
     let access = json!({"scopes":["sessions:read"],"grants":{"models":{"kind":"all"},"recipes":{"kind":"ids","ids":["agent@Coding","agent@Other"]},"workspaces":{"kind":"all"}}});
@@ -1233,7 +1308,12 @@ async fn renamingKeepsHistoryAndMovesGrants() {
     next["revision"] = json!(3);
     next["branches"]["Code"]["budget"]["maxTurns"] = json!(4);
     f.host
-        .publishConfig("recipeFamilies", 2, next)
+        .publishConfig(
+            &armillaryHost::Caller::LocalOwner,
+            "recipeFamilies",
+            2,
+            next,
+        )
         .await
         .unwrap();
     assert_eq!(
@@ -1254,6 +1334,7 @@ async fn familyOf(f: &Fixture, id: &str, branches: Value, expected: u64) -> Valu
     root.as_object_mut().unwrap().remove("revision");
     f.host
         .publishConfig(
+            &armillaryHost::Caller::LocalOwner,
             "recipeFamilies",
             expected,
             json!({"id":id,"revision":expected + 1,"root":root,"branches":branches}),
@@ -1410,12 +1491,17 @@ async fn bindingsAndInstancesAreDeletedOnlyWhenNothingNamesThem() {
     assert_eq!(refused.code, "config.inUse");
     assert_eq!(
         refused.params["references"],
-        json!([{"kind":"recipes","id":"agent"}])
+        json!([{"kind":"routes","id":"brain"}])
     );
     let mut spare = f.host.config("bindings", "brain", 1).await.unwrap();
     spare["id"] = json!("spare");
     f.host
-        .publishConfig("bindings", 0, spare.clone())
+        .publishConfig(
+            &armillaryHost::Caller::LocalOwner,
+            "bindings",
+            0,
+            spare.clone(),
+        )
         .await
         .unwrap();
     f.host
@@ -1437,14 +1523,19 @@ async fn bindingsAndInstancesAreDeletedOnlyWhenNothingNamesThem() {
     let mut idle = f.host.config("instances", "local", 1).await.unwrap();
     idle["id"] = json!("idle");
     f.host
-        .publishConfig("instances", 0, idle.clone())
+        .publishConfig(
+            &armillaryHost::Caller::LocalOwner,
+            "instances",
+            0,
+            idle.clone(),
+        )
         .await
         .unwrap();
     f.host
-        .gatewayOperation(
+        .gatewayOperation(&armillaryHost::Caller::LocalOwner,
             "configurations/publish",
             json!({"operationId":"idle-policy","expectedRevision":0,"configuration":{"kind":"instancePolicies","value":{
-                "id":"idle","revision":1,"instance":{"id":"idle","revision":1},"enabled":true,"locality":"local"}}}),
+                "id":"idle","revision":1,"instance":{"id":"idle","revision":1},"enabled":true}}}),
         )
         .await
         .unwrap();
@@ -1475,17 +1566,23 @@ async fn bindingsAndInstancesAreDeletedOnlyWhenNothingNamesThem() {
             .is_none()
     );
     idle["revision"] = json!(2);
-    f.host.publishConfig("instances", 1, idle).await.unwrap();
     f.host
-        .gatewayOperation(
+        .publishConfig(&armillaryHost::Caller::LocalOwner, "instances", 1, idle)
+        .await
+        .unwrap();
+    f.host
+        .gatewayOperation(&armillaryHost::Caller::LocalOwner,
             "configurations/publish",
             json!({"operationId":"idle-policy-again","expectedRevision":1,"configuration":{"kind":"instancePolicies","value":{
-                "id":"idle","revision":2,"instance":{"id":"idle","revision":2},"enabled":true,"locality":"local"}}}),
+                "id":"idle","revision":2,"instance":{"id":"idle","revision":2},"enabled":true}}}),
         )
         .await
         .unwrap();
     spare["revision"] = json!(2);
-    f.host.publishConfig("bindings", 1, spare).await.unwrap();
+    f.host
+        .publishConfig(&armillaryHost::Caller::LocalOwner, "bindings", 1, spare)
+        .await
+        .unwrap();
     assert!(listed(&f.host.configs("bindings").await.unwrap(), "spare"));
     assert_eq!(
         f.host
@@ -1505,13 +1602,13 @@ async fn aRouteIsDeletedAndPublishedAgain() {
     let publish = |operation: &str, expected: u64, kind: &str, value: Value| json!({"operationId":operation,"expectedRevision":expected,"configuration":{"kind":kind,"value":value}});
     f.host
         .gatewayOperation(
+            &armillaryHost::Caller::LocalOwner,
             "configurations/publish",
             publish(
                 "policy",
                 0,
                 "policies",
-                json!({"id":"local","revision":1,"maximumLocality":"local",
-                "retry":{"maxAttempts":1,"allowFallback":false},"maxQueueMs":30000,"maxQueued":32}),
+                json!({"id":"local","revision":1,"retry":{"maxAttempts":1,"allowFallback":false},"maxQueueMs":30000,"maxQueued":32}),
             ),
         )
         .await
@@ -1524,6 +1621,7 @@ async fn aRouteIsDeletedAndPublishedAgain() {
     };
     f.host
         .gatewayOperation(
+            &armillaryHost::Caller::LocalOwner,
             "configurations/publish",
             publish("route", 0, "routes", route(1)),
         )
@@ -1536,7 +1634,7 @@ async fn aRouteIsDeletedAndPublishedAgain() {
         .unwrap_err();
     assert_eq!(
         refused.params["references"],
-        json!([{"kind":"recipes","id":"agent"},{"kind":"routes","id":"Brain"}])
+        json!([{"kind":"routes","id":"Brain"},{"kind":"routes","id":"brain"}])
     );
     let deletion = f
         .host
@@ -1546,10 +1644,15 @@ async fn aRouteIsDeletedAndPublishedAgain() {
     assert_eq!(deletion.deleted.len(), 1);
     let listed = f
         .host
-        .gatewayOperation("configurations/list", json!({"kind":"routes","limit":10}))
+        .gatewayOperation(
+            &armillaryHost::Caller::LocalOwner,
+            "configurations/list",
+            json!({"kind":"routes","limit":10}),
+        )
         .await
         .unwrap();
-    assert_eq!(listed["items"], json!([]));
+    assert_eq!(listed["items"].as_array().unwrap().len(), 1);
+    assert_eq!(listed["items"][0]["value"]["id"], "brain");
     assert_eq!(
         f.host
             .deleteConfig(&owner, "routes", "Brain", 1)
@@ -1560,6 +1663,7 @@ async fn aRouteIsDeletedAndPublishedAgain() {
     );
     f.host
         .gatewayOperation(
+            &armillaryHost::Caller::LocalOwner,
             "configurations/publish",
             publish("route-again", 1, "routes", route(2)),
         )

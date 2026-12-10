@@ -67,7 +67,7 @@ async fn authorize(
     }
     // Recovery may replace the worker epoch, but only its current journal can act.
     call.spec.intent.executionFence = authority.fence.clone();
-    execution::authorize(transaction, &call.spec.intent).await?;
+    execution::authorizeCall(transaction, &call.spec).await?;
     execution::checkWorkspace(transaction, &call).await?;
     Ok(attempt)
 }

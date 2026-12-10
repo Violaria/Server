@@ -7,7 +7,7 @@ impl Fixture {
             id: "role-archive".into(),
             revision: 1,
         };
-        self.host.publishConfig("memoryArchives",0,json!({"id":archive.id,"revision":1,"identity":{"authority":self.host.hostId,"spaceId":"astronomer"},"scope":{"kind":"agentRole","key":"astronomer"},"workspaceIds":["w"],"maxSourceBytes":8192,"maxTotalBytes":1048576,"maxVersions":100})).await.unwrap();
+        self.host.publishConfig(&armillaryHost::Caller::LocalOwner, "memoryArchives",0,json!({"id":archive.id,"revision":1,"identity":{"authority":self.host.hostId,"spaceId":"astronomer"},"scope":{"kind":"agentRole","key":"astronomer"},"workspaceIds":["w"],"maxSourceBytes":8192,"maxTotalBytes":1048576,"maxVersions":100})).await.unwrap();
         self.host.importMemorySource(&archive,"w",serde_json::from_value(json!({"operationId":"seed-role","sourceId":"seed","expectedRevision":0,"actor":"user","provenance":{"kind":"document","recordId":"observatory"},"mediaType":"text/plain","content":"Observatory original coordinates are available."})).unwrap()).await.unwrap();
         let mut recipe = self.host.config("recipes", "agent", 1).await.unwrap();
         let mut policy = recipe["sourceMemory"].clone();
@@ -15,10 +15,13 @@ impl Fixture {
         policy["bindings"]["project"]["policy"]["visibleMessages"] = json!(true);
         policy["bindings"]["project"]["policy"]["toolResults"] = json!(true);
         // Assistant prose is deliberately excluded from this test corpus.
-        self.host.publishConfig("agents",0,json!({"id":"astronomer","revision":1,"modelBinding":{"id":"brain","revision":1},"prompt":{"mode":"none"},"tools":["Read"],"delegates":[],"budget":{"maxTurns":4,"maxOutputTokens":1024,"maxTokensPerTurn":128,"timeoutSeconds":30},"sourceMemory":policy,"sourceMemoryPrompt":{"mode":"none"}})).await.unwrap();
+        self.host.publishConfig(&armillaryHost::Caller::LocalOwner, "agents",0,json!({"id":"astronomer","revision":1,"modelRoute":{"id":"brain","revision":1},"prompt":{"mode":"none"},"tools":["Read"],"delegates":[],"budget":{"maxTurns":4,"maxOutputTokens":1024,"maxTokensPerTurn":128,"timeoutSeconds":30},"sourceMemory":policy,"sourceMemoryPrompt":{"mode":"none"}})).await.unwrap();
         recipe["revision"] = json!(2);
         recipe["agents"] = json!({"bindings":{"observer":{"id":"astronomer","revision":1}},"maxAgents":4,"maxActiveExecutions":2,"maxDepth":2,"maxExecutions":8,"maxInboxMessages":4,"maxInboxBytes":4096,"maxTranscriptBytes":131072});
-        self.host.publishConfig("recipes", 1, recipe).await.unwrap();
+        self.host
+            .publishConfig(&armillaryHost::Caller::LocalOwner, "recipes", 1, recipe)
+            .await
+            .unwrap();
         self.roleIndex(&archive, "role-initial").await;
         archive
     }
@@ -257,7 +260,7 @@ async fn workflowRolesHaveIndependentFrozenQueriesAndOriginalNodesKeepNoRecall()
         }
         json!({"id":id,"kind":if memory{"agentMemory"}else{"agent"},"config":config,"input":if id=="a"{"Observatory original coordinates two-turn"}else{"Observatory original coordinates"},"dependsOn":[],"timeoutSeconds":30,"maxAttempts":2})
     };
-    fixture.host.publishConfig("workflows",0,json!({"id":"observe","revision":1,"inputSchema":{"type":"object"},"outputSchema":{},"nodes":[node("a",true),node("b",true),node("old",false)],"output":{"$step":"a","pointer":""},"maxConcurrent":2,"timeoutSeconds":60})).await.unwrap();
+    fixture.host.publishConfig(&armillaryHost::Caller::LocalOwner, "workflows",0,json!({"id":"observe","revision":1,"inputSchema":{"type":"object"},"outputSchema":{},"nodes":[node("a",true),node("b",true),node("old",false)],"output":{"$step":"a","pointer":""},"maxConcurrent":2,"timeoutSeconds":60})).await.unwrap();
     let mut recipe = fixture.host.config("recipes", "agent", 2).await.unwrap();
     recipe["revision"] = json!(3);
     recipe["workflowBindings"] = json!({"observe":{"id":"observe","revision":1}});
@@ -268,7 +271,7 @@ async fn workflowRolesHaveIndependentFrozenQueriesAndOriginalNodesKeepNoRecall()
     recipe["permissions"]["requireApproval"] = json!(["StartJob"]);
     fixture
         .host
-        .publishConfig("recipes", 2, recipe)
+        .publishConfig(&armillaryHost::Caller::LocalOwner, "recipes", 2, recipe)
         .await
         .unwrap();
     let session = fixture.roleSession(3).await;

@@ -7,8 +7,8 @@
 use crate::*;
 use armillaryCore::principals::Resource;
 use armillaryProtocol::{
-    SessionWorktreeRequest, WorktreeChanges, WorktreeList, WorktreeRemoval, WorktreeRemoveRequest,
-    WorktreeState,
+    SessionActivity, SessionMove, SessionView, SessionWorktreeRequest, WorktreeChanges,
+    WorktreeList, WorktreeRemoval, WorktreeRemoveRequest, WorktreeState,
 };
 use armillaryStore::{NewWorktree, WorktreeRecord};
 use armillaryTools::{GitDirectory, WorktreeGit};
@@ -267,6 +267,45 @@ impl Host {
             return Err(error);
         }
         Ok(record.id)
+    }
+    /// Gives an idle Session the worktree it names, or its workspace. The
+    /// worktree it leaves is kept.
+    pub async fn moveSession(
+        &self,
+        caller: &Caller,
+        session: &str,
+        request: SessionMove,
+    ) -> Result<SessionView> {
+        armillaryProtocol::validate("SessionMove", &json!(&request))
+            .map_err(|_| Fault::new("request.invalid", "Invalid Session move"))?;
+        let _command = self.sessions.lock(session).await;
+        self.reach(caller, session).await?;
+        let view = self.store.session(session).await?;
+        if view.activity != SessionActivity::Idle {
+            return Err(Fault::new(
+                "session.busy",
+                "Work of the Session is unfinished in its current directory",
+            ));
+        }
+        let Some(request) = &request.worktree else {
+            return match view.worktree {
+                Some(_) => self.store.moveSession(session, None).await,
+                None => Ok(view),
+            };
+        };
+        if let (Some(held), Some(name)) = (&view.worktree, &request.name)
+            && &held.name == name
+        {
+            return Ok(view);
+        }
+        let worktree = self
+            .sessionWorktree(&view.workspaceId, session, request)
+            .await?;
+        let moved = self.store.moveSession(session, Some(&worktree)).await;
+        if let Err(error) = &moved {
+            self.abandonWorktree(&worktree, error).await;
+        }
+        moved
     }
     /// Undoes a worktree whose Session was not created: a new one is removed,
     /// a kept one stays as it was.

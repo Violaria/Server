@@ -16,13 +16,16 @@ mod files;
 mod history;
 mod notebook;
 mod peers;
+pub mod plugins;
 mod prompts;
 mod receipt;
 mod search;
 mod shell;
+pub mod skills;
 pub mod tasks;
 mod torch;
 mod watch;
+mod worktree;
 
 pub struct Project {
     directory: Dir,
@@ -33,6 +36,8 @@ pub struct Project {
     turn: usize,
     changes: Vec<history::Applied>,
     pub root: PathBuf,
+    worktree: Option<worktree::Worktree>,
+    pub library: skills::Library,
     lastCommand: Option<Value>,
     peers: Option<peers::Peers>,
     pub dialogue: dialogue::Dialogue,
@@ -88,6 +93,8 @@ pub enum Action {
     StopWatch(String),
     Deliver(activity::Delivery),
     Tasks(String, Value),
+    EnterWorktree(String),
+    LeaveWorktree(worktree::Leave),
 }
 
 impl Project {
@@ -100,6 +107,8 @@ impl Project {
             turn: 0,
             changes: Vec::new(),
             root,
+            worktree: None,
+            library: skills::Library::default(),
             lastCommand: None,
             peers: None,
             dialogue: dialogue::Dialogue::default(),
@@ -139,7 +148,7 @@ impl Project {
         if self.planning
             && matches!(
                 call.name.as_str(),
-                "Write" | "Edit" | "NotebookEdit" | shell::NAME
+                "Write" | "Edit" | "NotebookEdit" | "EnterWorktree" | shell::NAME
             )
         {
             return Err(invalid(
@@ -197,6 +206,9 @@ impl Project {
                     .ok_or_else(|| invalid("Expected keepTurns from 0 to 64"))?;
                 Ok(Action::Trim(keep as usize))
             }
+            "Skill" => self.library.call(args).map(Action::Read),
+            "EnterWorktree" => self.worktreeName(args).map(Action::EnterWorktree),
+            "ExitWorktree" => self.leaving(args).map(Action::LeaveWorktree),
             "ListPeers" => self.peers().map(Action::Read),
             "Sleep" => Ok(Action::Wait(activity::integer(args, "seconds", 1800)?)),
             "TerminalCapture" => {
@@ -233,6 +245,10 @@ impl Project {
             Action::Watch(source, seconds) => {
                 Some(json!({"watch":source.describe(),"seconds":seconds}))
             }
+            Action::EnterWorktree(name) => Some(json!({"enterWorktree":name})),
+            Action::LeaveWorktree(leave) => Some(
+                json!({"leaveWorktree":self.root,"remove":leave.remove,"discardChanges":leave.discard}),
+            ),
             Action::StopWatch(id) => Some(json!({"stopWatch":id})),
             Action::Trim(keep) => Some(json!({"keepNewestTurnsAfterThisTurn":keep})),
             Action::Change(change) => {
@@ -275,7 +291,7 @@ impl Project {
             Action::Read(value) => Ok(value),
             Action::Change(change) => self.writeChange(change),
             Action::Wait(seconds) => activity::wait(seconds).await,
-            Action::Tasks(name, args) => tasks::Tasks::of(state, &self.root).call(&name, &args),
+            Action::Tasks(name, args) => tasks::Tasks::of(state, self.origin()).call(&name, &args),
             Action::Watch(source, seconds) => {
                 let (directory, source) = match source {
                     watch::Source::File(path) => {
@@ -286,6 +302,8 @@ impl Project {
                 };
                 self.watches.start(directory, source, seconds).await
             }
+            Action::EnterWorktree(name) => self.enterWorktree(state, &name).await,
+            Action::LeaveWorktree(leave) => self.leaveWorktree(leave).await,
             Action::StopWatch(id) => self.watches.stop(&id),
             Action::Trim(keep) => {
                 self.trimAfterTurn = Some(keep);
@@ -315,7 +333,7 @@ pub fn definitions() -> Vec<ModelCallTool> {
     ].into_iter().map(|(name,description,fields)| {
         let properties: serde_json::Map<_,_> = fields.iter().map(|field|(field.to_string(),json!({"type":"string"}))).collect();
         ModelCallTool{name:name.into(),description:description.into(),inputSchema:json!({"type":"object","properties":properties,"required":fields,"additionalProperties":false})}
-    }).chain(std::iter::once(notebook::definition())).chain(activity::definitions()).chain(tasks::definitions()).chain(interaction()).collect()
+    }).chain(std::iter::once(notebook::definition())).chain(activity::definitions()).chain(tasks::definitions()).chain(worktree::definitions()).chain(std::iter::once(skills::definition())).chain(interaction()).collect()
 }
 
 /// Tools the foreground client answers itself, by asking the operator.

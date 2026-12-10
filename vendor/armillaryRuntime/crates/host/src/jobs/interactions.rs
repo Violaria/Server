@@ -169,15 +169,22 @@ impl JobManager {
             return Err(Fault::cancelled());
         }
         let (id, request) = arguments(call)?;
-        let receipt = self
-            .interactOrigin(
+        let direct = ExecutionActor::Run(RunActor {
+            kind: "run".into(),
+            runId: context.runId.clone(),
+            callId: call.id.clone(),
+        });
+        let receipt = armillaryStore::withCommandActor(
+            direct,
+            self.interactOrigin(
                 &context.sessionId,
                 &id,
                 &request,
                 preview,
                 Origin::Tool(context, call),
-            )
-            .await?;
+            ),
+        )
+        .await?;
         Ok(armillaryCore::jobInteractionResult(call, receipt))
     }
 

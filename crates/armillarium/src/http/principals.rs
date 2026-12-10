@@ -72,22 +72,24 @@ pub(crate) async fn setPrincipalAccess(
     Ok(Json(view))
 }
 pub(crate) async fn disablePrincipal(
+    Extension(caller): Extension<armillaryHost::Caller>,
     State(service): State<Arc<Service>>,
     RoutePath(principal): RoutePath<String>,
 ) -> Api<PrincipalView> {
     let view = service
-        .setPrincipalStatus(&principal, PrincipalStatus::Disabled)
+        .setPrincipalStatus(&caller, &principal, PrincipalStatus::Disabled)
         .await?;
     service.announceRevocation();
     Ok(Json(view))
 }
 pub(crate) async fn enablePrincipal(
+    Extension(caller): Extension<armillaryHost::Caller>,
     State(service): State<Arc<Service>>,
     RoutePath(principal): RoutePath<String>,
 ) -> Api<PrincipalView> {
     Ok(Json(
         service
-            .setPrincipalStatus(&principal, PrincipalStatus::Active)
+            .setPrincipalStatus(&caller, &principal, PrincipalStatus::Active)
             .await?,
     ))
 }
@@ -121,10 +123,11 @@ pub(crate) async fn getKey(
     Ok(Json(service.key(&principal, &key).await?))
 }
 pub(crate) async fn revokeKey(
+    Extension(caller): Extension<armillaryHost::Caller>,
     State(service): State<Arc<Service>>,
     RoutePath((principal, key)): RoutePath<(String, String)>,
 ) -> Api<KeyView> {
-    let view = service.revokeKey(&principal, &key).await?;
+    let view = service.revokeKey(&caller, &principal, &key).await?;
     service.announceRevocation();
     Ok(Json(view))
 }

@@ -1,0 +1,1 @@
+-- The stored-JSON rewrite of this step drops the locality of gateway policies.

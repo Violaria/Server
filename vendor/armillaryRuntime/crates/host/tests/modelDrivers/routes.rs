@@ -22,24 +22,25 @@ impl Fixture {
             ));
         }
         for (id, driver, window) in [("a", "fixtureMain", 8192), ("b", "fixtureChild", 32768)] {
-            host.publishConfig("instances",0,json!({"id":id,"revision":1,"driver":driver,"endpoint":"http://127.0.0.1:1","resourceGroup":"shared","maxConcurrency":1,"parameters":{}})).await.unwrap();
-            host.publishConfig("bindings",0,json!({"id":id,"revision":1,"instance":{"id":id,"revision":1},"providerModel":id,"contextTokens":window,"maxOutputTokens":512,"capabilities":["chat"],"parameters":{"future_setting":{"nested":[false,null,0]},"top_k":17},"recipe":{"version":"1","profile":"agent","controls":{"topK":{"kind":"integer","minimum":1,"maximum":100,"default":17,"path":"/top_k"}}}})).await.unwrap();
-            publish(&host,"instancePolicies",json!({"id":id,"revision":1,"instance":{"id":id,"revision":1},"enabled":true,"locality":"local"})).await;
+            host.publishConfig(&armillaryHost::Caller::LocalOwner, "instances",0,json!({"id":id,"revision":1,"driver":driver,"endpoint":"http://127.0.0.1:1","resourceGroup":"shared","maxConcurrency":1,"parameters":{}})).await.unwrap();
+            host.publishConfig(&armillaryHost::Caller::LocalOwner, "bindings",0,json!({"id":id,"revision":1,"instance":{"id":id,"revision":1},"providerModel":id,"contextTokens":window,"maxOutputTokens":512,"capabilities":["chat"],"parameters":{"future_setting":{"nested":[false,null,0]},"top_k":17},"recipe":{"version":"1","profile":"agent","controls":{"topK":{"kind":"integer","minimum":1,"maximum":100,"default":17,"path":"/top_k"}}}})).await.unwrap();
+            publish(&host,"instancePolicies",json!({"id":id,"revision":1,"instance":{"id":id,"revision":1},"enabled":true})).await;
         }
-        publish(&host,"policies",json!({"id":"p","revision":1,"maximumLocality":"local","retry":{"maxAttempts":1,"allowFallback":false},"maxQueueMs":1000,"maxQueued":16})).await;
+        publish(&host,"policies",json!({"id":"p","revision":1,"retry":{"maxAttempts":1,"allowFallback":false},"maxQueueMs":1000,"maxQueued":16})).await;
         publish(&host,"routes",json!({"id":"pool","revision":1,"enabled":true,"aliases":[],"strategy":"roundRobin","policy":{"id":"p","revision":1},"requirements":{"capabilities":["chat"],"profiles":["agent"],"continuationFormats":[]},"candidates":[{"id":"a","target":{"kind":"model","reference":{"id":"a","revision":1}},"priority":0,"weight":1},{"id":"b","target":{"kind":"model","reference":{"id":"b","revision":1}},"priority":0,"weight":1}]})).await;
         host.publishConfig(
+            &armillaryHost::Caller::LocalOwner,
             "prompts",
             0,
             json!({"id":"summary","revision":1,"content":"Summarize evidence.","variables":[]}),
         )
         .await
         .unwrap();
-        host.publishConfig("recipes",0,json!({"id":"r","revision":1,"modelBinding":{"id":"a","revision":1},"modelRoutes":[{"modelBinding":{"id":"a","revision":1},"route":{"id":"pool","revision":1}}],"prompts":{"system":{"mode":"none"},"compact":{"mode":"reference","reference":{"id":"summary","revision":1}}},"compaction":{"keepRecentRounds":0,"maxSummaryTokens":128},"permissions":{"allowedTools":[],"requireApproval":[]},"budget":{"maxTurns":8,"maxOutputTokens":4096,"timeoutSeconds":30}})).await.unwrap();
+        host.publishConfig(&armillaryHost::Caller::LocalOwner, "recipes",0,json!({"id":"r","revision":1,"modelRoute":{"id":"pool","revision":1},"prompts":{"system":{"mode":"none"},"compact":{"mode":"reference","reference":{"id":"summary","revision":1}}},"compaction":{"keepRecentRounds":0,"maxSummaryTokens":128},"permissions":{"allowedTools":[],"requireApproval":[]},"budget":{"maxTurns":8,"maxOutputTokens":4096,"timeoutSeconds":30}})).await.unwrap();
         for id in ["alice", "bob", "owner", "someoneElse"] {
             host.createPrincipal(
                 &armillaryHost::Caller::LocalOwner,
-                serde_json::from_value(json!({"id":id,"name":id,"access":{"scopes":["configuration:read"],
+                serde_json::from_value(json!({"id":id,"name":id,"access":{"scopes":["configuration:read","calls:write","sessions:write"],
                     "grants":{"models":{"kind":"all"},"recipes":{"kind":"all"},"workspaces":{"kind":"all"}}}}))
                 .unwrap(),
             )
@@ -92,6 +93,96 @@ impl Fixture {
             .map(|value| value.attempt)
             .collect()
     }
+}
+
+#[tokio::test]
+async fn anEnrolledModelRequiresAnEnabledChatRouteEvenForTheLocalOwner() {
+    let fixture = Fixture::new(false).await;
+    let host = &fixture.host;
+    let mut recipe = host.store.config("recipes", "r", 1).await.unwrap();
+    recipe["id"] = json!("Unrouted");
+    recipe.as_object_mut().unwrap().remove("modelRoute");
+    recipe["modelBinding"] = json!({"id":"a","revision":1});
+    assert_eq!(
+        host.publishConfig(
+            &armillaryHost::Caller::LocalOwner,
+            "recipes",
+            0,
+            recipe.clone()
+        )
+        .await
+        .unwrap_err()
+        .code,
+        "gateway.modelRoute"
+    );
+    // Pre-upgrade records remain readable, but cannot start inference by binding.
+    host.store
+        .publishConfig("recipes", 0, recipe.clone())
+        .await
+        .unwrap();
+    assert_eq!(
+        host.createSession(
+            &armillaryHost::Caller::LocalOwner,
+            serde_json::from_value(
+                json!({"recipe":{"id":"Unrouted","revision":1},"workspaceId":"w"})
+            )
+            .unwrap()
+        )
+        .await
+        .unwrap_err()
+        .code,
+        "gateway.modelRoute"
+    );
+    recipe.as_object_mut().unwrap().remove("modelBinding");
+    recipe["id"] = json!("DisabledRoute");
+    let reference = VersionRef {
+        id: "pool".into(),
+        revision: 1,
+    };
+    let GatewayConfiguration::Routes(existing) = host
+        .store
+        .gatewayConfiguration("routes", &reference)
+        .await
+        .unwrap()
+    else {
+        panic!()
+    };
+    let mut disabled = json!(existing.value);
+    disabled["enabled"] = json!(false);
+    disabled["revision"] = json!(2);
+    publish(host, "routes", disabled).await;
+    recipe["modelRoute"] = json!({"id":"pool","revision":2});
+    assert_eq!(
+        host.publishConfig(&armillaryHost::Caller::LocalOwner, "recipes", 0, recipe)
+            .await
+            .unwrap_err()
+            .code,
+        "gateway.routeDisabled"
+    );
+    let mut agent = json!({"id":"Helper","revision":1,"modelBinding":{"id":"a","revision":1},"prompt":{"mode":"none"},"tools":[],"delegates":[],"budget":{"maxTurns":1,"maxOutputTokens":64,"maxTokensPerTurn":64,"timeoutSeconds":5}});
+    assert_eq!(
+        host.publishConfig(
+            &armillaryHost::Caller::LocalOwner,
+            "agents",
+            0,
+            agent.clone()
+        )
+        .await
+        .unwrap_err()
+        .code,
+        "gateway.modelRoute"
+    );
+    agent.as_object_mut().unwrap().remove("modelBinding");
+    agent["modelRoute"] = json!({"id":"pool","revision":1});
+    assert_eq!(
+        host.publishConfig(&armillaryHost::Caller::LocalOwner, "agents", 0, agent)
+            .await
+            .unwrap_err()
+            .code,
+        "gateway.routeDisabled"
+    );
+    assert!(fixture.evidence.calls.lock().await.is_empty());
+    fixture.host.stop().await;
 }
 
 #[tokio::test]
@@ -225,7 +316,7 @@ async fn manualCompactionUsesItsSelectedWindowAndPersistsTheSelection() {
 #[tokio::test]
 async fn newInstancePolicyDoesNotRewriteFrozenSessionAndDisabledCandidateIsExcluded() {
     let fixture = Fixture::new(false).await;
-    publish(&fixture.host,"instancePolicies",json!({"id":"a","revision":2,"instance":{"id":"a","revision":1},"enabled":false,"locality":"local"})).await;
+    publish(&fixture.host,"instancePolicies",json!({"id":"a","revision":2,"instance":{"id":"a","revision":1},"enabled":false})).await;
     fixture.run("one", json!({"input":"hello"})).await;
     let snapshot = fixture
         .host
@@ -267,7 +358,7 @@ async fn automaticSummaryReservesSelectedModelBudgetAndGenerationKeepsTheSameCho
     binding["maxOutputTokens"] = json!(768);
     fixture
         .host
-        .publishConfig("bindings", 1, binding)
+        .publishConfig(&armillaryHost::Caller::LocalOwner, "bindings", 1, binding)
         .await
         .unwrap();
     let GatewayConfiguration::Routes(routeConfig) = fixture
@@ -291,11 +382,11 @@ async fn automaticSummaryReservesSelectedModelBudgetAndGenerationKeepsTheSameCho
     publish(&fixture.host, "routes", route).await;
     let mut recipe = fixture.host.store.config("recipes", "r", 1).await.unwrap();
     recipe["revision"] = json!(2);
-    recipe["modelRoutes"][0]["route"]["revision"] = json!(2);
+    recipe["modelRoute"]["revision"] = json!(2);
     recipe["compaction"] = json!({"keepRecentRounds":1,"maxSummaryTokens":700,"automatic":{"headroomTokens":1500,"maxAttemptsPerRun":2,"maxConsecutiveFailures":2}});
     fixture
         .host
-        .publishConfig("recipes", 1, recipe)
+        .publishConfig(&armillaryHost::Caller::LocalOwner, "recipes", 1, recipe)
         .await
         .unwrap();
     fixture.session = fixture
@@ -349,7 +440,10 @@ async fn recipeRoutesRejectDuplicateAndUnrelatedAnchorsBeforeSessionCreation() {
     for (revision, duplicate) in [(2, true), (3, false)] {
         let mut recipe = original.clone();
         recipe["revision"] = json!(revision);
+        recipe["modelRoutes"] =
+            json!([{"modelBinding":{"id":"b","revision":1},"route":{"id":"pool","revision":1}}]);
         if duplicate {
+            recipe["modelBindings"] = json!({"helper":{"id":"b","revision":1}});
             let copy = recipe["modelRoutes"][0].clone();
             recipe["modelRoutes"].as_array_mut().unwrap().push(copy);
         } else {
@@ -357,7 +451,12 @@ async fn recipeRoutesRejectDuplicateAndUnrelatedAnchorsBeforeSessionCreation() {
         }
         fixture
             .host
-            .publishConfig("recipes", revision - 1, recipe)
+            .publishConfig(
+                &armillaryHost::Caller::LocalOwner,
+                "recipes",
+                revision - 1,
+                recipe,
+            )
             .await
             .unwrap();
         assert_eq!(
@@ -384,14 +483,17 @@ async fn auxiliaryRouteDoesNotInheritDeferentsCompactionWindowPolicy() {
     let fixture = Fixture::new(false).await;
     let mut recipe = fixture.host.store.config("recipes", "r", 1).await.unwrap();
     recipe["revision"] = json!(2);
-    recipe["modelBinding"] = json!({"id":"b","revision":1});
+    crate::modelRoutes::single(&fixture.host.store, "b", 1).await;
+    recipe["modelRoute"] = json!({"id":"b","revision":1});
+    recipe["modelRoutes"] =
+        json!([{"modelBinding":{"id":"a","revision":1},"route":{"id":"pool","revision":1}}]);
     recipe["modelBindings"] = json!({"helper":{"id":"a","revision":1}});
     // Valid for the 32768-token main model; the auxiliary 8192-token candidate
     // never runs Deferent's automatic compaction and must not constrain it.
     recipe["compaction"] = json!({"keepRecentRounds":1,"maxSummaryTokens":128,"automatic":{"headroomTokens":9000,"maxAttemptsPerRun":2,"maxConsecutiveFailures":2}});
     fixture
         .host
-        .publishConfig("recipes", 1, recipe)
+        .publishConfig(&armillaryHost::Caller::LocalOwner, "recipes", 1, recipe)
         .await
         .unwrap();
     fixture
@@ -414,7 +516,10 @@ impl Fixture {
         for (key, value) in changes.as_object().unwrap() {
             recipe[key] = value.clone();
         }
-        self.host.publishConfig("recipes", 0, recipe).await.unwrap();
+        self.host
+            .publishConfig(&armillaryHost::Caller::LocalOwner, "recipes", 0, recipe)
+            .await
+            .unwrap();
     }
     async fn session(&self, request: Value) -> armillaryCore::Result<SessionView> {
         self.host
@@ -452,9 +557,10 @@ async fn clientsChooseAnOfferedRouteAndItsControlsLayerUnderRunValues() {
     fixture
         .recipe("chooser", json!({"modelSelection":{"routes":["pool"]}}))
         .await;
+    crate::modelRoutes::single(&fixture.host.store, "b", 1).await;
     for (request, code) in [
         (
-            json!({"recipe":{"id":"r","revision":1},"workspaceId":"w","model":"pool"}),
+            json!({"recipe":{"id":"r","revision":1},"workspaceId":"w","model":"b"}),
             "session.modelNotSelectable",
         ),
         (
@@ -529,7 +635,7 @@ async fn pinnedControlsWinAndAreClosedToClients() {
     assert_eq!(
         fixture
             .host
-            .publishConfig("recipes", 0, invalid)
+            .publishConfig(&armillaryHost::Caller::LocalOwner, "recipes", 0, invalid)
             .await
             .unwrap_err()
             .code,
@@ -614,8 +720,8 @@ async fn aRecipeRunClosesItsSessionAndReplaysItsReceipt() {
 /// A principal holding every scope and grant.
 fn principal(id: &str) -> armillaryHost::Caller {
     armillaryHost::Caller::Principal {
-        id: id.into(),
-        access: serde_json::from_value(json!({"scopes":["configuration:read"],
+        keyId: None, id: id.into(),
+        access: serde_json::from_value(json!({"scopes":["configuration:read","calls:write","sessions:write"],
             "grants":{"models":{"kind":"all"},"recipes":{"kind":"all"},"workspaces":{"kind":"all"}}})).unwrap(),
     }
 }
@@ -911,7 +1017,7 @@ async fn aPreviewCompilesEveryCandidateWithFieldSourcesAndNoCall() {
     }
     // A caller that may not read configuration sees no native request.
     let reader = armillaryHost::Caller::Principal {
-        id: "reader".into(),
+        keyId: None, id: "reader".into(),
         access: serde_json::from_value(json!({"scopes":["models:read"],
             "grants":{"models":{"kind":"ids","ids":["pool"]},"recipes":{"kind":"ids","ids":[]},"workspaces":{"kind":"ids","ids":[]}}})).unwrap(),
     };
@@ -949,11 +1055,12 @@ async fn grantsBoundWhatACallerReachesAndEveryDispatchRechecksThePrincipal() {
     .await
     .unwrap();
     let carol = armillaryHost::Caller::Principal {
+        keyId: None,
         id: "carol".into(),
         access: access.clone(),
     };
     let nobody = armillaryHost::Caller::Principal {
-        id: "nobody".into(),
+        keyId: None, id: "nobody".into(),
         access: serde_json::from_value(json!({"scopes":[],
             "grants":{"models":{"kind":"ids","ids":[]},"recipes":{"kind":"ids","ids":[]},"workspaces":{"kind":"ids","ids":[]}}})).unwrap(),
     };
@@ -973,7 +1080,7 @@ async fn grantsBoundWhatACallerReachesAndEveryDispatchRechecksThePrincipal() {
             .await
             .unwrap_err()
             .code,
-        "model.notFound"
+        "auth.scopeMissing"
     );
     assert_eq!(
         host.createSession(
@@ -1061,9 +1168,41 @@ async fn grantsBoundWhatACallerReachesAndEveryDispatchRechecksThePrincipal() {
         ModelCallStatus::Completed
     );
 
-    host.setPrincipalStatus("carol", PrincipalStatus::Disabled)
+    let key = host
+        .createKey(
+            &armillaryHost::Caller::LocalOwner,
+            "carol",
+            serde_json::from_value(json!({"name":"narrow","access":access})).unwrap(),
+        )
         .await
         .unwrap();
+    let (admitted, _) = host.authenticate(&key.secret).await.unwrap();
+    host.revokeKey(&armillaryHost::Caller::LocalOwner, "carol", &key.key.keyId)
+        .await
+        .unwrap();
+    let before = fixture.evidence.calls.lock().await.len();
+    let pending = host
+        .createModelCall(&admitted, "pool", "revoked-key", ask())
+        .await
+        .unwrap();
+    let failed = settled(host, "carol", &pending.id).await;
+    assert_eq!(failed.status, ModelCallStatus::Failed);
+    assert_eq!(failed.error.unwrap().code, "auth.scopeMissing");
+    assert_eq!(fixture.evidence.calls.lock().await.len(), before);
+    assert_eq!(
+        host.createModelCall(&carol, "pool", "revoked-key", ask())
+            .await
+            .unwrap()
+            .id,
+        pending.id
+    );
+    host.setPrincipalStatus(
+        &armillaryHost::Caller::LocalOwner,
+        "carol",
+        PrincipalStatus::Disabled,
+    )
+    .await
+    .unwrap();
     let refused = host
         .createModelCall(&carol, "pool", "two", ask())
         .await
@@ -1072,9 +1211,13 @@ async fn grantsBoundWhatACallerReachesAndEveryDispatchRechecksThePrincipal() {
     assert_eq!(refused.status, ModelCallStatus::Failed);
     assert_eq!(refused.error.unwrap().code, "auth.principalDisabled");
 
-    host.setPrincipalStatus("carol", PrincipalStatus::Active)
-        .await
-        .unwrap();
+    host.setPrincipalStatus(
+        &armillaryHost::Caller::LocalOwner,
+        "carol",
+        PrincipalStatus::Active,
+    )
+    .await
+    .unwrap();
     let mut narrowed = access.clone();
     narrowed.grants.models = serde_json::from_value(json!({"kind":"ids","ids":[]})).unwrap();
     host.setPrincipalAccess(&armillaryHost::Caller::LocalOwner, "carol", narrowed)

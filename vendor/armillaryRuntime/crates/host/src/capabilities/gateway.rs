@@ -1,10 +1,21 @@
 //! Reuse the Host capability registry under a grant from Model Gateway Core.
 use super::*;
+use armillaryCore::gateway::ledger::GatewayLedger;
 use armillaryCore::{
     CapabilityOutput, ResourcePermit,
     gateway::dispatch::{CapabilityDispatch, DriverInfo},
 };
 
+struct CapabilityUsage<'a> {
+    store: &'a Store,
+    attempt: &'a str,
+}
+#[async_trait]
+impl armillaryCore::CapabilityUsageSink for CapabilityUsage<'_> {
+    async fn observe(&self, usage: &GatewayUsage) -> Result<()> {
+        self.store.observeGatewayUsage(self.attempt, usage).await
+    }
+}
 impl Capabilities {
     fn validateDispatchInput(&self, resolved: &ResolvedCapability, input: &Value) -> Result<()> {
         self.validateResolved(resolved)?;
@@ -123,6 +134,31 @@ impl CapabilityDispatch for Capabilities {
         let driver = self.driver(&resolved.instance.driver)?;
         let invoke = async {
             match context {
+                Some(context) if driver.remote().is_some() => {
+                    let remote = driver.remote().expect("selected remote capability");
+                    let attempt = self.store.gatewayAttempt(callId).await?;
+                    let id = match attempt.remoteCapabilityId {
+                        Some(id) => id,
+                        None => {
+                            let id = remote.submit(context, resolved, input).await?;
+                            self.store.checkpointCapability(callId, &id).await?;
+                            id
+                        }
+                    };
+                    remote
+                        .retrieve(
+                            context,
+                            resolved,
+                            callId,
+                            input,
+                            &id,
+                            &CapabilityUsage {
+                                store: &self.store,
+                                attempt: callId,
+                            },
+                        )
+                        .await
+                }
                 Some(context) => driver.invoke(context, resolved, callId, input).await,
                 None => driver.invokeService(cancel, resolved, callId, input).await,
             }

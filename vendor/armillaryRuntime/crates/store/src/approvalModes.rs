@@ -14,7 +14,28 @@ pub(crate) fn nowMs() -> Result<i64> {
     .map_err(database)
 }
 
-/// The decider of an approval row; absent for a decision by a person.
+pub(crate) fn manualDecider() -> Result<Option<ApprovalDecider>> {
+    let Some(actor) = commandActor() else {
+        return Ok(None);
+    };
+    let setBy = match &actor {
+        ExecutionActor::LocalOwner(_) => armillaryCore::principals::LOCAL_OWNER.to_owned(),
+        ExecutionActor::Operator(operator) => operator.principalId.clone(),
+        _ => {
+            return Err(database(
+                "A manual decision requires an authenticated operator",
+            ));
+        }
+    };
+    Ok(Some(ApprovalDecider {
+        kind: "operator".into(),
+        setBy,
+        setAtUnixMs: nowMs()? as u64,
+        actor: Some(actor),
+        rule: None,
+    }))
+}
+/// Reads the persisted manual or automatic decision.
 pub(crate) fn rowDecider(row: &SqliteRow) -> Result<Option<ApprovalDecider>> {
     row.try_get::<Option<String>, _>("decider")
         .ok()
@@ -75,6 +96,7 @@ fn decider(mode: &SessionApprovalMode) -> Option<ApprovalDecider> {
         kind: "approvalMode".into(),
         setBy: mode.setBy.clone().unwrap_or_default(),
         setAtUnixMs: mode.setAtUnixMs.unwrap_or_default(),
+        actor: None,
         rule: None,
     })
 }
@@ -168,7 +190,7 @@ pub(crate) async fn approvePending(
         view.status = "approved".into();
         view.decider = Some(decider);
         view.suggestedRules = None;
-        sqlx::query("UPDATE approvals SET state='approved',decider=? WHERE id=?")
+        sqlx::query("UPDATE executionApprovals SET state='approved',decider=? WHERE ownerKind='run' AND id=?")
             .bind(&encoded)
             .bind(&view.id)
             .execute(&mut **transaction)
@@ -184,8 +206,8 @@ pub(crate) async fn approvePending(
         )
         .await?;
     }
-    let workflows = sqlx::query("SELECT a.* FROM workflowApprovals a JOIN jobs j ON j.id=a.jobId JOIN workflowSteps w ON w.jobId=a.jobId AND w.stepPath=a.stepPath WHERE a.sessionId=? AND a.state='pending' AND a.consumed=0 AND j.sessionId=a.sessionId AND j.runId=a.runId AND j.state='running' AND j.cancelRequested=0 AND w.attempt=a.attempt AND w.state='running'")
-        .bind(session)
+    let workflows = sqlx::query("SELECT a.* FROM workflowApprovals a JOIN jobs j ON j.id=a.jobId JOIN workflowSteps w ON w.jobId=a.jobId AND w.stepPath=a.stepPath WHERE a.sessionId=? AND a.state='pending' AND a.consumed=0 AND j.sessionId=a.sessionId AND j.runId=a.runId AND j.state IN ('queued','running','waiting') AND j.cancelRequested=0 AND w.attempt=a.attempt AND w.state IN ('running','waiting') AND EXISTS(SELECT 1 FROM workflowWaits t WHERE t.jobId=a.jobId AND t.stepPath=a.stepPath AND t.kind='approval' AND json_extract(t.config,'$.approvalId')=a.id AND t.state='waiting' AND ? BETWEEN t.createdMs AND t.deadlineMs-1)")
+        .bind(session).bind(nowMs()?)
         .fetch_all(&mut **transaction)
         .await
         .map_err(database)?;
@@ -202,12 +224,13 @@ pub(crate) async fn approvePending(
         view.status = "approved".into();
         view.decider = Some(decider);
         view.suggestedRules = None;
-        sqlx::query("UPDATE workflowApprovals SET state='approved',decider=? WHERE id=?")
+        sqlx::query("UPDATE executionApprovals SET state='approved',decider=? WHERE ownerKind='workflow' AND id=?")
             .bind(&encoded)
             .bind(&view.id)
             .execute(&mut **transaction)
             .await
             .map_err(database)?;
+        activities::approvals::wakeApproval(transaction, &row).await?;
         eventTransaction(
             transaction,
             session,
@@ -236,7 +259,7 @@ pub(crate) async fn approvePending(
         view.status = "approved".into();
         view.decider = Some(decider);
         view.suggestedRules = None;
-        sqlx::query("UPDATE agentApprovals SET state='approved',decider=? WHERE id=?")
+        sqlx::query("UPDATE executionApprovals SET state='approved',decider=? WHERE ownerKind='agent' AND id=?")
             .bind(&encoded)
             .bind(&view.id)
             .execute(&mut **transaction)

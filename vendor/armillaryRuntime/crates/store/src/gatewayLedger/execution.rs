@@ -20,6 +20,7 @@ pub(super) fn request(value: &Option<ExecutionReservation>) -> Value {
 pub(super) async fn authorize(
     transaction: &mut Transaction<'_, Sqlite>,
     intent: &GatewayCallIntent,
+    modelRoute: Option<&str>,
 ) -> Result<()> {
     let owner = &intent.owner;
     let fence = intent.executionFence.as_ref();
@@ -61,7 +62,7 @@ pub(super) async fn authorize(
             "Inference owner is absent, paused, cancelled or no longer active",
         ));
     }
-    standing(transaction, owner).await?;
+    standing(transaction, owner, modelRoute).await?;
     match owner {
         GatewayCallOwner::Agent(owner) => {
             crate::agents::authorizeGateway(transaction, owner, fence.expect("checked").epoch)
@@ -379,79 +380,83 @@ pub(super) async fn releaseUnsent(
     Ok(())
 }
 
-/// The principal that submitted work must still be active and hold the
-/// grants the work needs when each dispatch is authorized. Work of the
-/// embedded Host's owner needs no principal.
+/// Recheck the accepting execution, independently of who owns the Session or approved a wait.
 async fn standing(
-    transaction: &mut Transaction<'_, Sqlite>,
+    tx: &mut Transaction<'_, Sqlite>,
     owner: &GatewayCallOwner,
+    modelRoute: Option<&str>,
 ) -> Result<()> {
-    use armillaryCore::principals::{LOCAL_OWNER, Resource, grant, grants};
-    let session = match owner {
-        GatewayCallOwner::Run(owner) => Some(&owner.sessionId),
-        GatewayCallOwner::Agent(owner) => Some(&owner.sessionId),
-        GatewayCallOwner::Workflow(owner) => Some(&owner.sessionId),
-        GatewayCallOwner::Job(owner) => Some(&owner.sessionId),
+    use armillaryCore::principals::Resource;
+    let job = match owner {
+        GatewayCallOwner::Job(owner) => Some(&owner.jobId),
+        GatewayCallOwner::Workflow(owner) => Some(&owner.jobId),
         _ => None,
     };
-    let (principal, needs): (Option<String>, Vec<(Resource, String)>) = match (owner, session) {
-        (GatewayCallOwner::Client(owner), _) if owner.principalId != LOCAL_OWNER => {
-            let target: String = sqlx::query_scalar("SELECT target FROM modelCalls WHERE id=?")
-                .bind(&owner.callId)
-                .fetch_one(&mut **transaction)
-                .await
-                .map_err(database)?;
-            let target: ModelCallTarget = decode(&target)?;
-            (
-                Some(owner.principalId.clone()),
-                vec![(Resource::Models, target.route.id)],
-            )
+    let caller = if let Some(job) = job {
+        let run: String = sqlx::query_scalar("SELECT runId FROM jobs WHERE id=?")
+            .bind(job)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(database)?;
+        crate::runEffects::runCaller(tx, &run).await?
+    } else {
+        match owner {
+            GatewayCallOwner::Run(owner) => crate::runEffects::runCaller(tx, &owner.runId).await?,
+            GatewayCallOwner::Agent(owner) => {
+                crate::runEffects::agentCaller(tx, &owner.executionId).await?
+            }
+            GatewayCallOwner::Client(owner) => {
+                let row = sqlx::query("SELECT authority,admittedAccess,NULLIF(principalId,?) AS owner,target FROM modelCalls WHERE id=? AND principalId=?")
+                    .bind(armillaryCore::principals::LOCAL_OWNER).bind(&owner.callId).bind(&owner.principalId).fetch_one(&mut **tx).await.map_err(database)?;
+                let caller = crate::runEffects::currentCaller(tx, &row).await?;
+                let target: ModelCallTarget = decode(row.get("target"))?;
+                if caller.owner() != owner.principalId
+                    || !caller.hasScope(&Scope::CallsWrite)
+                    || !caller.allows(Resource::Models, &target.route.id)
+                {
+                    return Err(Fault::new(
+                        "auth.grantRevoked",
+                        "The accepting key no longer permits this model call",
+                    ));
+                }
+                caller
+            }
+            _ => return Ok(()),
         }
-        (_, Some(session)) => {
-            let row = sqlx::query("SELECT principalId,workspaceId,json_extract(snapshot,'$.recipe.id') AS recipeId FROM sessions WHERE id=?")
-                .bind(session)
-                .fetch_one(&mut **transaction)
-                .await
-                .map_err(database)?;
-            (
-                row.get("principalId"),
-                vec![
-                    (Resource::Workspaces, row.get("workspaceId")),
-                    (Resource::Recipes, row.get("recipeId")),
-                ],
-            )
-        }
-        _ => (None, vec![]),
     };
-    let Some(principal) = principal else {
-        return Ok(());
-    };
-    let row = sqlx::query("SELECT status,access FROM principals WHERE id=?")
-        .bind(&principal)
-        .fetch_optional(&mut **transaction)
-        .await
-        .map_err(database)?;
-    let Some(row) = row else {
+    if let Some(route) = modelRoute
+        && !caller.allows(Resource::Models, route)
+    {
         return Err(Fault::new(
-            "auth.principalDisabled",
-            "The submitting principal no longer exists",
-        ));
-    };
-    if row.get::<String, _>("status") != "active" {
-        return Err(Fault::new(
-            "auth.principalDisabled",
-            "The submitting principal is disabled",
-        ));
-    }
-    let access: PrincipalAccess = decode(row.get("access"))?;
-    for (category, resource) in needs {
-        if !grants(grant(&access.grants, category), &resource) {
-            return Err(Fault::new(
-                "auth.grantRevoked",
-                "The submitting principal no longer holds a grant this work needs",
-            )
-            .param("resource", resource));
-        }
+            "auth.grantRevoked",
+            "The accepting key does not grant the selected model route",
+        )
+        .param("resource", route));
     }
     Ok(())
+}
+
+pub(super) async fn authorizeCall(tx: &mut Transaction<'_, Sqlite>, spec: &CallSpec) -> Result<()> {
+    let model = matches!(
+        spec.intent.purpose,
+        GatewayPurpose::Generate | GatewayPurpose::Measure | GatewayPurpose::Summarize
+    );
+    if model
+        && spec.route.is_none()
+        && matches!(
+            spec.intent.owner,
+            GatewayCallOwner::Run(_) | GatewayCallOwner::Agent(_) | GatewayCallOwner::Workflow(_)
+        )
+    {
+        return Err(Fault::new(
+            "gateway.modelRoute",
+            "Session model dispatch requires a configured route",
+        ));
+    }
+    let route = spec
+        .route
+        .as_ref()
+        .filter(|_| model)
+        .map(|snapshot| snapshot.route.id.as_str());
+    authorize(tx, &spec.intent, route).await
 }

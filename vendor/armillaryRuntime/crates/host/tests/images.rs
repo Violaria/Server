@@ -1,3 +1,5 @@
+#[path = "support/modelRoutes.rs"]
+mod modelRoutes;
 use armillaryCore::gateway::{GatewayConfigurationStore, ledger::GatewayLedger};
 use armillaryCore::{Control, Journal, Result, SessionContext, id};
 use armillaryHost::{Host, HostConfig};
@@ -155,12 +157,17 @@ impl Fixture {
             ("openai", "OpenAI", cloud.clone()),
             ("gemini", "Gemini", cloud),
         ] {
-            host.publishConfig("instances",0,json!({"id":name,"revision":1,"driver":driver,"endpoint":endpoint,"resourceGroup":name,"maxConcurrency":2,"parameters":parameters})).await.unwrap();
+            host.publishConfig(&armillaryHost::Caller::LocalOwner, "instances",0,json!({"id":name,"revision":1,"driver":driver,"endpoint":endpoint,"resourceGroup":name,"maxConcurrency":2,"parameters":parameters})).await.unwrap();
         }
-        host.publishConfig("bindings",0,json!({"id":"brain","revision":1,"instance":{"id":"chat","revision":1},"providerModel":"brain","contextTokens":65536,"maxOutputTokens":1024,"capabilities":["chat"],"parameters":{},"recipe":{"version":"1","profile":"agent"}})).await.unwrap();
-        host.publishConfig("capabilities", 0, definition())
-            .await
-            .unwrap();
+        host.publishConfig(&armillaryHost::Caller::LocalOwner, "bindings",0,json!({"id":"brain","revision":1,"instance":{"id":"chat","revision":1},"providerModel":"brain","contextTokens":65536,"maxOutputTokens":1024,"capabilities":["chat"],"parameters":{},"recipe":{"version":"1","profile":"agent"}})).await.unwrap();
+        host.publishConfig(
+            &armillaryHost::Caller::LocalOwner,
+            "capabilities",
+            0,
+            definition(),
+        )
+        .await
+        .unwrap();
         for (name, instance, driver, model, parameters) in [
             (
                 "draw",
@@ -177,12 +184,13 @@ impl Fixture {
                 json!({}),
             ),
         ] {
-            host.publishConfig("capabilityBindings",0,json!({"id":name,"revision":1,"capability":{"id":"image.generate","revision":1},"instance":{"id":instance,"revision":1},"driver":driver,"model":model,"parameters":parameters,"timeoutSeconds":30,"maxOutputBytes":1048576})).await.unwrap();
+            host.publishConfig(&armillaryHost::Caller::LocalOwner, "capabilityBindings",0,json!({"id":name,"revision":1,"capability":{"id":"image.generate","revision":1},"instance":{"id":instance,"revision":1},"driver":driver,"model":model,"parameters":parameters,"timeoutSeconds":30,"maxOutputBytes":1048576})).await.unwrap();
         }
-        host.publishConfig("recipes",0,json!({"id":"agent","revision":1,"modelBinding":{"id":"brain","revision":1},"capabilityBindings":{"draw":{"id":"draw","revision":1},"paint":{"id":"paint","revision":1}},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["CallCapability"],"requireApproval":[]},"budget":{"maxTurns":4,"maxOutputTokens":4096,"timeoutSeconds":10}})).await.unwrap();
+        crate::modelRoutes::single(&host.store, "brain", 1).await;
+        host.publishConfig(&armillaryHost::Caller::LocalOwner, "recipes",0,json!({"id":"agent","revision":1,"modelRoute":{"id":"brain","revision":1},"capabilityBindings":{"draw":{"id":"draw","revision":1},"paint":{"id":"paint","revision":1}},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["CallCapability"],"requireApproval":[]},"budget":{"maxTurns":4,"maxOutputTokens":4096,"timeoutSeconds":10}})).await.unwrap();
         let store = &host.store;
         store.publishGatewayConfiguration(&publish("quotas", json!({"id":"budget","revision":1,"enabled":true,"limits":[{"id":"monthlyCost","metric":"cost","unit":"currency","limit":"3","periodSeconds":2678400,"periodAnchorUnixMs":0,"timeZone":"UTC","currency":"USD","calendar":"month"}]}))).await.unwrap();
-        store.publishGatewayConfiguration(&publish("instancePolicies", json!({"id":"openai","revision":1,"instance":{"id":"openai","revision":1},"enabled":true,"locality":"external","quotaGroup":{"id":"budget","revision":1}}))).await.unwrap();
+        store.publishGatewayConfiguration(&publish("instancePolicies", json!({"id":"openai","revision":1,"instance":{"id":"openai","revision":1},"enabled":true,"quotaGroup":{"id":"budget","revision":1}}))).await.unwrap();
         for (id, metric, rate, exclude) in [
             (
                 "ImageTestInput",

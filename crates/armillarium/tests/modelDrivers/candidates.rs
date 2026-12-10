@@ -46,10 +46,17 @@ async fn runLeftWithPendingSelection(
         ),
         (
             "recipes",
-            json!({"id":"recipe","revision":1,"modelBinding":{"id":"brain","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":[],"requireApproval":[]},"budget":{"maxTurns":1,"maxOutputTokens":128,"timeoutSeconds":60}}),
+            json!({"id":"recipe","revision":1,"modelRoute":{"id":"brain","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":[],"requireApproval":[]},"budget":{"maxTurns":1,"maxOutputTokens":128,"timeoutSeconds":60}}),
         ),
     ] {
-        service.host.publishConfig(kind, 0, body).await.unwrap();
+        if kind == "recipes" {
+            crate::modelRoutes::single(&service.host.store, "brain", 1).await;
+        }
+        service
+            .host
+            .publishConfig(&armillaryHost::Caller::LocalOwner, kind, 0, body)
+            .await
+            .unwrap();
     }
     let session = service
         .host

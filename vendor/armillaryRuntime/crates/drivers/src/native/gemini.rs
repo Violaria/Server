@@ -110,12 +110,11 @@ fn validate(context: &InferenceContext<'_>, messages: &[Message]) -> Result<()> 
 fn builtInTool(tool: &Value) -> Option<String> {
     let fields = tool.as_object().filter(|fields| fields.len() == 1)?;
     let (name, settings) = fields.iter().next()?;
-    (["googleSearch", "urlContext", "codeExecution"].contains(&name.as_str())
-        && settings.is_object())
-    .then(|| name.clone())
+    (providerTools::known("Gemini", name) && settings.is_object()).then(|| name.clone())
 }
-/// Gemini refuses audio in a request that declares code execution, so such a
-/// request leaves that tool out.
+/// Gemini refuses audio and PDFs in a request that declares code execution
+/// ("The mime type: application/pdf is not supported for code execution"), so
+/// such a request leaves that tool out.
 fn withoutCodeExecution(body: &mut Value) {
     let Some(tools) = body["tools"].as_array_mut() else {
         return;
@@ -454,7 +453,7 @@ impl NativeApi for GeminiDriver {
                 parts.iter().any(|part| {
                     part["inlineData"]["mimeType"]
                         .as_str()
-                        .is_some_and(|kind| kind.starts_with("audio/"))
+                        .is_some_and(|kind| kind.starts_with("audio/") || kind == "application/pdf")
                 })
             })
         }) {

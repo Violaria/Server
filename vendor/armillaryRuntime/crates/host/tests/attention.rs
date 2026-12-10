@@ -1,6 +1,8 @@
 //! The attention view through the Host: a Run's approval and completion
 //! appear and clear, grants filter them, seen cursors belong to principals,
 //! and a reopened Host serves the same projection.
+#[path = "support/modelRoutes.rs"]
+mod modelRoutes;
 use armillaryHost::{Caller, Host, HostConfig};
 use armillaryProtocol::*;
 use axum::{Json, Router, http::header, response::IntoResponse, routing::post};
@@ -42,10 +44,15 @@ async fn open(dir: &std::path::Path, endpoint: &str) -> Arc<Host> {
             ),
             (
                 "recipes",
-                json!({"id":"agent","revision":1,"modelBinding":{"id":"brain","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["Read"],"requireApproval":["Read"]},"budget":{"maxTurns":4,"maxOutputTokens":4096,"timeoutSeconds":20}}),
+                json!({"id":"agent","revision":1,"modelRoute":{"id":"brain","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["Read"],"requireApproval":["Read"]},"budget":{"maxTurns":4,"maxOutputTokens":4096,"timeoutSeconds":20}}),
             ),
         ] {
-            host.publishConfig(kind, 0, body).await.unwrap();
+            if kind == "recipes" {
+                crate::modelRoutes::single(&host.store, "brain", 1).await;
+            }
+            host.publishConfig(&armillaryHost::Caller::LocalOwner, kind, 0, body)
+                .await
+                .unwrap();
         }
     }
     host

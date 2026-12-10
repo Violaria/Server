@@ -38,7 +38,8 @@ fn eachCapabilityProviderOwnsItsEndpointBodyAndParameters() {
             "Ollama-Embeddings",
             "RAGFlow",
             "Elasticsearch",
-            "MediaWiki"
+            "MediaWiki",
+            "Confluence"
         ]
     );
     let texts = json!({"texts":["a","b"]});

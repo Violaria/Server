@@ -21,6 +21,7 @@ pub enum Caller {
     LocalOwner,
     Principal {
         id: String,
+        keyId: Option<String>,
         access: PrincipalAccess,
     },
 }
@@ -107,6 +108,27 @@ pub fn within(inner: &PrincipalAccess, outer: &PrincipalAccess) -> bool {
 pub const LOCAL_OWNER: &str = "localOwner";
 
 impl Caller {
+    pub fn actor(&self) -> armillaryProtocol::ExecutionActor {
+        use armillaryProtocol::{ExecutionActor, LocalOwnerActor, OperatorActor};
+        match self {
+            Self::LocalOwner => ExecutionActor::LocalOwner(LocalOwnerActor {
+                kind: "localOwner".into(),
+            }),
+            Self::Principal { id, keyId, .. } => ExecutionActor::Operator(OperatorActor {
+                kind: "operator".into(),
+                principalId: id.clone(),
+                keyId: keyId.clone(),
+            }),
+        }
+    }
+
+    pub fn access(&self) -> Option<&PrincipalAccess> {
+        match self {
+            Self::LocalOwner => None,
+            Self::Principal { access, .. } => Some(access),
+        }
+    }
+
     /// The name the caller's work is recorded under.
     pub fn owner(&self) -> &str {
         match self {
@@ -125,6 +147,16 @@ impl Caller {
         match self {
             Caller::LocalOwner => None,
             Caller::Principal { id, .. } => Some(id),
+        }
+    }
+    pub fn requireScope(&self, scope: &armillaryProtocol::Scope) -> Result<()> {
+        if self.hasScope(scope) {
+            Ok(())
+        } else {
+            Err(
+                Fault::new("auth.scopeMissing", "The caller lacks the required scope")
+                    .param("scope", serde_json::json!(scope)),
+            )
         }
     }
     /// Whether the caller may use resource `id` of a category.

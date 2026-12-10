@@ -1,8 +1,8 @@
 use super::*;
 impl Fixture {
     async fn agentSession(&self, approval: bool) -> SessionView {
-        self.service.host.publishConfig("agents",0,json!({"id":"helper","revision":1,"modelBinding":{"id":"brain","revision":1},"prompt":{"mode":"none"},"tools":["Read"],"delegates":[],"budget":{"maxTurns":4,"maxOutputTokens":1024,"maxTokensPerTurn":128,"timeoutSeconds":30}})).await.unwrap();
-        self.service.host.publishConfig("recipes",0,json!({"id":"delegation","revision":1,"modelBinding":{"id":"brain","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["Read"],"requireApproval":if approval{vec!["Read"]}else{vec![]}},"budget":{"maxTurns":8,"maxOutputTokens":4096,"timeoutSeconds":60},"agents":{"bindings":{"helper":{"id":"helper","revision":1}},"maxAgents":4,"maxActiveExecutions":2,"maxDepth":2,"maxExecutions":8,"maxInboxMessages":8,"maxInboxBytes":65536,"maxTranscriptBytes":131072}})).await.unwrap();
+        self.service.host.publishConfig(&armillaryHost::Caller::LocalOwner, "agents",0,json!({"id":"helper","revision":1,"modelRoute":{"id":"brain","revision":1},"prompt":{"mode":"none"},"tools":["Read"],"delegates":[],"budget":{"maxTurns":4,"maxOutputTokens":1024,"maxTokensPerTurn":128,"timeoutSeconds":30}})).await.unwrap();
+        self.service.host.publishConfig(&armillaryHost::Caller::LocalOwner, "recipes",0,json!({"id":"delegation","revision":1,"modelRoute":{"id":"brain","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["Read"],"requireApproval":if approval{vec!["Read"]}else{vec![]}},"budget":{"maxTurns":8,"maxOutputTokens":4096,"timeoutSeconds":60},"agents":{"bindings":{"helper":{"id":"helper","revision":1}},"maxAgents":4,"maxActiveExecutions":2,"maxDepth":2,"maxExecutions":8,"maxInboxMessages":8,"maxInboxBytes":65536,"maxTranscriptBytes":131072}})).await.unwrap();
         self.service
             .host
             .createSession(

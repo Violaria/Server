@@ -1,3 +1,5 @@
+#[path = "support/modelRoutes.rs"]
+mod modelRoutes;
 use armillaryHost::{Host, HostConfig};
 use armillaryProtocol::*;
 use serde_json::json;
@@ -37,10 +39,15 @@ async fn seed(host: &Host) {
         ),
         (
             "recipes",
-            json!({"id":"agent","revision":1,"modelBinding":{"id":"brain","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["Read"],"requireApproval":[]},"budget":{"maxTurns":4,"maxOutputTokens":4096,"timeoutSeconds":20}}),
+            json!({"id":"agent","revision":1,"modelRoute":{"id":"brain","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["Read"],"requireApproval":[]},"budget":{"maxTurns":4,"maxOutputTokens":4096,"timeoutSeconds":20}}),
         ),
     ] {
-        host.publishConfig(kind, 0, body).await.unwrap();
+        if kind == "recipes" {
+            crate::modelRoutes::single(&host.store, "brain", 1).await;
+        }
+        host.publishConfig(&armillaryHost::Caller::LocalOwner, kind, 0, body)
+            .await
+            .unwrap();
     }
 }
 
@@ -63,14 +70,16 @@ async fn agentConfigurationIsFrozenWithoutChangingLegacySnapshots() {
     );
     // Imported definitions are frozen along with their dependency closure.
     host.store.publishConfig("agents", 0, json!({
-        "id":"reader","revision":1,"modelBinding":{"id":"brain","revision":1},
+        "id":"reader","revision":1,"modelRoute":{"id":"brain","revision":1},
         "prompt":{"mode":"none"},"tools":["Read"],"delegates":[],
         "budget":{"maxTurns":4,"maxOutputTokens":4096,"timeoutSeconds":20,"maxTokensPerTurn":512}
     })).await.unwrap();
     let mut recipe = host.config("recipes", "agent", 1).await.unwrap();
     recipe["revision"] = json!(2);
     recipe["agents"] = json!({"bindings":{"reader":{"id":"reader","revision":1}},"maxAgents":4,"maxActiveExecutions":2,"maxDepth":2,"maxExecutions":8,"maxInboxMessages":4,"maxInboxBytes":4096,"maxTranscriptBytes":131072});
-    host.publishConfig("recipes", 1, recipe).await.unwrap();
+    host.publishConfig(&armillaryHost::Caller::LocalOwner, "recipes", 1, recipe)
+        .await
+        .unwrap();
     let configured = host
         .createSession(
             &armillaryHost::Caller::LocalOwner,
@@ -277,7 +286,7 @@ async fn commandRecipeCannotOmitExplicitApproval() {
         .await
         .unwrap();
     seed(&host).await;
-    host.publishConfig("recipes", 0, json!({"id":"bad","revision":1,"modelBinding":{"id":"brain","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["Exec"],"requireApproval":[]},"budget":{"maxTurns":4,"maxOutputTokens":4096,"timeoutSeconds":20}})).await.unwrap();
+    host.publishConfig(&armillaryHost::Caller::LocalOwner, "recipes", 0, json!({"id":"bad","revision":1,"modelRoute":{"id":"brain","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["Exec"],"requireApproval":[]},"budget":{"maxTurns":4,"maxOutputTokens":4096,"timeoutSeconds":20}})).await.unwrap();
     let error = host
         .createSession(
             &armillaryHost::Caller::LocalOwner,

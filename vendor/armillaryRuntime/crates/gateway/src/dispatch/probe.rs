@@ -25,9 +25,8 @@ impl PreparedProbe {
         // A policy belongs to an instance ID and serves every revision of it.
         if instancePolicy.instance.id != reference.id
             || !instancePolicy.enabled
-            || localityRank(&instancePolicy.locality) > localityRank(&policy.maximumLocality)
         {
-            return Err(invalid("Probe instance is disabled or outside policy"));
+            return Err(invalid("Probe instance is disabled"));
         }
         if !instancePolicy
             .probe

@@ -165,15 +165,38 @@ impl Host {
             .invoke(Arc::new(self.store.clone()), &attempt.attemptId)
             .await?;
         if let Some(listed) = observation["models"].as_array() {
-            let models = listed
+            let models: Vec<String> = listed
                 .iter()
                 .filter_map(|model| model.as_str())
                 .filter(|model| !model.is_empty() && model.len() <= 256)
                 .take(256)
                 .map(String::from)
                 .collect();
+            let mut details = observation
+                .get("modelDetails")
+                .map(|value| {
+                    serde_json::from_value::<
+                        std::collections::BTreeMap<String, GatewayDiscoveredModel>,
+                    >(value.clone())
+                    .map_err(|_| {
+                        Fault::new("model.nativeResponse", "Invalid model catalog metadata")
+                    })
+                })
+                .transpose()?;
+            if let Some(details) = &mut details {
+                details.retain(|id, _| models.contains(id));
+            }
             self.store
-                .recordProbedModels(&reference, models, crate::memoryIndex::now())
+                .recordProbedModels(
+                    &reference,
+                    models,
+                    details,
+                    observation
+                        .get("modelCapabilities")
+                        .filter(|value| value.is_object())
+                        .cloned(),
+                    crate::memoryIndex::now(),
+                )
                 .await?;
         }
         Ok(observation)

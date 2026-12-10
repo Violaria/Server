@@ -566,7 +566,7 @@ async fn workflowNodeUsesSameResearchToolAndOriginatingRunAllowance() {
 }
 
 async fn archive(fixture: &Fixture, id: &str, maxSourceBytes: u64) -> VersionRef {
-    fixture.host.publishConfig("memoryArchives",0,json!({"id":id,"revision":1,"identity":{"authority":fixture.host.hostId,"spaceId":id},"scope":{"kind":"project","key":"work"},"workspaceIds":["work"],"maxSourceBytes":maxSourceBytes,"maxTotalBytes":1048576,"maxVersions":20})).await.unwrap();
+    fixture.host.publishConfig(&crate::Caller::LocalOwner, "memoryArchives",0,json!({"id":id,"revision":1,"identity":{"authority":fixture.host.hostId,"spaceId":id},"scope":{"kind":"project","key":"work"},"workspaceIds":["work"],"maxSourceBytes":maxSourceBytes,"maxTotalBytes":1048576,"maxVersions":20})).await.unwrap();
     VersionRef {
         id: id.into(),
         revision: 1,
@@ -802,7 +802,7 @@ async fn collectionRejectsForgedArtifactsSearchResultsQuotaAndRevokedArchive() {
     revoked["workspaceIds"] = json!(["other"]);
     fixture
         .host
-        .publishConfig("memoryArchives", 1, revoked)
+        .publishConfig(&crate::Caller::LocalOwner, "memoryArchives", 1, revoked)
         .await
         .unwrap();
     request.operationId = "revoked".into();

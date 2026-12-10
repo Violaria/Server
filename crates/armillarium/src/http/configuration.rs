@@ -14,6 +14,7 @@ pub(crate) async fn getConfig(
     Ok(Json(service.host.config(&kind, &key, revision).await?))
 }
 pub(crate) async fn publishConfig(
+    Extension(caller): Extension<armillaryHost::Caller>,
     State(service): State<Arc<Service>>,
     RoutePath(kind): RoutePath<String>,
     headers: HeaderMap,
@@ -22,7 +23,10 @@ pub(crate) async fn publishConfig(
     let expected = expectedRevision(&headers)?;
     let value = document(body)?;
     Ok(Json(
-        service.host.publishConfig(&kind, expected, value).await?,
+        service
+            .host
+            .publishConfig(&caller, &kind, expected, value)
+            .await?,
     ))
 }
 pub(crate) async fn deleteConfig(

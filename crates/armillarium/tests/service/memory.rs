@@ -1,7 +1,7 @@
 use super::*;
 
 async fn archive(fixture: &Fixture) -> Value {
-    fixture.service.publishConfig("memoryArchives",0,json!({"id":"archive","identity":{"authority":fixture.service.host.hostId,"spaceId":"project"},"revision":1,"scope":{"kind":"project","key":"p"},"workspaceIds":["a"],"maxSourceBytes":2097152,"maxTotalBytes":8388608,"maxVersions":100})).await.unwrap();
+    fixture.service.publishConfig(&armillaryHost::Caller::LocalOwner, "memoryArchives",0,json!({"id":"archive","identity":{"authority":fixture.service.host.hostId,"spaceId":"project"},"revision":1,"scope":{"kind":"project","key":"p"},"workspaceIds":["a"],"maxSourceBytes":2097152,"maxTotalBytes":8388608,"maxVersions":100})).await.unwrap();
     json!({"archive":{"id":"archive","revision":1},"workspaceId":"a"})
 }
 fn with(access: &Value, key: &str, value: Value) -> Value {
@@ -125,7 +125,12 @@ async fn memoryRoutesRequireAuthVersionOriginCsrfAndCurrentArchiveScope() {
     latest["workspaceIds"] = json!(["b"]);
     fixture
         .service
-        .publishConfig("memoryArchives", 1, latest)
+        .publishConfig(
+            &armillaryHost::Caller::LocalOwner,
+            "memoryArchives",
+            1,
+            latest,
+        )
         .await
         .unwrap();
     assert_eq!(
@@ -384,7 +389,12 @@ async fn signedFederationHasHttpLocalParityAndWithdrawsAfterSourceAclRemoval() {
     latest["workspaceIds"] = json!(["b"]);
     source
         .service
-        .publishConfig("memoryArchives", 1, latest)
+        .publishConfig(
+            &armillaryHost::Caller::LocalOwner,
+            "memoryArchives",
+            1,
+            latest,
+        )
         .await
         .unwrap();
     request["operationId"] = json!("withdraw");

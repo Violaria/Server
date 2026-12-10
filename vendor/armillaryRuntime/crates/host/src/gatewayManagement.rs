@@ -25,11 +25,28 @@ impl Host {
             .collect()
     }
 
-    pub async fn gatewayOperation(&self, operation: &str, input: Value) -> Result<Value> {
-        let (_, requestSchema, responseSchema, _) = GATEWAY_OPERATIONS
+    pub async fn gatewayOperation(
+        &self,
+        caller: &Caller,
+        operation: &str,
+        input: Value,
+    ) -> Result<Value> {
+        let (_, requestSchema, responseSchema, operationId) = GATEWAY_OPERATIONS
             .iter()
             .find(|(path, ..)| *path == operation)
             .ok_or_else(|| Fault::new("gateway.operationNotFound", "Unknown gateway operation"))?;
+        let scope = ROUTES
+            .iter()
+            .find(|route| route.operation == *operationId)
+            .and_then(|route| route.scope)
+            .ok_or_else(|| {
+                Fault::new(
+                    "gateway.operationNotFound",
+                    "Missing gateway operation scope",
+                )
+            })?;
+        let scope: Scope = decode(json!(scope))?;
+        caller.requireScope(&scope)?;
         if armillaryCore::stableJson::toVec(&input)
             .map_err(|error| Fault::new("request.invalid", error.to_string()))?
             .len()
@@ -93,7 +110,7 @@ impl Host {
                     .as_str()
                     .ok_or_else(|| Fault::new("gateway.invalid", "Missing catalog kind"))?;
                 let value = self
-                    .publishConfig(kind, value.expectedRevision, data["value"].clone())
+                    .publishConfig(caller, kind, value.expectedRevision, data["value"].clone())
                     .await?;
                 json!({"kind":kind,"value":value})
             }
@@ -199,8 +216,10 @@ impl Host {
             lastProbeAtUnixMs: health.state.lastProbeAtMs,
             lastProbeOk: health.state.lastProbeOk,
             probeInFlight: health.state.probe.is_some(),
+            modelDetails: probed.and_then(|probed| probed.details.clone()),
             models: probed.map(|probed| probed.models.clone()),
             modelsObservedAtUnixMs: probed.map(|probed| probed.atMs),
+            modelCapabilities: probed.and_then(|probed| probed.capabilities.clone()),
         })
     }
 

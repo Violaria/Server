@@ -115,7 +115,11 @@ impl Store {
         if let Some(saved) = prior(&mut transaction, session, key, &hash).await? {
             return Ok((saved, false));
         }
-        let row = sqlx::query("SELECT r.*,s.state AS sessionState,EXISTS(SELECT 1 FROM runCancelIntents WHERE runId=r.id) AS cancelled FROM runs r JOIN sessions s ON s.id=r.sessionId WHERE r.id=? AND r.sessionId=?")
+        let row = sqlx::query(concat!(
+            "SELECT ", runColumns!(),
+            ", (SELECT state FROM sessions WHERE id=runs.sessionId) AS sessionState, EXISTS(SELECT 1 FROM runCancelIntents WHERE runId=runs.id) AS cancelled",
+            " FROM runs WHERE id=? AND sessionId=?"
+        ))
             .bind(run).bind(session).fetch_optional(&mut **transaction).await.map_err(database)?.ok_or_else(|| Fault::new("run.notFound", "Run does not exist in this Session"))?;
         if row.get::<&str, _>("state") != "interrupted"
             || row.get::<&str, _>("sessionState") != "active"

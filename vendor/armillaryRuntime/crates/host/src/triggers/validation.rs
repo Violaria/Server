@@ -161,6 +161,7 @@ pub(super) fn runRequest(definition: &TriggerDefinition, payload: &Value) -> Res
         ),
         TriggerAction::Workflow(action) => {
             let workflow = WorkflowRunInput {
+                confirmationDigest: None,
                 candidate: None,
                 workflow: action.workflow.clone(),
                 input: if event && action.eventPayload {

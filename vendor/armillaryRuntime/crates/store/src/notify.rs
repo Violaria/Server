@@ -73,7 +73,7 @@ impl Change {
         Some(match table {
             "sessions" => Self::Session(rowid),
             "modelCalls" => Self::ModelCall(rowid),
-            "approvals" | "workflowApprovals" | "agentApprovals" => Self::Approvals,
+            "executionApprovals" => Self::Approvals,
             "workflowSteps" | "workflowWaits" => Self::WorkflowSteps,
             "agentExecutions" => Self::AgentExecutions,
             "jobs" => Self::Jobs,

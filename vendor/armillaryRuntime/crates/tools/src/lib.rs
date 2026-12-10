@@ -426,9 +426,12 @@ impl Tools {
         if workers
             .describe()
             .iter()
-            .any(|spec| spec.name == inventory::NAME)
+            .any(|spec| [inventory::NAME, inventory::SEARCH].contains(&spec.name.as_str()))
         {
-            return Err(Fault::new("tool.duplicate", "Worker duplicates ListTools"));
+            return Err(Fault::new(
+                "tool.duplicate",
+                "Worker duplicates ListTools or ToolSearch",
+            ));
         }
         let workerEffects = workers
             .describe()
@@ -607,7 +610,11 @@ impl Tools {
 #[async_trait]
 impl ToolHost for Tools {
     fn describe(&self) -> Vec<ToolSpec> {
-        let mut specs = vec![self.spec.clone(), inventory::specification()];
+        let mut specs = vec![
+            self.spec.clone(),
+            inventory::specification(),
+            inventory::searchSpecification(),
+        ];
         specs.extend(self.fileTools.describe());
         specs.extend(self.searchTools.describe());
         if let Some(execution) = &self.execution {
@@ -648,6 +655,9 @@ impl ToolHost for Tools {
         }
         if call.name == inventory::NAME {
             return inventory::validate(call);
+        }
+        if call.name == inventory::SEARCH {
+            return inventory::validateSearch(call);
         }
         if call.name != "Read" {
             return self.workers.validate(call);
@@ -774,6 +784,9 @@ impl ToolHost for Tools {
         if call.name == inventory::NAME {
             inventory::validate(call)?;
             return Ok(inventory::list(context, call));
+        }
+        if call.name == inventory::SEARCH {
+            return armillaryCore::deferredTools::search(&context.snapshot, call);
         }
         let workspace = &self.workspace(context)?;
         let spec = self.validate(call)?;

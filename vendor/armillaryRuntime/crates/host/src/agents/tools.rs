@@ -9,6 +9,18 @@ pub(crate) struct AgentTools {
     pub host: Arc<OnceLock<Weak<Host>>>,
     execution: Option<String>,
 }
+/// Arguments of the team tools besides the team.
+#[derive(Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct TeamArguments {
+    team: String,
+    description: Option<String>,
+    input: String,
+    stop: bool,
+}
+/// The states of an execution that is over.
+const OVER: [&str; 3] = ["completed", "failed", "cancelled"];
+
 /// Arguments of AgentResult besides the addressed Agent; a read that states no
 /// wait returns the current state at once.
 #[derive(serde::Deserialize)]
@@ -86,6 +98,18 @@ impl AgentTools {
                 "AgentStart"=>expand(&defs["$defs"]["AgentStartRequest"],&defs),
                 "AgentContinue"=>expand(&defs["$defs"]["AgentContinueRequest"],&defs),
                 "AgentSend"=>expand(&defs["$defs"]["AgentMessageRequest"],&defs),
+                name if TEAM_TOOLS.contains(&name)=>{
+                    let mut schema=json!({"type":"object","properties":{"team":{"type":"string","pattern":"^[A-Za-z][A-Za-z0-9_-]{0,63}$"}},"required":["team"],"additionalProperties":false});
+                    match name {
+                        "TeamCreate"=>schema["properties"]["description"]=json!({"type":"string","maxLength":1024}),
+                        "TeamSend"=>{
+                            schema["properties"]["input"]=defs["$defs"]["AgentMessageRequest"]["properties"]["input"].clone();
+                            schema["required"]=json!(["team","input"]);
+                        }
+                        _=>schema["properties"]["stop"]=json!({"type":"boolean","description":"Stop the members that are working."}),
+                    }
+                    schema
+                }
                 _=>json!({"type":"object","properties":{},"required":[],"additionalProperties":false}),
             };
             if let Some(props)=schema["properties"].as_object_mut(){
@@ -93,7 +117,7 @@ impl AgentTools {
                 if !skill { props.remove("skill"); }
             }
             if let Some(required)=schema["required"].as_array_mut(){required.retain(|name|name!="origin");}
-            if *name!="AgentStart" {schema["properties"]["agentId"]=id.clone();schema["required"].as_array_mut().expect("required").push(json!("agentId"));}
+            if *name!="AgentStart" && !TEAM_TOOLS.contains(name) {schema["properties"]["agentId"]=id.clone();schema["required"].as_array_mut().expect("required").push(json!("agentId"));}
             if *name=="AgentResult" {schema["properties"]["executionId"]=id;schema["properties"]["waitMs"]=json!({"type":"integer","minimum":0,"maximum":crate::limits::AGENT_WAIT_MS});}
             let sideEffect=if *name=="AgentResult" {SideEffect::None}else{SideEffect::Idempotent};
             let attributes=match *name {
@@ -104,6 +128,8 @@ impl AgentTools {
                 "AgentStart"=>armillaryCore::toolAttributes::declared("agent.start",armillaryProtocol::ToolApprovalKind::Effect,armillaryProtocol::ToolScope::Both).selfRecorded(),
                 "AgentContinue"=>armillaryCore::toolAttributes::declared("agent.continue",armillaryProtocol::ToolApprovalKind::Effect,armillaryProtocol::ToolScope::Both).selfRecorded(),
                 "AgentSend"=>armillaryCore::toolAttributes::declared("agent.send",armillaryProtocol::ToolApprovalKind::Effect,armillaryProtocol::ToolScope::Both).selfRecorded(),
+                "TeamCreate"=>armillaryCore::toolAttributes::declared("agent.team",armillaryProtocol::ToolApprovalKind::Effect,armillaryProtocol::ToolScope::Both).selfRecorded(),
+                "TeamSend"=>armillaryCore::toolAttributes::declared("agent.send",armillaryProtocol::ToolApprovalKind::Effect,armillaryProtocol::ToolScope::Both).selfRecorded(),
                 _=>armillaryCore::toolAttributes::declared("agent.stop",armillaryProtocol::ToolApprovalKind::Effect,armillaryProtocol::ToolScope::Both).selfRecorded(),
             };
             Some(ToolSpec{name:(*name).into(),description:description.clone(),inputSchema:schema.clone(),outputSchema:json!({"type":"object"}),sideEffect,implementationDigest:digest(&armillaryCore::stableJson::toVec(&json!({"version":"sessionAgentTools","schema":schema,"description":description})).expect("JSON")),attributes})
@@ -124,6 +150,91 @@ impl AgentTools {
             .validate(&call.arguments)
             .map_err(|error| Fault::new("tool.invalidArguments", error.to_string()))?;
         Ok(spec)
+    }
+    async fn team(
+        &self,
+        host: &Host,
+        session: &str,
+        tool: &str,
+        key: &str,
+        origin: &AgentOrigin,
+        request: TeamArguments,
+    ) -> Result<Value> {
+        let team = request.team.as_str();
+        // Each member's operation is recorded under a key of its own.
+        let memberKey =
+            |agent: &str| format!("team:{}", digest(format!("{key}:{agent}").as_bytes()));
+        match tool {
+            "TeamCreate" => {
+                host.store
+                    .createTeam(session, key, team, request.description.as_deref())
+                    .await?;
+                Ok(json!({"team":team,"members":[]}))
+            }
+            "TeamSend" => {
+                host.store.requireTeam(session, team).await?;
+                let sender = match &self.execution {
+                    Some(execution) => host.store.executionAgent(execution).await?,
+                    None => None,
+                };
+                let message = AgentMessageRequest {
+                    input: request.input,
+                };
+                let mut sent = vec![];
+                let mut failed = vec![];
+                for member in host.store.teamMembers(session, team).await? {
+                    if sender.as_ref() == Some(&member.agentId) {
+                        continue;
+                    }
+                    match host
+                        .store
+                        .sendAgentMessage(
+                            session,
+                            &member.agentId,
+                            &memberKey(&member.agentId),
+                            origin,
+                            &message,
+                        )
+                        .await
+                    {
+                        Ok(_) => sent.push(member),
+                        Err(error) => failed.push(json!({"member":member,"error":error})),
+                    }
+                }
+                Ok(json!({"team":team,"sent":sent,"failed":failed}))
+            }
+            _ => {
+                let members = host.store.teamMembers(session, team).await?;
+                let working: Vec<_> = members
+                    .iter()
+                    .filter(|member| {
+                        member
+                            .state
+                            .as_deref()
+                            .is_some_and(|state| !OVER.contains(&state))
+                    })
+                    .collect();
+                if !working.is_empty() && !request.stop {
+                    return Err(
+                        Fault::new("agent.teamState", "Members of the team are working")
+                            .param("working", json!(working)),
+                    );
+                }
+                for member in &working {
+                    host.stopAgent(
+                        &Caller::LocalOwner,
+                        session,
+                        &member.agentId,
+                        &memberKey(&member.agentId),
+                    )
+                    .await?;
+                }
+                host.store.endTeam(session, team).await?;
+                Ok(
+                    json!({"team":team,"stopped":working.iter().map(|member| &member.agentId).collect::<Vec<_>>()}),
+                )
+            }
+        }
     }
     fn scopedCall(&self, call: &ToolCall) -> ToolCall {
         let mut scoped = call.clone();
@@ -266,7 +377,13 @@ impl ToolHost for AgentTools {
         let key = format!("tool:{}:{}", context.runId, digest(call.id.as_bytes()));
         let mut args = call.arguments.clone();
         let addressed = match args.as_object_mut().expect("validated").remove("agentId") {
-            Some(Value::String(id)) => Some(id),
+            Some(Value::String(name)) => Some(
+                match host.store.agentNamed(&context.sessionId, &name).await {
+                    Ok(id) => id,
+                    // The call below answers that there is no such Agent.
+                    Err(_) => name,
+                },
+            ),
             _ => None,
         };
         // Every Agent tool except AgentStart addresses an existing Agent.
@@ -277,6 +394,13 @@ impl ToolHost for AgentTools {
         };
         let origin = self.origin(context);
         let result: Result<Value> = async {
+            if TEAM_TOOLS.contains(&call.name.as_str()) {
+                let team = serde_json::from_value(args)
+                    .map_err(|error| Fault::new("tool.invalidArguments", error.to_string()))?;
+                return self
+                    .team(&host, &context.sessionId, &call.name, &key, &origin, team)
+                    .await;
+            }
             Ok(match call.name.as_str() {
                 // A control keeps an idempotent record of each request under the
                 // execution that issued it.
@@ -289,6 +413,7 @@ impl ToolHost for AgentTools {
                             &context.sessionId,
                             &key,
                             &request,
+                            None,
                             &context.control.cancel
                         )
                         .await?
@@ -304,6 +429,7 @@ impl ToolHost for AgentTools {
                             agent()?,
                             &key,
                             &request,
+                            None,
                             &context.control.cancel
                         )
                         .await?

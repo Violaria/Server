@@ -330,6 +330,25 @@ pub(crate) fn responsesWithTools(response: &Value) -> GatewayUsage {
         &serde_json::json!(searches),
         None,
     );
+    // OpenAI bills code interpreter by container session. The usage reports no
+    // count, so each container a call of this response ran in counts once; a
+    // container reused from an earlier response is counted again.
+    let containers: std::collections::BTreeSet<&str> = response["output"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|item| item["type"] == "code_interpreter_call")
+        .filter_map(|item| item["container_id"].as_str())
+        .collect();
+    if !containers.is_empty() {
+        count(
+            &mut usage,
+            "codeContainers",
+            "request",
+            &serde_json::json!(containers.len() as u64),
+            None,
+        );
+    }
     usage
 }
 pub(crate) fn deepseek(raw: &Value) -> GatewayUsage {
@@ -453,6 +472,29 @@ pub(crate) fn rerank(raw: &Value) -> GatewayUsage {
 mod tests {
     use super::*;
     use serde_json::json;
+    #[test]
+    fn codeInterpreterContainersCountOncePerResponse() {
+        let response = json!({"usage":{"input_tokens":10,"output_tokens":2},"output":[
+            {"type":"code_interpreter_call","container_id":"cntr_a"},
+            {"type":"code_interpreter_call","container_id":"cntr_a"},
+            {"type":"code_interpreter_call","container_id":"cntr_b"},
+            {"type":"message"}]});
+        let usage = responsesWithTools(&response);
+        armillaryCore::gateway::validateUsage(&usage).unwrap();
+        let containers = usage
+            .quantities
+            .iter()
+            .find(|quantity| quantity.metric == "codeContainers")
+            .unwrap();
+        assert_eq!(containers.quantity.as_deref(), Some("2"));
+        let none =
+            responsesWithTools(&json!({"usage":{"input_tokens":1,"output_tokens":1},"output":[]}));
+        assert!(
+            none.quantities
+                .iter()
+                .all(|quantity| quantity.metric != "codeContainers")
+        );
+    }
     #[test]
     fn nativeUnitsMissingValuesAndInclusionArePreserved() {
         let raw = json!({"prompt_tokens":100,"completion_tokens":20,"prompt_tokens_details":{"cached_tokens":80},"completion_tokens_details":{"reasoning_tokens":12},"provider_extra":{"opaque":true},"total_tokens":120});

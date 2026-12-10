@@ -1,3 +1,5 @@
+#[path = "support/modelRoutes.rs"]
+mod modelRoutes;
 use armillaryHost::{Host, HostConfig};
 use armillaryProtocol::*;
 use axum::{Json, Router, extract::State, http::header, routing::post};
@@ -108,10 +110,15 @@ impl Fixture {
             ),
             (
                 "recipes",
-                json!({"id":"agent","revision":1,"modelBinding":{"id":"brain","revision":1},"prompts":{"system":{"mode":"none"},"memory":{"mode":"reference","reference":{"id":"memory","revision":1}}},"memory":{"bindings":{"project":{"space":{"id":"notes","revision":1},"writable":true}},"indexMaxLines":200,"indexMaxBytes":25000},"permissions":{"allowedTools":["MemoryRead","MemoryWrite"],"requireApproval":if approval{vec!["MemoryWrite"]}else{vec![]}},"budget":{"maxTurns":4,"maxOutputTokens":2048,"timeoutSeconds":20}}),
+                json!({"id":"agent","revision":1,"modelRoute":{"id":"brain","revision":1},"prompts":{"system":{"mode":"none"},"memory":{"mode":"reference","reference":{"id":"memory","revision":1}}},"memory":{"bindings":{"project":{"space":{"id":"notes","revision":1},"writable":true}},"indexMaxLines":200,"indexMaxBytes":25000},"permissions":{"allowedTools":["MemoryRead","MemoryWrite"],"requireApproval":if approval{vec!["MemoryWrite"]}else{vec![]}},"budget":{"maxTurns":4,"maxOutputTokens":2048,"timeoutSeconds":20}}),
             ),
         ] {
-            host.publishConfig(kind, 0, body).await.unwrap();
+            if kind == "recipes" {
+                crate::modelRoutes::single(&host.store, "brain", 1).await;
+            }
+            host.publishConfig(&armillaryHost::Caller::LocalOwner, kind, 0, body)
+                .await
+                .unwrap();
         }
         Self {
             _dir: dir,
@@ -249,7 +256,12 @@ async fn unknownProviderAndDisallowedWorkspaceFailBeforeInference() {
     assert_eq!(
         fixture
             .host
-            .publishConfig("memorySpaces", 0, space.clone())
+            .publishConfig(
+                &armillaryHost::Caller::LocalOwner,
+                "memorySpaces",
+                0,
+                space.clone()
+            )
             .await
             .unwrap_err()
             .code,
@@ -259,7 +271,7 @@ async fn unknownProviderAndDisallowedWorkspaceFailBeforeInference() {
     space["workspaceIds"] = json!(["other"]);
     fixture
         .host
-        .publishConfig("memorySpaces", 0, space)
+        .publishConfig(&armillaryHost::Caller::LocalOwner, "memorySpaces", 0, space)
         .await
         .unwrap();
     let mut recipe = fixture.host.config("recipes", "agent", 1).await.unwrap();
@@ -267,7 +279,7 @@ async fn unknownProviderAndDisallowedWorkspaceFailBeforeInference() {
     recipe["memory"]["bindings"]["project"]["space"]["id"] = json!("bad");
     fixture
         .host
-        .publishConfig("recipes", 0, recipe)
+        .publishConfig(&armillaryHost::Caller::LocalOwner, "recipes", 0, recipe)
         .await
         .unwrap();
     let request = SessionCreate {

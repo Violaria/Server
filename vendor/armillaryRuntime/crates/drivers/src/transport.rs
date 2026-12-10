@@ -268,8 +268,19 @@ impl HttpTransport {
         instance: &BackendInstance,
         endpoint: &str,
     ) -> Result<Value> {
+        self.probeModelsWith(instance, endpoint, |_| None).await
+    }
+    /// The model list at `endpoint`, keeping what `capabilities` reads from
+    /// each entry under `modelCapabilities` by model.
+    pub(crate) async fn probeModelsWith(
+        &self,
+        instance: &BackendInstance,
+        endpoint: &str,
+        capabilities: fn(&Value) -> Option<Value>,
+    ) -> Result<Value> {
         let secret = self.secret(instance).await?;
         let mut ids = Vec::new();
+        let mut reported = serde_json::Map::new();
         let mut after: Option<String> = None;
         // A paged list (`has_more`, continued `after` its last ID) is read to its end.
         for _ in 0..MODEL_LIST_PAGES {
@@ -294,21 +305,27 @@ impl HttpTransport {
             let body: Value = serde_json::from_slice(&bytes).map_err(|_| {
                 Fault::new("model.invalidJson", "Model probe returned invalid JSON")
             })?;
-            let page: Vec<String> = body["data"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|model| model["id"].as_str().map(String::from))
-                .collect();
+            let mut page = Vec::new();
+            for model in body["data"].as_array().into_iter().flatten() {
+                let Some(id) = model["id"].as_str() else {
+                    continue;
+                };
+                if let Some(value) = capabilities(model) {
+                    reported.insert(id.into(), value);
+                }
+                page.push(id.to_owned());
+            }
             after = page.last().cloned().filter(|_| body["has_more"] == true);
             ids.extend(page);
             if after.is_none() {
                 break;
             }
         }
-        Ok(
-            json!({"reachable":true,"models":ids,"capabilitiesVerified":false,"driver":instance.driver}),
-        )
+        let mut observation = json!({"reachable":true,"models":ids,"capabilitiesVerified":false,"driver":instance.driver});
+        if !reported.is_empty() {
+            observation["modelCapabilities"] = Value::Object(reported);
+        }
+        Ok(observation)
     }
     pub async fn group(&self, instance: &BackendInstance) -> Result<Arc<Semaphore>> {
         self.scheduler

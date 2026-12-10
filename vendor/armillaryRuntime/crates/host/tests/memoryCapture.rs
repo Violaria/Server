@@ -1,3 +1,5 @@
+#[path = "support/modelRoutes.rs"]
+mod modelRoutes;
 use armillaryCore::{Journal, memoryArchive::MemoryArchive};
 use armillaryHost::{Host, HostConfig};
 use armillaryProtocol::*;
@@ -12,9 +14,14 @@ async fn hostRecoversSourceCaptureAfterSessionClosureWithoutAnyInferenceService(
         .await
         .unwrap();
     let archive:MemoryArchiveDefinition=serde_json::from_value(json!({"id":"a","revision":1,"identity":{"authority":host.hostId,"spaceId":"stable-project"},"scope":{"kind":"project","key":"project"},"workspaceIds":["w"],"maxSourceBytes":65536,"maxTotalBytes":1048576,"maxVersions":100})).unwrap();
-    host.publishConfig("memoryArchives", 0, json!(archive))
-        .await
-        .unwrap();
+    host.publishConfig(
+        &armillaryHost::Caller::LocalOwner,
+        "memoryArchives",
+        0,
+        json!(archive),
+    )
+    .await
+    .unwrap();
     let reference = VersionRef {
         id: "a".into(),
         revision: 1,
@@ -70,10 +77,15 @@ async fn hostRecoversSourceCaptureAfterSessionClosureWithoutAnyInferenceService(
     foreign.identity.authority = "remote".into();
     foreign.id = "bad".into();
     assert_eq!(
-        host.publishConfig("memoryArchives", 0, json!(foreign))
-            .await
-            .unwrap_err()
-            .code,
+        host.publishConfig(
+            &armillaryHost::Caller::LocalOwner,
+            "memoryArchives",
+            0,
+            json!(foreign)
+        )
+        .await
+        .unwrap_err()
+        .code,
         "memory.archiveConfig"
     );
     for (kind, body) in [
@@ -87,10 +99,15 @@ async fn hostRecoversSourceCaptureAfterSessionClosureWithoutAnyInferenceService(
         ),
         (
             "recipes",
-            json!({"id":"r","revision":1,"modelBinding":{"id":"b","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":[],"requireApproval":[]},"budget":{"maxTurns":4,"maxOutputTokens":2048,"timeoutSeconds":10},"sourceMemory":{"bindings":{"project":{"archive":{"id":"a","revision":1},"policy":{"revision":1,"visibleMessages":true,"assistantText":true,"toolResults":true,"maxRecordBytes":65536}}}}}),
+            json!({"id":"r","revision":1,"modelRoute":{"id":"b","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":[],"requireApproval":[]},"budget":{"maxTurns":4,"maxOutputTokens":2048,"timeoutSeconds":10},"sourceMemory":{"bindings":{"project":{"archive":{"id":"a","revision":1},"policy":{"revision":1,"visibleMessages":true,"assistantText":true,"toolResults":true,"maxRecordBytes":65536}}}}}),
         ),
     ] {
-        host.publishConfig(kind, 0, body).await.unwrap();
+        if kind == "recipes" {
+            crate::modelRoutes::single(&host.store, "b", 1).await;
+        }
+        host.publishConfig(&armillaryHost::Caller::LocalOwner, kind, 0, body)
+            .await
+            .unwrap();
     }
     let session = host
         .createSession(

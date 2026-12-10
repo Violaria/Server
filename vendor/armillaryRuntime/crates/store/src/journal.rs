@@ -239,7 +239,7 @@ impl Journal for StoreJournal {
             state,
             RunState::Queued | RunState::Running | RunState::AwaitingPermission
         ) {
-            sqlx::query("UPDATE approvals SET state='expired' WHERE runId=? AND state='pending'")
+            sqlx::query("UPDATE executionApprovals SET state='expired' WHERE ownerKind='run' AND runId=? AND state='pending'")
                 .bind(&self.runId)
                 .execute(&mut **transaction)
                 .await
@@ -303,7 +303,8 @@ impl Journal for StoreJournal {
                 )),
             };
         }
-        sqlx::query("INSERT INTO calls(runId,callId,intent,effect,capture) VALUES(?,?,?,?,?)")
+        crate::runEffects::runCaller(&mut transaction, &self.runId).await?;
+        sqlx::query("INSERT INTO calls(runId,callId,intent,effect,capture,dispatchRunId) VALUES(?1,?2,?3,?4,?5,?1)")
             .bind(&self.runId)
             .bind(&call.id)
             .bind(encode(&body)?)
@@ -415,7 +416,7 @@ impl Journal for StoreJournal {
                 crate::approvalModes::automaticDecider(&mut transaction, &self.sessionId, &request)
                     .await?
             {
-                sqlx::query("INSERT INTO approvals(id,sessionId,runId,callId,body,state,decider,hook) VALUES(?,?,?,?,?,'approved',?,?)")
+                sqlx::query("INSERT INTO executionApprovals(ownerKind,id,sessionId,runId,callId,body,state,decider,hook) VALUES('run',?,?,?,?,?,'approved',?,?)")
                     .bind(&key).bind(&self.sessionId).bind(&self.runId).bind(&call.id).bind(encode(&body)?).bind(encode(&decider)?).bind(hook.map(encode).transpose()?).execute(&mut **transaction).await.map_err(database)?;
                 let approval = ApprovalView {
                     id: key.clone(),
@@ -441,7 +442,7 @@ impl Journal for StoreJournal {
                 transaction.commit().await.map_err(database)?;
                 return Ok(true);
             }
-            sqlx::query("INSERT INTO approvals(id,sessionId,runId,callId,body,state,hook) VALUES(?,?,?,?,?,'pending',?)")
+            sqlx::query("INSERT INTO executionApprovals(ownerKind,id,sessionId,runId,callId,body,state,hook) VALUES('run',?,?,?,?,?,'pending',?)")
                 .bind(&key).bind(&self.sessionId).bind(&self.runId).bind(&call.id).bind(encode(&body)?).bind(hook.map(encode).transpose()?).execute(&mut **transaction).await.map_err(database)?;
             enterRunState(
                 &mut transaction,

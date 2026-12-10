@@ -34,9 +34,14 @@ async fn hostIndexesWithoutSessionsOrInferenceAndRebuildsMissingDerivedData() {
         .await
         .unwrap();
     let archive:MemoryArchiveDefinition=serde_json::from_value(json!({"id":"archive","identity":{"authority":host.hostId,"spaceId":"project"},"revision":1,"scope":{"kind":"project","key":"project"},"workspaceIds":["w"],"maxSourceBytes":65536,"maxTotalBytes":1048576,"maxVersions":100})).unwrap();
-    host.publishConfig("memoryArchives", 0, json!(archive))
-        .await
-        .unwrap();
+    host.publishConfig(
+        &armillaryHost::Caller::LocalOwner,
+        "memoryArchives",
+        0,
+        json!(archive),
+    )
+    .await
+    .unwrap();
     let reference = VersionRef {
         id: "archive".into(),
         revision: 1,

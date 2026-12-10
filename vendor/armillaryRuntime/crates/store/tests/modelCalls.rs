@@ -4,6 +4,9 @@ use armillaryProtocol::*;
 use armillaryStore::{ModelCallSettlement, Store};
 use serde_json::json;
 
+fn caller(id: &str) -> armillaryCore::principals::Caller {
+    armillaryCore::principals::Caller::Principal { id: id.to_owned(), keyId: Some(format!("{id}-key")), access: serde_json::from_value(json!({"scopes":["calls:write"],"grants":{"models":{"kind":"all"},"recipes":{"kind":"all"},"workspaces":{"kind":"all"}}})).unwrap() }
+}
 fn request(text: &str) -> ModelCallRequest {
     serde_json::from_value(
         json!({"messages":[{"role":"user","blocks":[{"kind":"text","text":text}]}]}),
@@ -41,13 +44,27 @@ async fn callsAreIdempotentPerPrincipalSettleOnceAndOwnTheirArtifacts() {
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(dir.path()).await.unwrap();
     let (first, accepted) = store
-        .acceptModelCall("call_1", "alice", "k", "pool", &request("hi"), &target())
+        .acceptModelCall(
+            "call_1",
+            &caller("alice"),
+            "k",
+            "pool",
+            &request("hi"),
+            &target(),
+        )
         .await
         .unwrap();
     assert!(accepted);
     assert_eq!(first.status, ModelCallStatus::Queued);
     let (again, accepted) = store
-        .acceptModelCall("call_2", "alice", "k", "pool", &request("hi"), &target())
+        .acceptModelCall(
+            "call_2",
+            &caller("alice"),
+            "k",
+            "pool",
+            &request("hi"),
+            &target(),
+        )
         .await
         .unwrap();
     assert!(!accepted);
@@ -68,7 +85,14 @@ async fn callsAreIdempotentPerPrincipalSettleOnceAndOwnTheirArtifacts() {
             .is_none()
     );
     store
-        .acceptModelCall("call_3", "bob", "k", "pool", &request("hi"), &target())
+        .acceptModelCall(
+            "call_3",
+            &caller("bob"),
+            "k",
+            "pool",
+            &request("hi"),
+            &target(),
+        )
         .await
         .unwrap();
     assert_eq!(
@@ -168,7 +192,7 @@ async fn callsAreIdempotentPerPrincipalSettleOnceAndOwnTheirArtifacts() {
         store
             .acceptModelCall(
                 &format!("call_a{index}"),
-                "alice",
+                &caller("alice"),
                 &format!("k{index}"),
                 "pool",
                 &request("hi"),

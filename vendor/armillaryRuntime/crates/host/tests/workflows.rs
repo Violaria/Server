@@ -1,3 +1,5 @@
+#[path = "support/modelRoutes.rs"]
+mod modelRoutes;
 use armillaryCore::{
     Fault, Result, digest, id,
     workflow::{NodeContext, NodeExecutor, NodeSpec, evaluate, graph},
@@ -165,21 +167,29 @@ impl Fixture {
         )
         .await
         .unwrap();
-        host.publishConfig("instances",0,json!({"id":"i","revision":1,"driver":"vLLM","endpoint":endpoint,"resourceGroup":"g","maxConcurrency":1,"parameters":{"contextMeter":"utf8Estimate"}})).await.unwrap();
-        host.publishConfig("bindings",0,json!({"id":"b","revision":1,"instance":{"id":"i","revision":1},"providerModel":"fixture","parameters":{},"contextTokens":32768,"maxOutputTokens":1024,"capabilities":["chat"],"recipe":{"version":"1","profile":"agent"}})).await.unwrap();
+        host.publishConfig(&armillaryHost::Caller::LocalOwner, "instances",0,json!({"id":"i","revision":1,"driver":"vLLM","endpoint":endpoint,"resourceGroup":"g","maxConcurrency":1,"parameters":{"contextMeter":"utf8Estimate"}})).await.unwrap();
+        host.publishConfig(&armillaryHost::Caller::LocalOwner, "bindings",0,json!({"id":"b","revision":1,"instance":{"id":"i","revision":1},"providerModel":"fixture","parameters":{},"contextTokens":32768,"maxOutputTokens":1024,"capabilities":["chat"],"recipe":{"version":"1","profile":"agent"}})).await.unwrap();
         let mut bindings = json!({"flow":{"id":"flow","revision":1}});
         for child in children {
             bindings[child["id"].as_str().unwrap()] =
                 json!({"id":child["id"],"revision":child["revision"]});
-            host.publishConfig("workflows", 0, child).await.unwrap();
+            host.publishConfig(&armillaryHost::Caller::LocalOwner, "workflows", 0, child)
+                .await
+                .unwrap();
         }
-        host.publishConfig("workflows", 0, definition)
-            .await
-            .unwrap();
+        host.publishConfig(
+            &armillaryHost::Caller::LocalOwner,
+            "workflows",
+            0,
+            definition,
+        )
+        .await
+        .unwrap();
         for role in ["write", "review"] {
-            host.publishConfig("prompts",0,json!({"id":role,"revision":1,"content":format!("fixture-orchestrator-{role}"),"variables":[]})).await.unwrap();
+            host.publishConfig(&armillaryHost::Caller::LocalOwner, "prompts",0,json!({"id":role,"revision":1,"content":format!("fixture-orchestrator-{role}"),"variables":[]})).await.unwrap();
         }
-        host.publishConfig("recipes",0,json!({"id":"r","revision":1,"modelBinding":{"id":"b","revision":1},"workflowBindings":bindings,"prompts":{"system":{"mode":"none"},"write":{"mode":"reference","reference":{"id":"write","revision":1}},"review":{"mode":"reference","reference":{"id":"review","revision":1}}},"permissions":{"allowedTools":["StartJob","GetJob","CancelJob"],"requireApproval":["StartJob"]},"budget":{"maxTurns":4,"maxOutputTokens":4096,"timeoutSeconds":30}})).await.unwrap();
+        crate::modelRoutes::single(&host.store, "b", 1).await;
+        host.publishConfig(&armillaryHost::Caller::LocalOwner, "recipes",0,json!({"id":"r","revision":1,"modelRoute":{"id":"b","revision":1},"workflowBindings":bindings,"prompts":{"system":{"mode":"none"},"write":{"mode":"reference","reference":{"id":"write","revision":1}},"review":{"mode":"reference","reference":{"id":"review","revision":1}}},"permissions":{"allowedTools":["StartJob","GetJob","CancelJob"],"requireApproval":["StartJob"]},"budget":{"maxTurns":4,"maxOutputTokens":4096,"timeoutSeconds":30}})).await.unwrap();
         Self {
             host,
             probe,
@@ -354,6 +364,7 @@ async fn draftCheckUsesFrozenBindingsWithoutPublishingTheCandidate() {
         "workflow.notBound"
     );
     let reader = armillaryHost::Caller::Principal {
+        keyId: None,
         id: "reader".into(),
         access: serde_json::from_value(json!({
             "scopes":["configuration:read"],
@@ -468,7 +479,7 @@ async fn parallelCustomNodesJoinAfterCommitConditionsSkipAndVersionsPin() {
     revised["output"] = json!("new");
     fixture
         .host
-        .publishConfig("workflows", 1, revised)
+        .publishConfig(&armillaryHost::Caller::LocalOwner, "workflows", 1, revised)
         .await
         .unwrap();
     fixture.probe.release.add_permits(2);
@@ -914,7 +925,7 @@ async fn nestedBatchesKeepPathsOrderAndPinnedChildRevisionsWithOneSlot() {
     revised["output"] = json!("changed");
     fixture
         .host
-        .publishConfig("workflows", 1, revised)
+        .publishConfig(&armillaryHost::Caller::LocalOwner, "workflows", 1, revised)
         .await
         .unwrap();
     fixture.probe.release.add_permits(3);
@@ -1535,7 +1546,7 @@ async fn unpublishedTrialPinsItsOwnRootAndUsesOrdinaryApproval() {
             .id;
         let original = host.store.sessionSnapshot(&session).await.unwrap();
         let request: RunRequest = serde_json::from_value(json!({"input":"trial","workflow":{"workflow":"trial","input":{"title":"proof","approved":true},"candidate":candidate}})).unwrap();
-        let reader = armillaryHost::Caller::Principal { id:"reader".into(), access:serde_json::from_value(json!({"scopes":["sessions:read","sessions:write"],"grants":{"models":{"kind":"all"},"recipes":{"kind":"all"},"workspaces":{"kind":"all"}}})).unwrap() };
+        let reader = armillaryHost::Caller::Principal { keyId: None, id:"reader".into(), access:serde_json::from_value(json!({"scopes":["sessions:read","sessions:write"],"grants":{"models":{"kind":"all"},"recipes":{"kind":"all"},"workspaces":{"kind":"all"}}})).unwrap() };
         assert_eq!(
             host.startRun(&reader, &session, "trial", request.clone())
                 .await

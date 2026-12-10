@@ -21,7 +21,7 @@ pub struct ResponsesDriver {
     pub transport: Arc<HttpTransport>,
     pub responses: Arc<NativeResponses>,
 }
-fn assemble(parameterPlan: ParameterPlan) -> Result<crate::parameters::ParameterLayer> {
+pub(super) fn assemble(parameterPlan: ParameterPlan) -> Result<crate::parameters::ParameterLayer> {
     let mut fields = json!({});
     let mut consumed = BTreeSet::new();
     for (name, value) in &parameterPlan.adapterParameters {
@@ -140,9 +140,13 @@ fn inputPart(reference: &armillaryProtocol::ArtifactRef, media: &media::Media) -
         json!({"type":"input_image","image_url":url})
     })
 }
-fn validateHistory(context: &InferenceContext<'_>, messages: &[Message]) -> Result<()> {
+pub(super) fn validateResponsesHistory(
+    format: &str,
+    context: &InferenceContext<'_>,
+    messages: &[Message],
+) -> Result<()> {
     for message in messages {
-        if !armillaryCore::native::validateReplay(context, message, FORMAT)? {
+        if !armillaryCore::native::validateReplay(context, message, format)? {
             neutral(message, &media::Media::default())?;
         }
     }
@@ -195,111 +199,19 @@ impl NativeApi for ResponsesDriver {
         remaining: u64,
         context: Option<&InferenceContext<'_>>,
     ) -> Result<EffectiveRequest> {
-        self.validateInstance(instance)?;
-        let mut resolved =
-            crate::recipes::resolve(&self.manifest(), instance, binding, controls, assemble)?;
-        let hosted = super::responsesTools::declarations(
+        prepare(
+            self,
+            instance,
             binding,
             controls,
-            &mut resolved.parameters,
+            tools,
+            remaining,
             context,
-        )?;
-        let background = binding
-            .recipe
-            .as_ref()
-            .is_some_and(|recipe| recipe.profile == "background");
-        if background
-            && resolved
-                .query
-                .iter()
-                .any(|query| matches!(query.name.as_str(), "stream" | "starting_after"))
-        {
-            return Err(Fault::new(
-                "model.parameterOwned",
-                "Background stream cursor and mode belong to the Runtime",
-            ));
-        }
-        let parameters = &resolved.parameters;
-        for field in [
-            "model",
-            "input",
-            "tools",
-            "instructions",
-            "prompt",
-            "conversation",
-            "previous_response_id",
-        ] {
-            if parameters.get(field).is_some() {
-                return Err(Fault::new(
-                    "model.parameterOwned",
-                    "Responses history, prompts, identity and tools belong to the Runtime",
-                )
-                .param("path", field));
-            }
-        }
-        if parameters
-            .get("stream")
-            .is_some_and(|value| !value.is_boolean())
-        {
-            return Err(Fault::new("model.parameter", "stream must be boolean"));
-        }
-        if let Some(choice) = parameters.get("tool_choice") {
-            let valid = match choice {
-                Value::String(value) => ["auto", "none", "required"].contains(&value.as_str()),
-                Value::Object(_) if choice["type"] == "function" => choice["name"]
-                    .as_str()
-                    .is_some_and(|name| tools.iter().any(|tool| tool.name == name)),
-                Value::Object(_) => choice["type"]
-                    .as_str()
-                    .is_some_and(|kind| hosted.iter().any(|tool| tool["type"] == kind)),
-                _ => false,
-            };
-            if !valid {
-                return Err(Fault::new(
-                    "model.toolAuthority",
-                    "Responses tool choice is outside the supplied tools",
-                ));
-            }
-        }
-        let stream = streamParameter(parameters);
-        let mut definitions = toolDefinitions(tools).as_array().expect("array").clone();
-        definitions.extend(hosted);
-        let mut constraints = vec![
-            FieldConstraint {
-                pointer: "/stream",
-                value: stream,
-            },
-            FieldConstraint {
-                pointer: "/background",
-                value: json!(background),
-            },
-        ];
-        let schema = schemaConstraints(self, context)?;
-        for (pointer, value) in &schema {
-            constraints.push(FieldConstraint {
-                pointer,
-                value: value.clone(),
-            });
-        }
-        let request = resolved.finish(
-            json!({"model":binding.providerModel,"input":[],"tools":definitions}),
-            &constraints,
-            OutputBudget {
-                pointer: "/max_output_tokens",
-                maximum: binding.maxOutputTokens,
-                remaining,
-            },
-        )?;
-        if !request.betas.is_empty() {
-            return Err(Fault::new(
-                "model.parameter",
-                "Unexpected Responses beta requirements",
-            ));
-        }
-        Ok(request)
+            vec![],
+        )
     }
     fn validateHistory(&self, context: &InferenceContext<'_>, messages: &[Message]) -> Result<()> {
-        validateHistory(context, messages)
+        validateResponsesHistory(FORMAT, context, messages)
     }
     async fn encode(
         &self,
@@ -307,21 +219,7 @@ impl NativeApi for ResponsesDriver {
         messages: &[Message],
         request: &mut EffectiveRequest,
     ) -> Result<()> {
-        let media =
-            media::Media::load(context, &self.responses, messages, Self::MEDIA, true).await?;
-        let mut items = history::prefix(context)?;
-        for message in messages {
-            if let Some(payload) = self.responses.replay(context, message, FORMAT).await? {
-                let output = payload.continuation["output"]
-                    .as_array()
-                    .ok_or_else(|| error("Responses continuation has no output items"))?;
-                items.extend(output.iter().cloned());
-            } else {
-                items.extend(neutral(message, &media)?);
-            }
-        }
-        request.body["input"] = json!(items);
-        Ok(())
+        encode(self, context, messages, request).await
     }
     /// `responses/input_tokens` with the fields it accepts.
     async fn measure(
@@ -366,48 +264,14 @@ impl NativeApi for ResponsesDriver {
         if request.body["background"] == true {
             return self.createBackground(context, request, sink).await;
         }
-        sink.emit("extension.model.request", request.evidence.clone())
-            .await?;
-        let endpoint = crate::apiUrl(&context.instance.endpoint, "responses");
-        let streaming = request.body["stream"] == true;
-        let wait = inferenceWait(streaming, &request);
-        let response = super::request(&self.transport, context, &endpoint, &request, wait).await?;
-        if !response.status().is_success() {
-            return Err(crate::transport::responseFailure(
-                &response,
-                REFUSALS,
-                "model.http",
-                "Responses endpoint rejected the request",
-            ));
-        }
-        let mut parser = super::responsesStream::Responses::new(&request.body["tools"]);
-        if streaming {
-            let mut frames = Frames::new(context, response, parser.frameLimit());
-            while !parser.done() {
-                let Some(events) = frames.next().await? else {
-                    break;
-                };
-                for event in events {
-                    parser.event(event, sink).await?;
-                }
-            }
-        } else {
-            parser
-                .response(Wire::new(context, response).text().await?, sink)
-                .await?;
-        }
-        let (mut message, outputTokens, payload) = parser.finish()?;
-        super::responsesTools::publishMedia(&self.responses, context, &mut message, &payload)
-            .await?;
-        let message = self
-            .responses
-            .capture(context, message, FORMAT, &payload)
-            .await?;
-        Ok(ModelOutput {
-            message,
-            outputTokens,
-        }
-        .into())
+        send(
+            self,
+            context,
+            &crate::apiUrl(&context.instance.endpoint, "responses"),
+            request,
+            sink,
+        )
+        .await
     }
     async fn probe(&self, instance: &BackendInstance) -> Result<Value> {
         self.transport.probe(instance).await
@@ -424,4 +288,185 @@ impl NativeApi for ResponsesDriver {
         self.operationRequest(context, operation, tools, remaining, events, cancel)
             .await
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn prepare<T: NativeApi>(
+    api: &T,
+    instance: &BackendInstance,
+    binding: &ModelBinding,
+    controls: Option<&ControlValues>,
+    tools: &[ToolSpec],
+    remaining: u64,
+    context: Option<&InferenceContext<'_>>,
+    extraConstraints: Vec<FieldConstraint<'_>>,
+) -> Result<EffectiveRequest> {
+    api.validateInstance(instance)?;
+    let mut resolved =
+        crate::recipes::resolve(&api.manifest(), instance, binding, controls, assemble)?;
+    let hosted =
+        super::responsesTools::declarations(binding, controls, &mut resolved.parameters, context)?;
+    let background = binding
+        .recipe
+        .as_ref()
+        .is_some_and(|recipe| recipe.profile == "background");
+    if background
+        && resolved
+            .query
+            .iter()
+            .any(|query| matches!(query.name.as_str(), "stream" | "starting_after"))
+    {
+        return Err(Fault::new(
+            "model.parameterOwned",
+            "Background stream cursor and mode belong to the Runtime",
+        ));
+    }
+    let parameters = &resolved.parameters;
+    for field in [
+        "model",
+        "input",
+        "tools",
+        "instructions",
+        "prompt",
+        "conversation",
+        "previous_response_id",
+    ] {
+        if parameters.get(field).is_some() {
+            return Err(Fault::new(
+                "model.parameterOwned",
+                "Responses history, prompts, identity and tools belong to the Runtime",
+            )
+            .param("path", field));
+        }
+    }
+    if parameters
+        .get("stream")
+        .is_some_and(|value| !value.is_boolean())
+    {
+        return Err(Fault::new("model.parameter", "stream must be boolean"));
+    }
+    if let Some(choice) = parameters.get("tool_choice") {
+        let valid = match choice {
+            Value::String(value) => ["auto", "none", "required"].contains(&value.as_str()),
+            Value::Object(_) if choice["type"] == "function" => choice["name"]
+                .as_str()
+                .is_some_and(|name| tools.iter().any(|tool| tool.name == name)),
+            Value::Object(_) => choice["type"]
+                .as_str()
+                .is_some_and(|kind| hosted.iter().any(|tool| tool["type"] == kind)),
+            _ => false,
+        };
+        if !valid {
+            return Err(Fault::new(
+                "model.toolAuthority",
+                "Responses tool choice is outside the supplied tools",
+            ));
+        }
+    }
+    let stream = streamParameter(parameters);
+    let mut definitions = toolDefinitions(tools).as_array().expect("array").clone();
+    definitions.extend(hosted);
+    let mut constraints = vec![FieldConstraint {
+        pointer: "/stream",
+        value: stream,
+    }];
+    if T::PROFILES.contains(&"background") {
+        constraints.push(FieldConstraint {
+            pointer: "/background",
+            value: json!(background),
+        });
+    } else if parameters.get("background").is_some() {
+        return Err(Fault::new(
+            "model.profileUnsupported",
+            "Background execution is unsupported",
+        ));
+    }
+    constraints.extend(extraConstraints);
+    let schema = schemaConstraints(api, context)?;
+    for (pointer, value) in &schema {
+        constraints.push(FieldConstraint {
+            pointer,
+            value: value.clone(),
+        });
+    }
+    let request = resolved.finish(
+        json!({"model":binding.providerModel,"input":[],"tools":definitions}),
+        &constraints,
+        OutputBudget {
+            pointer: "/max_output_tokens",
+            maximum: binding.maxOutputTokens,
+            remaining,
+        },
+    )?;
+    if !request.betas.is_empty() {
+        return Err(Fault::new(
+            "model.parameter",
+            "Unexpected Responses beta requirements",
+        ));
+    }
+    Ok(request)
+}
+pub(super) async fn encode<T: NativeApi>(
+    api: &T,
+    context: &InferenceContext<'_>,
+    messages: &[Message],
+    request: &mut EffectiveRequest,
+) -> Result<()> {
+    let media = media::Media::load(context, api.responses(), messages, T::MEDIA, true).await?;
+    let mut items = history::prefix(context)?;
+    for message in messages {
+        if let Some(payload) = api.responses().replay(context, message, T::FORMAT).await? {
+            let output = payload.continuation["output"]
+                .as_array()
+                .ok_or_else(|| error("Responses continuation has no output items"))?;
+            items.extend(output.iter().cloned());
+        } else {
+            items.extend(neutral(message, &media)?);
+        }
+    }
+    request.body["input"] = json!(items);
+    Ok(())
+}
+pub(super) async fn send<T: NativeApi>(
+    api: &T,
+    context: &InferenceContext<'_>,
+    endpoint: &str,
+    request: EffectiveRequest,
+    sink: &dyn EventSink,
+) -> Result<ModelOutcome> {
+    sink.emit("extension.model.request", request.evidence.clone())
+        .await?;
+    let streaming = request.body["stream"] == true;
+    let wait = inferenceWait(streaming, &request);
+    let response = super::request(api.transport(), context, endpoint, &request, wait).await?;
+    if !response.status().is_success() {
+        return Err(api.responseError(response).await);
+    }
+    let mut parser = super::responsesStream::Responses::new(&request.body["tools"]);
+    if streaming {
+        let mut frames = Frames::new(context, response, parser.frameLimit());
+        while !parser.done() {
+            let Some(events) = frames.next().await? else {
+                break;
+            };
+            for event in events {
+                parser.event(event, sink).await?;
+            }
+        }
+    } else {
+        parser
+            .response(Wire::new(context, response).text().await?, sink)
+            .await?;
+    }
+    let (mut message, outputTokens, payload) = parser.finish()?;
+    super::responsesTools::publishMedia(api.responses(), context, &mut message, &payload).await?;
+    let message = api
+        .responses()
+        .capture(context, message, T::FORMAT, &payload)
+        .await?;
+    Ok(ModelOutput {
+        message,
+        outputTokens,
+    }
+    .into())
 }

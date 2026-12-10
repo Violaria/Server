@@ -1,3 +1,5 @@
+#[path = "support/modelRoutes.rs"]
+mod modelRoutes;
 use armillaryHost::{Host, HostConfig, HostExtensions};
 use armillaryProtocol::*;
 use serde_json::{Value, json};
@@ -30,15 +32,22 @@ async fn seed(host: &Host) {
         ("searchRecipes", searchRecipe()),
         (
             "recipes",
-            json!({"id":"agent","revision":1,"modelBinding":{"id":"brain","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":[],"requireApproval":[]},"budget":{"maxTurns":4,"maxOutputTokens":4096,"timeoutSeconds":20}}),
+            json!({"id":"agent","revision":1,"modelRoute":{"id":"brain","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":[],"requireApproval":[]},"budget":{"maxTurns":4,"maxOutputTokens":4096,"timeoutSeconds":20}}),
         ),
     ] {
-        host.publishConfig(kind, 0, body).await.unwrap();
+        if kind == "recipes" {
+            crate::modelRoutes::single(&host.store, "brain", 1).await;
+        }
+        host.publishConfig(&armillaryHost::Caller::LocalOwner, kind, 0, body)
+            .await
+            .unwrap();
     }
     let mut recipe = host.config("recipes", "agent", 1).await.unwrap();
     recipe["revision"] = json!(2);
     recipe["research"] = json!({"search":{"web":{"id":"search","revision":1}},"fetchScope":{"id":"lan-scope","revision":1},"budget":{"maxRequests":4,"maxTotalBytes":16384}});
-    host.publishConfig("recipes", 1, recipe).await.unwrap();
+    host.publishConfig(&armillaryHost::Caller::LocalOwner, "recipes", 1, recipe)
+        .await
+        .unwrap();
 }
 async fn session(host: &Host, revision: u64) -> SessionView {
     host.createSession(
@@ -89,7 +98,9 @@ async fn researchBindingsFreezeFullClosureAndLeaveHistoricalSessionsUnchanged() 
     let mut next = searchRecipe();
     next["revision"] = json!(2);
     next["nativeParameters"]["query"]["engines"] = json!("duckduckgo");
-    host.publishConfig("searchRecipes", 1, next).await.unwrap();
+    host.publishConfig(&armillaryHost::Caller::LocalOwner, "searchRecipes", 1, next)
+        .await
+        .unwrap();
     assert_eq!(
         host.store.sessionSnapshot(&current.id).await.unwrap(),
         snapshot
@@ -118,7 +129,7 @@ async fn researchPublicationRejectsMissingAuthorityAndCredentialOverridesWithout
     let mut bad = scope();
     bad["egressRef"] = json!("missing");
     assert_eq!(
-        host.publishConfig("researchScopes", 0, bad)
+        host.publishConfig(&armillaryHost::Caller::LocalOwner, "researchScopes", 0, bad)
             .await
             .unwrap_err()
             .code,
@@ -127,49 +138,74 @@ async fn researchPublicationRejectsMissingAuthorityAndCredentialOverridesWithout
     let mut bad = scope();
     bad["allowedOrigins"] = json!(["http://127.0.0.1:9888/private"]);
     assert_eq!(
-        host.publishConfig("researchScopes", 0, bad)
+        host.publishConfig(&armillaryHost::Caller::LocalOwner, "researchScopes", 0, bad)
             .await
             .unwrap_err()
             .code,
         "research.scope"
     );
-    host.publishConfig("researchScopes", 0, scope())
-        .await
-        .unwrap();
+    host.publishConfig(
+        &armillaryHost::Caller::LocalOwner,
+        "researchScopes",
+        0,
+        scope(),
+    )
+    .await
+    .unwrap();
     let mut bad = instance();
     bad["provider"] = json!("retiredBing");
     assert_eq!(
-        host.publishConfig("searchInstances", 0, bad)
-            .await
-            .unwrap_err()
-            .code,
+        host.publishConfig(
+            &armillaryHost::Caller::LocalOwner,
+            "searchInstances",
+            0,
+            bad
+        )
+        .await
+        .unwrap_err()
+        .code,
         "research.providerMissing"
     );
     let mut bad = instance();
     bad["secretRef"] = json!("missing");
     assert_eq!(
-        host.publishConfig("searchInstances", 0, bad)
-            .await
-            .unwrap_err()
-            .code,
+        host.publishConfig(
+            &armillaryHost::Caller::LocalOwner,
+            "searchInstances",
+            0,
+            bad
+        )
+        .await
+        .unwrap_err()
+        .code,
         "research.credential"
     );
     let mut bad = instance();
     bad["endpoint"] = json!("http://127.0.0.1:9889/search");
     assert_eq!(
-        host.publishConfig("searchInstances", 0, bad)
-            .await
-            .unwrap_err()
-            .code,
+        host.publishConfig(
+            &armillaryHost::Caller::LocalOwner,
+            "searchInstances",
+            0,
+            bad
+        )
+        .await
+        .unwrap_err()
+        .code,
         "research.destination"
     );
-    host.publishConfig("searchInstances", 0, instance())
-        .await
-        .unwrap();
+    host.publishConfig(
+        &armillaryHost::Caller::LocalOwner,
+        "searchInstances",
+        0,
+        instance(),
+    )
+    .await
+    .unwrap();
     let mut bad = searchRecipe();
     bad["allowedOverrides"] = json!(["/headers/authorization"]);
     assert_eq!(
-        host.publishConfig("searchRecipes", 0, bad)
+        host.publishConfig(&armillaryHost::Caller::LocalOwner, "searchRecipes", 0, bad)
             .await
             .unwrap_err()
             .code,
@@ -178,7 +214,7 @@ async fn researchPublicationRejectsMissingAuthorityAndCredentialOverridesWithout
     let mut bad = searchRecipe();
     bad["nativeParameters"]["query"]["safesearch"] = json!(9);
     assert_eq!(
-        host.publishConfig("searchRecipes", 0, bad)
+        host.publishConfig(&armillaryHost::Caller::LocalOwner, "searchRecipes", 0, bad)
             .await
             .unwrap_err()
             .code,

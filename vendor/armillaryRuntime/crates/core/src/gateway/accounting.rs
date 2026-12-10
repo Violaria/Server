@@ -104,7 +104,14 @@ fn currencyCost(
         if coverage > 1 {
             return Err(invalid("Price lines overlap included usage"));
         }
-        if coverage == 0 {
+        // A reported zero incurs no cost even when this currency has no price for its tier.
+        let knownZero = quantity.provenance == GatewayUsageProvenance::Reported
+            && quantity
+                .quantity
+                .as_deref()
+                .and_then(|value| value.parse::<Amount>().ok())
+                == Some(Amount::ZERO);
+        if coverage == 0 && !knownZero {
             missing.insert(quantity.metric.clone());
         }
     }

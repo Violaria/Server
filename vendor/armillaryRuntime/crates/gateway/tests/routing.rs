@@ -5,7 +5,7 @@ use armillaryStore::Store;
 use serde_json::{Value, json};
 
 fn snapshot(strategy: &str) -> GatewayRouteSnapshot {
-    let policy = json!({"id":"local","revision":1,"maximumLocality":"local","retry":{"maxAttempts":1,"allowFallback":false},"maxQueueMs":1000,"maxQueued":16});
+    let policy = json!({"id":"local","revision":1,"retry":{"maxAttempts":1,"allowFallback":false},"maxQueueMs":1000,"maxQueued":16});
     let mut candidates = Vec::new();
     let mut targets = Vec::new();
     for (id, weight, priority) in [("a", 2, 1), ("b", 1, 0)] {
@@ -13,7 +13,7 @@ fn snapshot(strategy: &str) -> GatewayRouteSnapshot {
         let binding = json!({"id":id,"revision":1,"instance":reference,"providerModel":"same-model","contextTokens":32768,"maxOutputTokens":1024,"capabilities":["chat"],"parameters":{"native_extension":{"opaque":true}},"recipe":{"version":"1","profile":"agent"}});
         let instance = json!({"id":id,"revision":1,"driver":"vLLM","endpoint":"http://127.0.0.1:8000","secretRef":id,"resourceGroup":"shared-gpu","maxConcurrency":1,"parameters":{"contextMeter":"utf8Estimate"}});
         candidates.push(json!({"id":id,"target":{"kind":"model","reference":reference},"weight":weight,"priority":priority}));
-        targets.push(json!({"id":id,"kind":"model","model":{"binding":binding,"instance":instance},"driverDigest":"a".repeat(64),"instancePolicy":{"id":id,"revision":1,"instance":reference,"enabled":true,"locality":"local"}}));
+        targets.push(json!({"id":id,"kind":"model","model":{"binding":binding,"instance":instance},"driverDigest":"a".repeat(64),"instancePolicy":{"id":id,"revision":1,"instance":reference,"enabled":true}}));
     }
     serde_json::from_value(json!({"route":{"id":"main","revision":1,"enabled":true,"aliases":["brain"],"strategy":strategy,"policy":{"id":"local","revision":1},"requirements":{"capabilities":["chat"],"profiles":[],"continuationFormats":[]},"candidates":candidates},"policy":policy,"targets":targets})).unwrap()
 }
@@ -97,11 +97,11 @@ fn candidateRefusalsDoNotCreateAnUnlistedFallback() {
         Some(GatewayRejection::Continuation)
     );
     if let GatewayFrozenTarget::Model(target) = &mut snapshot.targets[0] {
-        target.instancePolicy.locality = GatewayLocality::External;
+        target.instancePolicy.enabled = false;
     }
     let error = select(&snapshot, 0, &admissions).unwrap_err();
     assert_eq!(error.code, "gateway.noAdmissibleTarget");
-    assert_eq!(error.params["candidates"][0]["reason"], "locality");
+    assert_eq!(error.params["candidates"][0]["reason"], "disabled");
 }
 
 #[test]

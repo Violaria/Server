@@ -13,6 +13,8 @@ pub(crate) enum Rewrite {
     /// and Run `modelOverrides` give way to controls; an artifact's
     /// `ownerSessionId` becomes its `owner`.
     ClientApi,
+    /// Gateway policies no longer tell local instances from hosted ones.
+    GatewayLocality,
 }
 
 impl Rewrite {
@@ -26,12 +28,20 @@ impl Rewrite {
                 "\"modelOverrides\"",
                 "\"ownerSessionId\"",
             ],
+            Rewrite::GatewayLocality => &["\"locality\":", "\"maximumLocality\":"],
         }
     }
     /// Changes one object in place; true when it changed.
     fn object(self, fields: &mut serde_json::Map<String, Value>) -> bool {
         match self {
             Rewrite::None => false,
+            Rewrite::GatewayLocality => {
+                let policy = fields.remove("maximumLocality").is_some();
+                // An instance policy names its instance.
+                let instance =
+                    fields.contains_key("instance") && fields.remove("locality").is_some();
+                policy || instance
+            }
             Rewrite::ClientApi => {
                 let mut changed = false;
                 let binding = [

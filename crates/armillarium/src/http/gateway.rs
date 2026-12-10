@@ -1,6 +1,7 @@
 use super::*;
 
 pub(crate) async fn gatewayOperation(
+    Extension(caller): Extension<armillaryHost::Caller>,
     State(service): State<Arc<Service>>,
     Extension(FamilyOperation(operation)): Extension<FamilyOperation>,
     body: Body,
@@ -8,7 +9,7 @@ pub(crate) async fn gatewayOperation(
     Ok(Json(
         service
             .host
-            .gatewayOperation(operation, document(body)?)
+            .gatewayOperation(&caller, operation, document(body)?)
             .await?,
     ))
 }

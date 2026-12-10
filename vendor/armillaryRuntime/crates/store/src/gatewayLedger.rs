@@ -410,7 +410,7 @@ impl GatewayLedger for Store {
             }
             return decode(row.get("body"));
         }
-        execution::authorize(&mut transaction, &spec.intent).await?;
+        execution::authorizeCall(&mut transaction, spec).await?;
         let ordinal = if let Some(snapshot) = &spec.route {
             validatePublishedRoute(&mut transaction, snapshot).await?;
             if let Some(id) = &spec.selectionId {
@@ -490,7 +490,7 @@ impl GatewayLedger for Store {
         let call = callTransaction(&mut transaction, &decision.callId).await?;
         validateDecision(&call, decision)?;
         selection::validateChoice(&mut transaction, &call, decision).await?;
-        execution::authorize(&mut transaction, &call.spec.intent).await?;
+        execution::authorizeCall(&mut transaction, &call.spec).await?;
         execution::checkWorkspace(&mut transaction, &call).await?;
         currentTarget(&mut transaction, decision).await?;
         let number = retry::admit(&mut transaction, &call, decision).await?;
@@ -517,6 +517,7 @@ impl GatewayLedger for Store {
             createdAtUnixMs: decision.decidedAtUnixMs,
             dispatchedAtUnixMs: None,
             streamStartedAtUnixMs: None,
+            remoteCapabilityId: None,
             settledAtUnixMs: None,
             usage: None,
             costs: None,
@@ -565,7 +566,7 @@ impl GatewayLedger for Store {
             return Err(invalid("Invalid dispatch timestamp"));
         }
         let call = callTransaction(&mut transaction, &attempt.callId).await?;
-        execution::authorize(&mut transaction, &call.spec.intent).await?;
+        execution::authorizeCall(&mut transaction, &call.spec).await?;
         execution::checkWorkspace(&mut transaction, &call).await?;
         currentTarget(&mut transaction, &attempt.decision).await?;
         let budget = admittedReservation(&attempt);
@@ -580,6 +581,50 @@ impl GatewayLedger for Store {
         transaction.commit().await.map_err(database)?;
         Ok(true)
     }
+    async fn checkpointCapability(&self, id: &str, remoteId: &str) -> Result<()> {
+        if remoteId.is_empty() || remoteId.len() > 256 || remoteId.chars().any(char::is_control) {
+            return Err(invalid("Invalid remote capability task ID"));
+        }
+        let mut tx = self
+            .write
+            .beginImmediate(&self.pool)
+            .await
+            .map_err(database)?;
+        let mut attempt = attemptTransaction(&mut tx, id).await?;
+        let call = callTransaction(&mut tx, &attempt.callId).await?;
+        if call.spec.intent.purpose != GatewayPurpose::Capability
+            || attempt.state != GatewayAttemptState::Dispatched
+            || attempt
+                .remoteCapabilityId
+                .as_deref()
+                .is_some_and(|prior| prior != remoteId)
+        {
+            return Err(invalid("Remote receipt conflicts with its attempt"));
+        }
+        attempt.remoteCapabilityId = Some(remoteId.to_owned());
+        saveAttempt(&mut tx, &attempt).await?;
+        tx.commit().await.map_err(database)?;
+        Ok(())
+    }
+    async fn checkCapabilityRetrieval(&self, id: &str) -> Result<()> {
+        let mut tx = self.pool.begin().await.map_err(database)?;
+        let attempt = attemptTransaction(&mut tx, id).await?;
+        let call = callTransaction(&mut tx, &attempt.callId).await?;
+        if call.spec.intent.purpose != GatewayPurpose::Capability
+            || attempt.remoteCapabilityId.is_none()
+            || !matches!(
+                attempt.state,
+                GatewayAttemptState::Dispatched | GatewayAttemptState::Uncertain
+            )
+        {
+            return Err(invalid(
+                "Attempt does not have a retrievable capability task",
+            ));
+        }
+        execution::authorizeCall(&mut tx, &call.spec).await?;
+        execution::checkWorkspace(&mut tx, &call).await?;
+        currentTarget(&mut tx, &attempt.decision).await
+    }
     async fn checkGatewayDispatch(&self, id: &str) -> Result<()> {
         let mut transaction = self.pool.begin().await.map_err(database)?;
         let attempt = attemptTransaction(&mut transaction, id).await?;
@@ -590,7 +635,7 @@ impl GatewayLedger for Store {
             ));
         }
         let call = callTransaction(&mut transaction, &attempt.callId).await?;
-        execution::authorize(&mut transaction, &call.spec.intent).await?;
+        execution::authorizeCall(&mut transaction, &call.spec).await?;
         execution::checkWorkspace(&mut transaction, &call).await?;
         operationContext::check(&mut transaction, &call, &attempt).await?;
         let budget = admittedReservation(&attempt);
@@ -901,6 +946,7 @@ pub(crate) async fn authorizeDispatch(
             requestDigest: "0".repeat(64),
             createdAtUnixMs: 0,
         },
+        None,
     )
     .await
 }
@@ -947,8 +993,12 @@ impl Store {
         &self,
         instance: &VersionRef,
         models: Vec<String>,
+        details: Option<
+            std::collections::BTreeMap<String, armillaryProtocol::GatewayDiscoveredModel>,
+        >,
+        capabilities: Option<Value>,
         timestamp: u64,
     ) -> Result<()> {
-        health::recordModels(self, instance, models, timestamp).await
+        health::recordModels(self, instance, models, details, capabilities, timestamp).await
     }
 }

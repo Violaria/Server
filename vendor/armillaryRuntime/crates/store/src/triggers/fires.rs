@@ -49,13 +49,17 @@ impl Store {
     }
     /// Pending occurrences in admission order, keyed by fire ID.
     pub async fn pendingTriggerFires(&self) -> Result<Vec<ScanRow<PendingTriggerFire>>> {
-        let rows=sqlx::query("SELECT f.*,d.body,d.dependencyDigest FROM triggerFires f JOIN triggerDefinitions d ON d.triggerId=f.triggerId AND d.revision=f.revision WHERE f.state='pending' ORDER BY f.ordinal LIMIT 64").fetch_all(&self.pool).await.map_err(database)?;
+        let rows=sqlx::query("SELECT f.*,d.body,d.dependencyDigest,d.publisher FROM triggerFires f JOIN triggerDefinitions d ON d.triggerId=f.triggerId AND d.revision=f.revision WHERE f.state='pending' ORDER BY f.ordinal LIMIT 64").fetch_all(&self.pool).await.map_err(database)?;
         Ok(rows
             .iter()
             .map(|row| ScanRow {
                 key: row.get("id"),
                 record: (|| {
                     Ok(PendingTriggerFire {
+                        publisher: row
+                            .get::<Option<&str>, _>("publisher")
+                            .map(decode)
+                            .transpose()?,
                         view: fireView(row)?,
                         definition: decode(row.get("body"))?,
                         dependencyDigest: row.get("dependencyDigest"),
@@ -90,12 +94,18 @@ impl Store {
         {
             return Err(conflict());
         }
+        let publisher = fire.publisher.as_ref().ok_or_else(|| {
+            Fault::new(
+                "trigger.invalid",
+                "Republish this trigger to bind its execution authority",
+            )
+        })?;
         let key = &fire.sessionKey;
-        sqlx::query("INSERT INTO sessions(id,state,workspaceId,snapshot,principalId) VALUES(?,'active',?,?,(SELECT principalId FROM triggers WHERE id=?))")
+        sqlx::query("INSERT INTO sessions(id,state,workspaceId,snapshot,principalId) VALUES(?,'active',?,?,?)")
             .bind(key)
             .bind(&fire.definition.workspaceId)
             .bind(encode(snapshot)?)
-            .bind(&fire.definition.id)
+            .bind(publisher.principalId())
             .execute(&mut **transaction)
             .await
             .map_err(database)?;

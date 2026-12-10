@@ -1,5 +1,7 @@
 //! Hooks of local plugins: what each decision does to a Run, what a failing
 //! hook does, which tools and Workspaces a hook covers, and what is refused.
+#[path = "support/modelRoutes.rs"]
+mod modelRoutes;
 use armillaryCore::digest;
 use armillaryHost::{Caller, Fault, Host, HostConfig, HostExtensions};
 use armillaryProtocol::*;
@@ -147,10 +149,15 @@ impl Running {
             ),
             (
                 "recipes",
-                json!({"id":"agent","revision":1,"modelBinding":{"id":"brain","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["Read"],"requireApproval":[]},"budget":{"maxTurns":12,"maxOutputTokens":32768,"timeoutSeconds":60}}),
+                json!({"id":"agent","revision":1,"modelRoute":{"id":"brain","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["Read"],"requireApproval":[]},"budget":{"maxTurns":12,"maxOutputTokens":32768,"timeoutSeconds":60}}),
             ),
         ] {
-            host.publishConfig(kind, 0, body).await.unwrap();
+            if kind == "recipes" {
+                crate::modelRoutes::single(&host.store, "brain", 1).await;
+            }
+            host.publishConfig(&armillaryHost::Caller::LocalOwner, kind, 0, body)
+                .await
+                .unwrap();
         }
         Self {
             host,

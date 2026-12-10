@@ -10,9 +10,9 @@ impl GovernedModel {
         slot: &str,
     ) -> Result<SessionContext> {
         let context = request.context;
-        let Some(route) = routeFor(&context.snapshot) else {
-            return Ok(context.clone());
-        };
+        let route = routeFor(&context.snapshot).ok_or_else(|| {
+            Fault::new("gateway.modelRoute", "This model has no configured route")
+        })?;
         let authority = journal.inferenceAuthority()?;
         let anchor = version(
             &context.snapshot.binding.id,

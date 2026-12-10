@@ -77,3 +77,25 @@ pub(crate) async fn decideApproval(
         service.host.decide(&caller, &approval, &decision).await?,
     ))
 }
+pub(crate) async fn previewWorkflowSubmission(
+    Extension(caller): Extension<armillaryHost::Caller>,
+    State(service): State<Arc<Service>>,
+    RoutePath(session): RoutePath<String>,
+    body: Body,
+) -> Api<WorkflowSubmissionPreview> {
+    let selector = parse(body, "WorkflowRunInput")?;
+    Ok(Json(
+        service
+            .host
+            .previewWorkflowSubmission(&caller, &session, &selector)
+            .await?,
+    ))
+}
+
+pub(crate) async fn getRunEffect(
+    Extension(caller): Extension<armillaryHost::Caller>,
+    State(service): State<Arc<Service>>,
+    RoutePath((run, call)): RoutePath<(String, String)>,
+) -> Api<RunEffectReceipt> {
+    Ok(Json(service.host.runEffect(&caller, &run, &call).await?))
+}

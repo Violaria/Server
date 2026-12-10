@@ -8,6 +8,7 @@ mod history;
 mod hostedTools;
 mod media;
 mod ollama;
+mod providerTools;
 mod responses;
 mod responsesCreate;
 #[cfg(test)]
@@ -16,6 +17,7 @@ mod responsesOperations;
 mod responsesResume;
 mod responsesStream;
 mod responsesTools;
+pub(crate) mod seed;
 mod stream;
 mod tensorrt;
 mod vllm;
@@ -24,6 +26,7 @@ pub use deepseek::DeepSeekDriver;
 pub use gemini::GeminiDriver;
 pub use ollama::OllamaDriver;
 pub use responses::ResponsesDriver;
+pub use seed::SeedDriver;
 pub use tensorrt::TensorRtDriver;
 pub use vllm::VllmDriver;
 
@@ -49,7 +52,8 @@ pub fn builtIn(
         DeepSeekDriver,
         TensorRtDriver,
         GeminiDriver,
-        ResponsesDriver
+        ResponsesDriver,
+        SeedDriver
     ]
 }
 use crate::{HttpTransport, recipes::EffectiveRequest};
@@ -80,11 +84,17 @@ fn manifest(
     schema["required"] = json!(["contextMeter"]);
     let profiles: Vec<_> = ["agent"].iter().chain(profiles).collect();
     let capabilities: Vec<_> = ["chat", "tools", "reasoning"].iter().chain(media).collect();
-    serde_json::from_value(json!({"id":id,"family":family,"version":version,"protocol":protocol,
+    let catalog = crate::parameters::catalog()["apis"].get(id).map(|api| {
+        json!({
+        "id":id,"revision":"tabulariumBf1caa2@1","parameters":api["parameters"]})
+    });
+    let mut manifest: DriverManifest = serde_json::from_value(json!({"id":id,"family":family,"version":version,"protocol":protocol,
         "capabilities":capabilities,"remoteCancellation":false,
         "instanceParametersSchema":schema,"modelParametersSchema":{"type":"object","additionalProperties":true},
-        "modelRecipes":{"version":"1","profiles":profiles,"catalog":{
-            "id":id,"revision":"tabulariumBf1caa2@1","parameters":crate::parameters::catalog()["apis"][id]["parameters"]}}})).expect("native manifest")
+        "modelRecipes":{"version":"1","profiles":profiles,"catalog":catalog}})).expect("native manifest");
+    let tools = providerTools::offered(id);
+    manifest.nativeTools = (!tools.is_empty()).then_some(tools);
+    manifest
 }
 
 fn validateInstance(
@@ -252,13 +262,21 @@ fn estimate(
     effective: &EffectiveRequest,
     output: u64,
 ) -> Result<armillaryProtocol::ContextMeasurement> {
-    let bytes = armillaryCore::stableJson::toVec(&effective.body)
-        .map_err(|_| error("Cannot encode request"))?
-        .len() as u64;
-    let (payload, counted) = media::payloadMeasure(&effective.body);
-    let input = bytes - payload + counted;
-    // Same conservative byte estimate as the existing Runtime, explicitly selected.
+    let input = estimatedTokens(&effective.body)?;
     armillaryCore::context::measurement(context.binding, "utf8Estimate", input, None, output)
+}
+/// The tokens of a request no tokenizer counts, on the high side: three UTF-8
+/// bytes to a token, a digit to a token, and media by what it holds.
+pub(super) fn estimatedTokens(body: &Value) -> Result<u64> {
+    let text = armillaryCore::stableJson::toVec(body).map_err(|_| error("Cannot encode request"))?;
+    let (payload, counted) = media::payloadMeasure(body);
+    let rest = (text.len() as u64).saturating_sub(payload);
+    // With media in the body, its digits are mostly those of base64.
+    let digits = match payload {
+        0 => text.iter().filter(|byte| byte.is_ascii_digit()).count() as u64,
+        _ => 0,
+    };
+    Ok((rest - digits).div_ceil(3) + digits + counted)
 }
 
 /// The provider's own count of `body`, sent with the request's headers and key; `None` when

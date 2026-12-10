@@ -33,21 +33,30 @@ async fn setupInner(
     *evidence.responses.lock().await = Some(Arc::new(armillaryCore::native::NativeResponses::new(
         Arc::new(host.store.clone()),
     )));
-    host.publishConfig("instances",0,json!({"id":"main","revision":1,"driver":"fixtureMain","endpoint":"http://127.0.0.1:1","resourceGroup":"shared","maxConcurrency":1,"parameters":{}})).await.unwrap();
+    host.publishConfig(&armillaryHost::Caller::LocalOwner, "instances",0,json!({"id":"main","revision":1,"driver":"fixtureMain","endpoint":"http://127.0.0.1:1","resourceGroup":"shared","maxConcurrency":1,"parameters":{}})).await.unwrap();
     if let Some(answer) = answer {
-        host.publishConfig("instances",0,json!({"id":"judge","revision":1,"driver":"fixtureChild","endpoint":"http://127.0.0.1:1","resourceGroup":"shared","maxConcurrency":1,"parameters":{}})).await.unwrap();
-        host.publishConfig("bindings",0,json!({"id":"judge","revision":1,"instance":{"id":"judge","revision":1},"providerModel":"judge","contextTokens":32768,"maxOutputTokens":16,"capabilities":["chat"],"parameters":{"answer":answer},"recipe":{"version":"1","profile":"agent"}})).await.unwrap();
-        host.publishConfig("prompts",0,json!({"id":"judge","revision":1,"content":"External selector instructions.","variables":[]})).await.unwrap();
+        host.publishConfig(&armillaryHost::Caller::LocalOwner, "instances",0,json!({"id":"judge","revision":1,"driver":"fixtureChild","endpoint":"http://127.0.0.1:1","resourceGroup":"shared","maxConcurrency":1,"parameters":{}})).await.unwrap();
+        host.publishConfig(&armillaryHost::Caller::LocalOwner, "bindings",0,json!({"id":"judge","revision":1,"instance":{"id":"judge","revision":1},"providerModel":"judge","contextTokens":32768,"maxOutputTokens":16,"capabilities":["chat"],"parameters":{"answer":answer},"recipe":{"version":"1","profile":"agent"}})).await.unwrap();
+        host.publishConfig(&armillaryHost::Caller::LocalOwner, "prompts",0,json!({"id":"judge","revision":1,"content":"External selector instructions.","variables":[]})).await.unwrap();
     }
     let modelRecipe = if policy.is_null() {
         json!({"version":"1","profile":"background"})
     } else {
         json!({"version":"1","profile":"candidates","candidateSelection":policy})
     };
-    host.publishConfig("bindings",0,json!({"id":"main","revision":1,"instance":{"id":"main","revision":1},"providerModel":"main","contextTokens":32768,"maxOutputTokens":128,"capabilities":["chat"],"parameters":{},"recipe":modelRecipe})).await.unwrap();
-    host.publishConfig("agents",0,json!({"id":"helper","revision":1,"modelBinding":{"id":"main","revision":1},"prompt":{"mode":"none"},"tools":["Read"],"delegates":[],"budget":{"maxTurns":turns,"maxOutputTokens":tokens,"maxTokensPerTurn":128,"timeoutSeconds":30}})).await.unwrap();
-    host.publishConfig("workflows",0,json!({"id":"flow","revision":1,"inputSchema":{"type":"object"},"outputSchema":{},"nodes":[{"id":"review","kind":"agent","config":{"model":"reviewer","tools":["Read"],"maxTurns":turns,"maxOutputTokens":tokens.min(128),"maxTokensPerTurn":32},"input":"Read evidence.","dependsOn":[],"timeoutSeconds":30,"maxAttempts":if policy.is_null(){2}else{1}}],"output":{"$step":"review","pointer":""},"maxConcurrent":1,"timeoutSeconds":60})).await.unwrap();
-    host.publishConfig("recipes",0,json!({"id":"r","revision":1,"modelBinding":{"id":"main","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["Read","AgentStart","StartJob","GetJob","CancelJob"],"requireApproval":["StartJob"]},"budget":{"maxTurns":turns,"maxOutputTokens":tokens,"timeoutSeconds":30},"modelBindings":{"reviewer":{"id":"main","revision":1}},"workflowBindings":{"flow":{"id":"flow","revision":1}},"agents":{"bindings":{"helper":{"id":"helper","revision":1}},"maxAgents":4,"maxActiveExecutions":2,"maxDepth":2,"maxExecutions":8,"maxInboxMessages":8,"maxInboxBytes":16384,"maxTranscriptBytes":65536}})).await.unwrap();
+    host.publishConfig(&armillaryHost::Caller::LocalOwner, "bindings",0,json!({"id":"main","revision":1,"instance":{"id":"main","revision":1},"providerModel":"main","contextTokens":32768,"maxOutputTokens":128,"capabilities":["chat"],"parameters":{},"recipe":modelRecipe})).await.unwrap();
+    crate::modelRoutes::single(&host.store, "main", 1).await;
+    host.publishConfig(&armillaryHost::Caller::LocalOwner, "agents",0,json!({"id":"helper","revision":1,"modelRoute":{"id":"main","revision":1},"prompt":{"mode":"none"},"tools":["Read"],"delegates":[],"budget":{"maxTurns":turns,"maxOutputTokens":tokens,"maxTokensPerTurn":128,"timeoutSeconds":30}})).await.unwrap();
+    host.publishConfig(&armillaryHost::Caller::LocalOwner, "workflows",0,json!({"id":"flow","revision":1,"inputSchema":{"type":"object"},"outputSchema":{},"nodes":[{"id":"review","kind":"agent","config":{"model":"reviewer","tools":["Read"],"maxTurns":turns,"maxOutputTokens":tokens.min(128),"maxTokensPerTurn":32},"input":"Read evidence.","dependsOn":[],"timeoutSeconds":30,"maxAttempts":if policy.is_null(){2}else{1}}],"output":{"$step":"review","pointer":""},"maxConcurrent":1,"timeoutSeconds":60})).await.unwrap();
+    let mut modelRoutes =
+        vec![json!({"modelBinding":{"id":"main","revision":1},"route":{"id":"main","revision":1}})];
+    if answer.is_some() {
+        crate::modelRoutes::single(&host.store, "judge", 1).await;
+        modelRoutes.push(
+            json!({"modelBinding":{"id":"judge","revision":1},"route":{"id":"judge","revision":1}}),
+        );
+    }
+    host.publishConfig(&armillaryHost::Caller::LocalOwner, "recipes",0,json!({"id":"r","revision":1,"modelRoute":{"id":"main","revision":1},"prompts":{"system":{"mode":"none"}},"permissions":{"allowedTools":["Read","AgentStart","StartJob","GetJob","CancelJob"],"requireApproval":["StartJob"]},"budget":{"maxTurns":turns,"maxOutputTokens":tokens,"timeoutSeconds":30},"modelRoutes":modelRoutes,"modelBindings":{"reviewer":{"id":"main","revision":1}},"workflowBindings":{"flow":{"id":"flow","revision":1}},"agents":{"bindings":{"helper":{"id":"helper","revision":1}},"maxAgents":4,"maxActiveExecutions":2,"maxDepth":2,"maxExecutions":8,"maxInboxMessages":8,"maxInboxBytes":16384,"maxTranscriptBytes":65536}})).await.unwrap();
     let session = host
         .createSession(
             &armillaryHost::Caller::LocalOwner,

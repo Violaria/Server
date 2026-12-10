@@ -1068,3 +1068,129 @@ async fn backgroundProfilePreservesStreamStorageAndExtensionsButOwnsCursor() {
     );
     assert!(fixture.backend.requests.lock().await.is_empty());
 }
+
+#[tokio::test]
+async fn seedRegionalKeysDiscoveryAndStatelessToolReplay() {
+    use armillaryDrivers::{HttpTransport, native::SeedDriver};
+    use std::{collections::BTreeMap, sync::Arc};
+    let secretDir = tempfile::tempdir().unwrap();
+    let mut secrets = BTreeMap::new();
+    for name in ["first", "second"] {
+        let path = secretDir.path().join(name);
+        std::fs::write(&path, format!("fixture-{name}")).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        secrets.insert(name.to_owned(), path);
+    }
+    let transport = Arc::new(HttpTransport::new(secrets).unwrap());
+    let mut instances = Vec::new();
+    for name in ["first", "second"] {
+        let (mut f, _) = fixture().await;
+        let instance = &mut f.context.snapshot.instance;
+        instance.id = name.into();
+        instance.driver = "Seed".into();
+        instance.secretRef = Some(name.into());
+        instance.endpoint = instance.endpoint.replace("/prefix/v1", "/prefix/api/v3");
+        f.context.snapshot.binding.instance.id = name.into();
+        f.context.snapshot.binding.providerModel = format!("dola-seed-2-1-turbo-{name}");
+        let driver = SeedDriver {
+            transport: transport.clone(),
+            responses: f.driver.responses.clone(),
+        };
+        *f.backend.chat.lock().await=(200,json!({"object":"list","data":[{"api_supported":{"responses":true},"domain":"LLM","id":f.context.snapshot.binding.providerModel},{"api_supported":{"images/generations":true},"domain":"ImageGeneration","id":"dola-seedream-5-5-261028"},{"api_supported":{"contents/generations":true},"domain":"VideoGeneration","id":"dreamina-seedance-2-5-260628"}]}).to_string());
+        let roster = driver.probe(instance).await.unwrap();
+        assert_eq!(
+            roster["modelDetails"]["dola-seedream-5-5-261028"]["capabilities"],
+            json!(["image.generate"])
+        );
+        assert_eq!(
+            roster["modelDetails"]["dreamina-seedance-2-5-260628"]["capabilities"],
+            json!(["video.generate"])
+        );
+        *f.backend.chat.lock().await = (
+            404,
+            json!({"error":{"code":"ModelNotOpen","message":"account-specific details"}})
+                .to_string(),
+        );
+        let denied = driver.probe(instance).await.unwrap_err();
+        assert_eq!(denied.params["providerCode"], "ModelNotOpen");
+        assert!(!denied.message.contains("account-specific"));
+        *f.backend.chat.lock().await = (403, "{}".into());
+        assert!(driver.probe(instance).await.is_err());
+        {
+            let reqs = f.backend.requests.lock().await;
+            assert_eq!(reqs.len(), 3);
+            assert!(reqs.iter().all(|req| req["path"] == "/prefix/api/v3/models"
+                && req["authorization"] == format!("Bearer fixture-{name}")));
+        }
+        instances.push((f, driver));
+    }
+    let (mut first, driver) = instances.remove(0);
+    first.context.snapshot.binding.parameters = json!({"stream":true});
+    *first.backend.chat.lock().await = (
+        200,
+        stream(&[
+            json!({"type":"response.completed","sequence_number":0,"response":response(calls())}),
+        ]),
+    );
+    let sink = Sink::default();
+    let turn = driver
+        .inferMeasured(&first.context.inference(), &[], &[tool()], 64, &sink)
+        .await
+        .unwrap();
+    let (second, other) = instances.remove(0);
+    assert!(
+        other
+            .preflight(
+                &second.context.inference(),
+                std::slice::from_ref(&turn.message),
+                &[tool()],
+                64
+            )
+            .is_err()
+    );
+    first.context.snapshot.binding.parameters = json!({"stream":false});
+    let results:Message=serde_json::from_value(json!({"id":"tools","role":"tool","blocks":(["call1","call2"].map(|id|json!({"kind":"toolResult","toolResult":{"callId":id,"name":"Read","artifacts":[],"isError":false,"content":"read"}})))})).unwrap();
+    *first.backend.chat.lock().await = (200, response(json!([message()])).to_string());
+    driver
+        .inferMeasured(
+            &first.context.inference(),
+            &[turn.message, results],
+            &[tool()],
+            64,
+            &sink,
+        )
+        .await
+        .unwrap();
+    let requests = first.backend.requests.lock().await;
+    for request in &requests[3..] {
+        assert_eq!(request["path"], "/prefix/api/v3/responses");
+        assert_eq!(request["body"]["store"], false);
+        assert_eq!(
+            request["body"]["include"],
+            json!(["reasoning.encrypted_content"])
+        );
+        assert_eq!(request["authorization"], "Bearer fixture-first");
+    }
+    assert_eq!(
+        requests[4]["body"]["input"][0]["encrypted_content"],
+        "opaque-signature"
+    );
+    assert_eq!(requests[4]["body"]["input"][3]["call_id"], "call1");
+    assert_eq!(
+        requests[4]["body"]["input"][4]["type"],
+        "function_call_output"
+    );
+    assert_eq!(
+        sink.0
+            .lock()
+            .await
+            .iter()
+            .filter(|(kind, _)| kind == "usage")
+            .count(),
+        2
+    );
+}

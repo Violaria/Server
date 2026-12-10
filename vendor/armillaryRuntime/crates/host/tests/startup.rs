@@ -51,7 +51,12 @@ async fn metaAnnouncesTheRegisteredFeaturesAndLimitsOfThisHost() {
     let meta = host.meta();
     host.stop().await;
     assert_eq!(meta.supportedProtocols, ["2.0"]);
-    assert_eq!(meta.features.len(), 57);
+    let always: Vec<_> = armillaryProtocol::FEATURES
+        .iter()
+        .filter_map(|(name, when)| (*when == "always").then_some(*name))
+        .collect();
+    assert_eq!(meta.features, always);
+    assert!(meta.features.contains(&"workflowSubmissionPreview".into()));
     assert!(meta.features.contains(&"attentionView".into()));
     assert_eq!(meta.features[0], "jobNotices");
     assert_eq!(meta.features[37], "sessionInputQueue");

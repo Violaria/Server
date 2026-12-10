@@ -264,14 +264,6 @@ pub async fn resolveRoute(
     Ok(ResolvedRoute { route, source })
 }
 
-fn localityRank(value: &GatewayLocality) -> u8 {
-    match value {
-        GatewayLocality::Local => 0,
-        GatewayLocality::Lan => 1,
-        GatewayLocality::External => 2,
-    }
-}
-
 /// Admission results for *every* candidate. The dispatcher must provide current
 /// authorization, native, capacity, quota, health and resource checks before calling
 /// selection; this pure routine does not acquire permits or send provider requests.
@@ -327,8 +319,6 @@ pub fn selectTarget(
         let policy = instancePolicy(target);
         let rejection = if !policy.enabled {
             Some(GatewayRejection::Disabled)
-        } else if localityRank(&policy.locality) > localityRank(&snapshot.policy.maximumLocality) {
-            Some(GatewayRejection::Locality)
         } else {
             byId[candidate.id.as_str()].clone()
         };

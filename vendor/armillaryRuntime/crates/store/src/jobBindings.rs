@@ -204,8 +204,17 @@ impl Store {
                 "Job state or sequence does not admit input",
             ));
         }
-        sqlx::query("INSERT INTO jobInteractions(jobId,sequence,actor,preview) VALUES(?,?,?,?) ON CONFLICT(jobId) DO UPDATE SET sequence=excluded.sequence,actor=excluded.actor,preview=excluded.preview,receipt=NULL")
-            .bind(&plan.jobId).bind(sequence).bind(actor).bind(encoded).execute(&mut **transaction).await.map_err(database)?;
+        sqlx::query("INSERT INTO jobInteractions(jobId,sequence,actor,preview,directActor) VALUES(?,?,?,?,?) ON CONFLICT(jobId) DO UPDATE SET sequence=excluded.sequence,actor=excluded.actor,preview=excluded.preview,directActor=excluded.directActor,receipt=NULL")
+            .bind(&plan.jobId).bind(sequence).bind(actor).bind(encoded).bind(commandActor().as_ref().map(encode).transpose()?).execute(&mut **transaction).await.map_err(database)?;
+        eventTransaction(
+            &mut transaction,
+            session,
+            None,
+            None,
+            "extension.job.interactionRequested",
+            json!({"jobId":plan.jobId,"sequence":plan.request.sequence}),
+        )
+        .await?;
         transaction.commit().await.map_err(database)?;
         Ok(None)
     }

@@ -23,27 +23,44 @@ async fn summaryFixture(
     }
     let prompt = json!({"reference":{"id":"summary","revision":1},"sha256":digest(b"Summarize evidence."),"content":"Summarize evidence.","variables":{}});
     let snapshot: SessionSnapshot = serde_json::from_value(json!({
-        "recipe":{"id":"r","revision":1,"modelBinding":{"id":"main","revision":1},"prompts":{"system":{"mode":"none"},"compact":{"mode":"reference","reference":{"id":"summary","revision":1}},"compactChunk":{"mode":"reference","reference":{"id":"summary","revision":1}}},"permissions":{"allowedTools":[],"requireApproval":[]},"budget":{"maxTurns":if automatic {1} else {4},"maxOutputTokens":4096,"timeoutSeconds":60},"compaction":policy},
+        "recipe":{"id":"r","revision":1,"modelRoute":{"id":"main","revision":1},"prompts":{"system":{"mode":"none"},"compact":{"mode":"reference","reference":{"id":"summary","revision":1}},"compactChunk":{"mode":"reference","reference":{"id":"summary","revision":1}}},"permissions":{"allowedTools":[],"requireApproval":[]},"budget":{"maxTurns":if automatic {1} else {4},"maxOutputTokens":4096,"timeoutSeconds":60},"compaction":policy},
         "binding":{"id":"main","revision":1,"instance":{"id":"main","revision":1},"providerModel":"main","contextTokens":if chunked {1024} else {32768},"maxOutputTokens":128,"capabilities":["chat"],"parameters":{},"recipe":{"version":"1","profile":"background"}},
         "instance":{"id":"main","revision":1,"driver":"fixtureMain","endpoint":"http://127.0.0.1:1","resourceGroup":"shared","maxConcurrency":1,"parameters":{}},
         "prompts":{"compact":prompt,"compactChunk":prompt},"toolDefinitions":[]
     })).unwrap();
-    host.publishConfig("instances", 0, json!(snapshot.instance))
-        .await
-        .unwrap();
-    host.publishConfig("bindings", 0, json!(snapshot.binding))
-        .await
-        .unwrap();
     host.publishConfig(
+        &armillaryHost::Caller::LocalOwner,
+        "instances",
+        0,
+        json!(snapshot.instance),
+    )
+    .await
+    .unwrap();
+    host.publishConfig(
+        &armillaryHost::Caller::LocalOwner,
+        "bindings",
+        0,
+        json!(snapshot.binding),
+    )
+    .await
+    .unwrap();
+    host.publishConfig(
+        &armillaryHost::Caller::LocalOwner,
         "prompts",
         0,
         json!({"id":"summary","revision":1,"content":"Summarize evidence.","variables":[]}),
     )
     .await
     .unwrap();
-    host.publishConfig("recipes", 0, json!(snapshot.recipe))
-        .await
-        .unwrap();
+    crate::modelRoutes::single(&host.store, "main", 1).await;
+    host.publishConfig(
+        &armillaryHost::Caller::LocalOwner,
+        "recipes",
+        0,
+        json!(snapshot.recipe),
+    )
+    .await
+    .unwrap();
     let session = host
         .createSession(
             &armillaryHost::Caller::LocalOwner,

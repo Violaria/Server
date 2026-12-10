@@ -283,6 +283,27 @@ impl Host {
             ));
         }
         let mappings = recipeRoutes(&snapshot.recipe);
+        for anchor in &anchors {
+            if !mappings
+                .iter()
+                .any(|mapping| mapping.modelBinding == *anchor)
+            {
+                return Err(Fault::new(
+                    "gateway.modelRoute",
+                    "Select a configured route for every recipe, agent and workflow model",
+                )
+                .param("binding", anchor.id.as_str()));
+            }
+        }
+        for source in armillaryCore::modelResults::selectors::sources(snapshot)?.values() {
+            if let Some(ModelCandidateSelection::Model(selector)) = source
+                .recipe
+                .as_ref()
+                .and_then(|r| r.candidateSelection.as_ref())
+            {
+                anchors.push(selector.binding.clone());
+            }
+        }
         if snapshot
             .gatewayRoutes
             .as_ref()

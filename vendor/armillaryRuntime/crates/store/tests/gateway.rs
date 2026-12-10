@@ -15,7 +15,7 @@ fn request(operation: &str, kind: &str, value: Value) -> GatewayPublishRequest {
 }
 
 fn policy() -> Value {
-    json!({"id":"local","revision":1,"maximumLocality":"local","retry":{"maxAttempts":1,"allowFallback":false},"maxQueueMs":30000,"maxQueued":32})
+    json!({"id":"local","revision":1,"retry":{"maxAttempts":1,"allowFallback":false},"maxQueueMs":30000,"maxQueued":32})
 }
 
 fn route(id: &str, aliases: &[&str]) -> Value {
@@ -181,7 +181,7 @@ async fn sameEndpointAccountsRemainIndependentAndExplicitlyShareQuota() {
         .await
         .unwrap();
     for id in ["account-one", "account-two"] {
-        store.publishGatewayConfiguration(&request(id,"instancePolicies",json!({"id":id,"revision":1,"instance":{"id":id,"revision":1},"enabled":true,"locality":"local","quotaGroup":{"id":"upstream-account","revision":1}}))).await.unwrap();
+        store.publishGatewayConfiguration(&request(id,"instancePolicies",json!({"id":id,"revision":1,"instance":{"id":id,"revision":1},"enabled":true,"quotaGroup":{"id":"upstream-account","revision":1}}))).await.unwrap();
     }
     let one = store
         .gatewayInstancePolicy(&reference("account-one", 1))
@@ -212,7 +212,7 @@ async fn instancePolicyFollowsItsInstanceToNewerRevisions() {
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(dir.path()).await.unwrap();
     revisions(&store, &[("local", 3)]).await;
-    let policy = |revision: u64, instance: u64| json!({"id":"local","revision":revision,"instance":{"id":"local","revision":instance},"enabled":true,"locality":"local"});
+    let policy = |revision: u64, instance: u64| json!({"id":"local","revision":revision,"instance":{"id":"local","revision":instance},"enabled":true});
     store
         .publishGatewayConfiguration(&request("first", "instancePolicies", policy(1, 1)))
         .await
@@ -237,7 +237,7 @@ async fn instancePolicyFollowsItsInstanceToNewerRevisions() {
             .code,
         "gateway.instanceConflict"
     );
-    let other = json!({"id":"second","revision":1,"instance":{"id":"local","revision":2},"enabled":true,"locality":"local"});
+    let other = json!({"id":"second","revision":1,"instance":{"id":"local","revision":2},"enabled":true});
     assert_eq!(
         store
             .publishGatewayConfiguration(&request("second", "instancePolicies", other))
@@ -473,7 +473,7 @@ async fn instancePoliciesPublishedUnderTheFormerKindSurviveTheSchemaStep() {
     let published = request(
         "account-one",
         "instancePolicies",
-        json!({"id":"account-one","revision":1,"instance":{"id":"account-one","revision":1},"enabled":true,"locality":"local","quotaGroup":{"id":"upstream-account","revision":1}}),
+        json!({"id":"account-one","revision":1,"instance":{"id":"account-one","revision":1},"enabled":true,"quotaGroup":{"id":"upstream-account","revision":1}}),
     );
     store.publishGatewayConfiguration(&published).await.unwrap();
     store.close().await;
@@ -538,7 +538,7 @@ async fn instancePoliciesPublishedUnderTheFormerKindSurviveTheSchemaStep() {
     let next = request(
         "account-one-2",
         "instancePolicies",
-        json!({"id":"account-one","revision":2,"instance":{"id":"account-one","revision":1},"enabled":false,"locality":"local"}),
+        json!({"id":"account-one","revision":2,"instance":{"id":"account-one","revision":1},"enabled":false}),
     );
     store.publishGatewayConfiguration(&next).await.unwrap();
     assert!(
