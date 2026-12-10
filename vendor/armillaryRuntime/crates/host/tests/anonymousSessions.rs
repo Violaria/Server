@@ -260,6 +260,32 @@ async fn anonymousSessionsLeaveNothingButAccounting() {
     .await
     .unwrap();
     assert_eq!(left, 0);
+    // No other row names it either: accounting keeps only the anonymous owner.
+    let tables: Vec<String> =
+        sqlx::query_scalar("SELECT name FROM sqlite_master WHERE type='table'")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    for table in tables {
+        let columns: Vec<String> =
+            sqlx::query_scalar(&format!("SELECT name FROM pragma_table_info('{table}')"))
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        let text = columns
+            .iter()
+            .map(|column| format!("coalesce(CAST(\"{column}\" AS TEXT),'')"))
+            .collect::<Vec<_>>()
+            .join("||");
+        let naming: i64 = sqlx::query_scalar(&format!(
+            "SELECT count(*) FROM \"{table}\" WHERE instr({text},?)>0"
+        ))
+        .bind(&anonymous.id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(naming, 0, "{table} still names the anonymous Session");
+    }
     pool.close().await;
 
     // A Host that starts deletes the anonymous Sessions it finds.

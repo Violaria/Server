@@ -156,10 +156,9 @@ impl Store {
             .row(&mut transaction, "tool", &request.activityId)
             .await?
             .ok_or_else(notFound)?;
-        if row.get::<String, _>("sideEffect") == "none"
-            || row.get::<i64, _>("dispatched") != 1
-            || row.get::<Option<String>, _>("result").is_some()
-        {
+        let unresolved:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM unresolvedToolAttempts WHERE ownerKind='agent' AND ownerId=? AND callId=?)")
+            .bind(execution).bind(&request.activityId).fetch_one(&mut **transaction).await.map_err(database)?;
+        if !unresolved {
             return Err(Fault::new(
                 "agent.state",
                 "Activity does not require reconciliation",
@@ -178,10 +177,10 @@ impl Store {
             &mut transaction,
             session,
             "activity",
-            json!({"agentId":agent,"executionId":execution,"sequence":sequence.to_string()}),
+            json!({"agentId":agent,"executionId":execution,"sequence":sequence.to_string(),"reconciliationNote":request.note}),
         )
         .await?;
-        let unresolved: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM agentActivities WHERE executionId=? AND kind='tool' AND sideEffect!='none' AND dispatched=1 AND result IS NULL)").bind(execution).fetch_one(&mut **transaction).await.map_err(database)?;
+        let unresolved: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM unresolvedToolAttempts WHERE ownerKind='agent' AND ownerId=?)").bind(execution).fetch_one(&mut **transaction).await.map_err(database)?;
         if !unresolved {
             let closed: bool =
                 sqlx::query_scalar("SELECT state IN ('closing','closed') OR EXISTS(SELECT 1 FROM agentStopIntents WHERE executionId=?) FROM sessions WHERE id=?")

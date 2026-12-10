@@ -1273,6 +1273,9 @@
         "summaryRoute": {
           "$ref": "#/$defs/GatewayRouteSnapshot",
           "description": "The compaction policy's summary Route, frozen with the Session."
+        },
+        "folder": {
+          "$ref": "#/$defs/Folder"
         }
       },
       "required": [
@@ -1611,6 +1614,9 @@
           },
           "maxItems": 16,
           "uniqueItems": true
+        },
+        "folder": {
+          "$ref": "#/$defs/SessionFolder"
         }
       },
       "required": [
@@ -2419,6 +2425,16 @@
             "workspace"
           ],
           "description": "With `approve`: stores the request's suggested rules for the Session or its Workspace; requires `approvals:auto`."
+        },
+        "answers": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "type": "string",
+            "maxLength": 8192
+          },
+          "description": "With `approve`: the person's answers to `AskUserQuestion`, one per question; or, for `ExitPlanMode`, what to change in the plan."
         }
       },
       "required": [
@@ -2856,13 +2872,15 @@
         "isolation": {
           "type": "string",
           "enum": [
-            "bubblewrap"
+            "bubblewrap",
+            "none"
           ]
         },
         "network": {
           "type": "string",
           "enum": [
-            "disabled"
+            "disabled",
+            "host"
           ]
         },
         "environment": {
@@ -2938,7 +2956,7 @@
         "exitCode": {
           "type": "integer",
           "minimum": 0,
-          "maximum": 255
+          "maximum": 4294967295
         },
         "signal": {
           "type": "integer",
@@ -3118,9 +3136,25 @@
             }
           },
           "else": {
-            "properties": {
-              "timeoutSeconds": {
-                "maximum": 300
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "capability"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "timeoutSeconds": {
+                  "maximum": 900
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "timeoutSeconds": {
+                  "maximum": 300
+                }
               }
             }
           }
@@ -4897,6 +4931,10 @@
         },
         "compactionWindow": {
           "$ref": "#/$defs/CompactionWindowOverride"
+        },
+        "whenOnline": {
+          "type": "boolean",
+          "description": "Whether the input waits until the computer of the Session's folder is online."
         }
       },
       "required": [
@@ -20304,9 +20342,91 @@
     "ApprovalMode": {
       "enum": [
         "ask",
-        "approveAll"
+        "approveAll",
+        "plan"
       ],
-      "description": "`ask` waits for a decision on each approval request; `approveAll` has the Host approve each request of the Session when it is raised."
+      "description": "`ask` waits for a decision on each approval request; `approveAll` has the Host approve each request of the Session when it is raised; `plan` refuses tools that change something until a plan is approved."
+    },
+    "AskUserQuestionInput": {
+      "type": "object",
+      "properties": {
+        "questions": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "$ref": "#/$defs/DialogueQuestion"
+          }
+        }
+      },
+      "required": [
+        "questions"
+      ],
+      "additionalProperties": false
+    },
+    "DialogueQuestion": {
+      "type": "object",
+      "properties": {
+        "question": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "multiSelect": {
+          "type": "boolean"
+        },
+        "options": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 4,
+          "items": {
+            "$ref": "#/$defs/DialogueOption"
+          }
+        }
+      },
+      "required": [
+        "question",
+        "options"
+      ],
+      "additionalProperties": false
+    },
+    "DialogueOption": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 2048
+        }
+      },
+      "required": [
+        "label"
+      ],
+      "additionalProperties": false
+    },
+    "EnterPlanModeInput": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "ExitPlanModeInput": {
+      "type": "object",
+      "properties": {
+        "plan": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 65536
+        }
+      },
+      "required": [
+        "plan"
+      ],
+      "additionalProperties": false
     },
     "SessionApprovalMode": {
       "type": "object",
@@ -20369,6 +20489,15 @@
         },
         "actor": {
           "$ref": "#/$defs/ExecutionActor"
+        },
+        "answers": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "type": "string",
+            "maxLength": 8192
+          }
         }
       },
       "required": [
@@ -21152,6 +21281,265 @@
         "authority",
         "call",
         "attempts"
+      ],
+      "additionalProperties": false
+    },
+    "ComputerPlatform": {
+      "type": "string",
+      "enum": [
+        "linux",
+        "macos",
+        "windows"
+      ]
+    },
+    "ComputerConnect": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "platform": {
+          "$ref": "#/$defs/ComputerPlatform"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "platform"
+      ],
+      "additionalProperties": false,
+      "description": "The client makes the ID once per installation."
+    },
+    "Folder": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "computerId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+        },
+        "computer": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "The computer's name."
+        },
+        "platform": {
+          "$ref": "#/$defs/ComputerPlatform"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        }
+      },
+      "required": [
+        "id",
+        "computerId",
+        "computer",
+        "platform",
+        "path"
+      ],
+      "additionalProperties": false,
+      "description": "A folder of a computer. Its ID is the workspace ID of its Sessions."
+    },
+    "FolderOpen": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "description": "The canonical path on the computer."
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "additionalProperties": false
+    },
+    "ComputerView": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "platform": {
+          "$ref": "#/$defs/ComputerPlatform"
+        },
+        "online": {
+          "type": "boolean"
+        },
+        "seenAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "folders": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Folder"
+          },
+          "maxItems": 1000
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "platform",
+        "online",
+        "seenAt",
+        "folders"
+      ],
+      "additionalProperties": false
+    },
+    "ComputerList": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ComputerView"
+          }
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "additionalProperties": false
+    },
+    "ComputerCallKind": {
+      "type": "string",
+      "enum": [
+        "prepare",
+        "invoke",
+        "cancel",
+        "describe"
+      ]
+    },
+    "ComputerCall": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "kind": {
+          "$ref": "#/$defs/ComputerCallKind"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "call": {
+          "$ref": "#/$defs/ToolCall"
+        },
+        "preview": {
+          "$ref": "#/$defs/ToolPreview"
+        }
+      },
+      "required": [
+        "id",
+        "kind"
+      ],
+      "additionalProperties": false,
+      "description": "Work for a computer. A cancel names the ID of the call it ends and nothing else."
+    },
+    "ComputerReply": {
+      "type": "object",
+      "properties": {
+        "preview": {
+          "$ref": "#/$defs/ToolPreview"
+        },
+        "result": {
+          "$ref": "#/$defs/ToolResult"
+        },
+        "fault": {
+          "$ref": "#/$defs/ComputerFault"
+        },
+        "context": {
+          "$ref": "#/$defs/FolderContext"
+        }
+      },
+      "required": [],
+      "additionalProperties": false,
+      "minProperties": 1,
+      "maxProperties": 1
+    },
+    "FolderContext": {
+      "type": "object",
+      "properties": {
+        "instructions": {
+          "type": "string",
+          "maxLength": 262144,
+          "description": "The text of the folder's instruction files."
+        },
+        "skills": {
+          "type": "object",
+          "maxProperties": 32,
+          "additionalProperties": {
+            "$ref": "#/$defs/SkillDefinition"
+          }
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "ComputerFault": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "pattern": "^[a-z][A-Za-z0-9]*(\\.[a-z][A-Za-z0-9]*)+$",
+          "maxLength": 128
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "unknown": {
+          "type": "boolean",
+          "description": "The call began and its outcome is not known."
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "additionalProperties": false
+    },
+    "SessionFolder": {
+      "type": "object",
+      "properties": {
+        "folder": {
+          "$ref": "#/$defs/Folder"
+        },
+        "online": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "folder",
+        "online"
       ],
       "additionalProperties": false
     }

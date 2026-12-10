@@ -1,4 +1,4 @@
-//! Resume only the latest original main Run with a durable provider identity.
+//! Reattach an original Run to a durable approval, provider operation or summary.
 use crate::*;
 impl Host {
     pub(crate) fn startRemoteRecovery(self: &Arc<Self>) {

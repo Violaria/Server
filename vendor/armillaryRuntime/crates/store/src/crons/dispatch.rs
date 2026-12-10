@@ -138,6 +138,7 @@ async fn fireTransaction(
         attachments: None,
         priority: InputPriority::Later,
         compactionWindow: None,
+        whenOnline: None,
     };
     let source = InputSource {
         kind: "sessionCron".into(),

@@ -72,6 +72,7 @@ pub fn space<'a>(
         .workspaceIds
         .iter()
         .any(|workspaceId| workspaceId == workspace)
+        && !crate::principals::isFolder(workspace)
     {
         return Err(Fault::new(
             "memory.workspace",

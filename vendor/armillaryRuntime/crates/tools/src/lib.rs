@@ -14,6 +14,7 @@ use tokio::sync::RwLock;
 
 pub mod execution;
 mod files;
+pub mod folders;
 mod inventory;
 mod jobs;
 mod limits;
@@ -398,6 +399,9 @@ pub struct Tools {
     /// worker rather than per workspace.
     workerEffects: BTreeMap<String, Arc<tokio::sync::Mutex<()>>>,
     mcp: Option<Arc<mcp::Mcp>>,
+    folderExec: folders::Exec,
+    desk: folders::Desk,
+    computers: std::sync::OnceLock<Arc<dyn folders::Computers>>,
 }
 impl Tools {
     pub fn new(
@@ -439,6 +443,8 @@ impl Tools {
             .filter(|spec| spec.sideEffect != SideEffect::None)
             .map(|spec| (spec.name, Arc::default()))
             .collect();
+        let folderExec = folders::Exec::new(&schemas)?;
+        let desk = folders::Desk::new(&schemas)?;
         Ok(Self {
             workspaces,
             worktrees: Default::default(),
@@ -451,6 +457,9 @@ impl Tools {
             searchTools: search::SearchTools::default(),
             execution: None,
             mcp: None,
+            folderExec,
+            desk,
+            computers: Default::default(),
         })
     }
     pub fn withFileTools(mut self, descriptions: BTreeMap<String, String>) -> Result<Self> {
@@ -558,6 +567,9 @@ impl Tools {
     }
     /// The directory of the Session: its worktree, or its workspace.
     pub fn workspace(&self, context: &SessionContext) -> Result<Workspace> {
+        if context.snapshot.folder.is_some() {
+            return Err(folders::unsupported());
+        }
         let base = self.workspaces.get(&context.workspaceId).ok_or_else(|| {
             Fault::new(
                 "workspace.notAuthorized",
@@ -626,7 +638,16 @@ impl ToolHost for Tools {
         }
         specs
     }
+    fn describeFor(&self, snapshot: &armillaryProtocol::SessionSnapshot) -> Vec<ToolSpec> {
+        match &snapshot.folder {
+            Some(folder) => self.describeFolder(folder),
+            None => self.describe(),
+        }
+    }
     fn validateFor(&self, context: &SessionContext, call: &ToolCall) -> Result<ToolSpec> {
+        if let Some(folder) = &context.snapshot.folder {
+            return self.validateFolder(folder, call);
+        }
         if let Some(mcp) = &self.mcp
             && mcp.contains(&call.name)
         {
@@ -672,6 +693,9 @@ impl ToolHost for Tools {
         context: &SessionContext,
         call: &ToolCall,
     ) -> Result<Option<ToolPreview>> {
+        if let Some(folder) = &context.snapshot.folder {
+            return self.prepareFolder(context, folder, call).await;
+        }
         if let Some(mcp) = &self.mcp
             && mcp.contains(&call.name)
         {
@@ -715,6 +739,9 @@ impl ToolHost for Tools {
         preview: Option<&ToolPreview>,
         events: &dyn armillaryCore::EventSink,
     ) -> Result<ToolResult> {
+        if let Some(folder) = &context.snapshot.folder {
+            return self.invokeFolder(context, folder, call, preview).await;
+        }
         if let Some(mcp) = &self.mcp
             && mcp.contains(&call.name)
         {
@@ -781,6 +808,9 @@ impl ToolHost for Tools {
         call: &ToolCall,
         events: &dyn armillaryCore::EventSink,
     ) -> Result<ToolResult> {
+        if let Some(folder) = &context.snapshot.folder {
+            return self.invokeFolder(context, folder, call, None).await;
+        }
         if call.name == inventory::NAME {
             inventory::validate(call)?;
             return Ok(inventory::list(context, call));

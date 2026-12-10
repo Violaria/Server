@@ -132,7 +132,7 @@ impl Store {
         .await
         .map_err(database)?
         .ok_or_else(|| Fault::new("run.notFound", "Run does not exist"))?;
-        let approval = sqlx::query("SELECT * FROM approvals WHERE runId=? AND callId=?")
+        let approval = sqlx::query("SELECT * FROM executionApprovals WHERE ownerKind='run' AND runId=? AND callId=? ORDER BY rowid DESC LIMIT 1")
             .bind(run)
             .bind(callId)
             .fetch_optional(&mut *tx)

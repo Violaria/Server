@@ -103,8 +103,25 @@ impl Runtime {
                 .filter(|call| !answered.contains(&call.id))
                 .cloned()
                 .collect();
+            if let Some(turn) = journal.parkedToolTurn().await? {
+                if !pending.is_empty() {
+                    if pending.iter().any(|call| !turn.calls.contains(call)) {
+                        return Err(Fault::new(
+                            "tool.callConflict",
+                            "Parked tool batch disagrees with the execution transcript",
+                        ));
+                    }
+                    let mut frozen = context.clone();
+                    frozen.snapshot = turn.snapshot;
+                    self.executeBatch(&frozen, journal, &turn.calls, None, Some(&turn.waitingCall))
+                        .await?;
+                }
+                journal.checkpoint("toolsCompleted").await?;
+                continue;
+            }
             if !pending.is_empty() {
                 self.executeCalls(context, journal, &pending).await?;
+                journal.checkpoint("toolsCompleted").await?;
                 continue;
             }
             let pendingModel = journal.pendingModel().await?;

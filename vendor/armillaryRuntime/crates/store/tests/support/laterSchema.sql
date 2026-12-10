@@ -1,3 +1,7 @@
+DROP TABLE agentApprovalTurns;
+DROP VIEW recoverableApprovalTurns;
+DROP VIEW unresolvedToolAttempts;
+DROP TABLE runApprovalTurns;
 -- Recreate the historical approval tables used by these downgrade fixtures.
 DROP VIEW approvals;
 CREATE TABLE approvals (

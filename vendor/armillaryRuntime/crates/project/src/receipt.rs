@@ -7,7 +7,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub(super) fn replace(path: &Path, data: &[u8]) -> io::Result<()> {
+pub(crate) fn replace(path: &Path, data: &[u8]) -> io::Result<()> {
     let parent = path
         .parent()
         .ok_or_else(|| super::invalid("Receipt directory missing"))?;

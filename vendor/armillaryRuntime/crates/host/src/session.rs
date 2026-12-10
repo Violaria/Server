@@ -327,21 +327,15 @@ impl Host {
             Fault::new("recipe.notFound", "Agent Recipe does not exist")
                 .param("recipe", recipe.id.clone())
         })?;
-        caller.require(Resource::Workspaces, workspace, || {
-            Fault::new("workspace.notFound", "Workspace does not exist")
-                .param("workspace", workspace)
-        })?;
-        if !self.tools.workspaces.contains_key(workspace) {
-            return Err(Fault::new(
-                "workspace.notAuthorized",
-                "Workspace ID is not authorized by this server",
-            ));
-        }
+        let folder = self.placed(caller, workspace).await?;
         let values = BTreeMap::from([
             ("sessionId".into(), key.to_string()),
             ("workspaceId".into(), workspace.to_string()),
         ]);
         let mut snapshot = self.store.resolve(recipe, &values).await?;
+        if folder.is_some() {
+            self.reachMemory(caller, &snapshot)?;
+        }
         if snapshot.recipe.modelRoute.is_none()
             || snapshot
                 .agentDefinitions
@@ -396,8 +390,7 @@ impl Host {
         for name in &snapshot.recipe.permissions.allowedTools {
             self.tools.workers.authorizeFor(name, workspace)?;
         }
-        snapshot.toolDefinitions = self.pinnedTools(&snapshot);
-        snapshot.workspaceFingerprint = Some(self.tools.workspaces[workspace].fingerprint()?);
+        self.pinPlace(&mut snapshot, workspace).await?;
         self.validateSnapshot(&snapshot)?;
         if let Some(controls) = controls {
             self.validateClientControls(&snapshot, controls)?;
@@ -616,16 +609,7 @@ impl Host {
         // at admission. A new policy revision does not rewrite an old Session.
         self.restoreModelRoutes(snapshot, &mut resolved).await?;
         // Regenerate every definition and compare the complete resolved snapshot.
-        resolved.toolDefinitions = self.pinnedTools(&resolved);
-        resolved.workspaceFingerprint = Some(
-            self.tools
-                .workspaces
-                .get(&view.workspaceId)
-                .ok_or_else(|| {
-                    Fault::new("workspace.notAuthorized", "Pinned workspace is unavailable")
-                })?
-                .fingerprint()?,
-        );
+        self.pinPlace(&mut resolved, &view.workspaceId).await?;
         // The store records branch ancestry at creation; resolving a recipe only
         // regenerates configuration, which has no knowledge of conversation history.
         resolved.lineage.clone_from(&snapshot.lineage);
@@ -661,6 +645,9 @@ impl Host {
             crate::sessionSettings::applyInstructions(&mut snapshot, run.settings.as_ref());
         }
         let control = Arc::new(Control::default());
+        if matches!(view.state, SessionState::Paused | SessionState::Pausing) {
+            control.pause();
+        }
         self.controls
             .lock()
             .await
@@ -680,6 +667,15 @@ impl Host {
         let runId = run.id.clone();
         let sessionId = session.to_string();
         let work = async move {
+            let mut context = context;
+            if request.compaction.is_none() {
+                crate::dialogue::describe(&worker.store, &mut context).await;
+            }
+            if request.compaction.is_none()
+                && let Err(error) = worker.describePlace(&mut context.snapshot).await
+            {
+                eprintln!("Run {}: {}", context.runId, error.code);
+            }
             let journal = worker.store.journal(&context.sessionId, &context.runId);
             if let Some(compaction) = &request.compaction {
                 worker

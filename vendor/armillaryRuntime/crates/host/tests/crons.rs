@@ -379,6 +379,7 @@ async fn approvalPolicyAndReservedIdentitiesAreEnforced() {
                 "cron:reserved",
                 SessionInputRequest {
                     compactionWindow: None,
+                    whenOnline: None,
                     skill: None,
                     input: "fake".into(),
                     priority: InputPriority::Later,

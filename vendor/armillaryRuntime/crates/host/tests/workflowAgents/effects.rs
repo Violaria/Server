@@ -408,6 +408,17 @@ async fn assertUnknownEffectRequiresOwnedReconciliation(
     .await
     .unwrap();
     assert!(
+        host.store
+            .events(session, 0, 1000)
+            .await
+            .unwrap()
+            .iter()
+            .any(
+                |event| event.actor == Some(armillaryHost::Caller::LocalOwner.actor())
+                    && event.payload["reconciliationNote"] == request.note
+            )
+    );
+    assert!(
         host.reconcileWorkflowActivity(
             &armillaryHost::Caller::LocalOwner,
             session,

@@ -743,6 +743,7 @@ async fn aCancelledCallerStopsWaitingForItsForegroundAgent() {
             "replace",
             SessionInputRequest {
                 compactionWindow: None,
+                whenOnline: None,
                 skill: None,
                 input: "replacement".into(),
                 priority: InputPriority::Now,

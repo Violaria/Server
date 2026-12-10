@@ -499,10 +499,22 @@ async fn effectApprovalIsOwnedAndUnknownDispatchRequiresInvestigation() {
             .await
             .is_err()
     );
-    let saved = store
-        .reconcileAgentActivity("s", &acceptance.agentId, &acceptance.executionId, &request)
-        .await
-        .unwrap();
+    let operator: ExecutionActor = serde_json::from_value(json!({"kind":"localOwner"})).unwrap();
+    let saved = armillaryStore::withCommandActor(
+        operator.clone(),
+        store.reconcileAgentActivity("s", &acceptance.agentId, &acceptance.executionId, &request),
+    )
+    .await
+    .unwrap();
+    assert!(
+        store
+            .events("s", 0, 1000)
+            .await
+            .unwrap()
+            .iter()
+            .any(|event| event.actor.as_ref() == Some(&operator)
+                && event.payload.to_string().contains(&request.note))
+    );
     assert_eq!(saved.reconciliationNote, Some(request.note));
     assert_eq!(
         store
@@ -1294,4 +1306,197 @@ async fn agentLoopCompactsAtItsTriggerAndContinuesFromTheSummary() {
     let projected = journal.messages().await.unwrap();
     assert!(projected[0].id.starts_with("compaction:"));
     assert_eq!(projected.len(), 4);
+}
+
+#[tokio::test]
+async fn parkedAgentFencesTheOldWorkerAndKeepsTheOriginalDeadlineAndDecision() {
+    use armillaryCore::{Control, SessionContext};
+    for stop in [false, true] {
+        let snap = snapshot();
+        let (_dir, store, acceptance) = seed(&snap).await;
+        let (agent, execution) = (&acceptance.agentId, &acceptance.executionId);
+        let original = store.agentExecution("s", agent, execution).await.unwrap();
+        let ctx = SessionContext {
+            sessionId: "s".into(),
+            runId: String::new(),
+            workspaceId: "w".into(),
+            worktreeId: None,
+            snapshot: armillaryCore::agents::childSnapshot(&snap, "research", &original.budget)
+                .unwrap(),
+            control: std::sync::Arc::new(Control::default()),
+            modelTools: Default::default(),
+            gatewaySelection: None,
+            modelControls: None,
+        };
+        let journal = store
+            .agentJournal("s", agent, execution, CancellationToken::new())
+            .await
+            .unwrap();
+        let call = ToolCall {
+            id: "c".into(),
+            name: "Write".into(),
+            arguments: json!({"path":"hello.txt"}),
+        };
+        let preview: ToolPreview = serde_json::from_value(fixture("file preview")).unwrap();
+        let waiting = {
+            let (j, c, ctx, p) = (journal.clone(), call.clone(), ctx.clone(), preview.clone());
+            tokio::spawn(async move {
+                j.approvalForTurn(
+                    &ctx,
+                    std::slice::from_ref(&c),
+                    &c,
+                    Some(&p),
+                    &armillaryCore::toolAttributes::plain("Write"),
+                    None,
+                )
+                .await
+            })
+        };
+        let first = pending(&store, &acceptance).await;
+        waiting.abort();
+        let _ = waiting.await;
+        if stop {
+            store.requestAgentStop("s", agent, "stop").await.unwrap();
+        }
+        store.recover().await.unwrap();
+        let recovered = store.agentExecution("s", agent, execution).await.unwrap();
+        assert_eq!(recovered.deadlineAt, original.deadlineAt);
+        if stop {
+            assert_eq!(recovered.state, AgentExecutionState::Cancelled);
+            assert_eq!(
+                store
+                    .agentApproval("s", agent, execution, &first.id)
+                    .await
+                    .unwrap()
+                    .status,
+                "expired"
+            );
+            continue;
+        }
+        assert_eq!(recovered.state, AgentExecutionState::Queued);
+        assert!(journal.parkedToolTurn().await.is_err());
+        store
+            .claimAgentExecution("s", agent, execution)
+            .await
+            .unwrap();
+        let current = store
+            .agentJournal("s", agent, execution, CancellationToken::new())
+            .await
+            .unwrap();
+        let armillaryCore::ParkedToolTurn {
+            calls,
+            waitingCall: id,
+            ..
+        } = current.parkedToolTurn().await.unwrap().unwrap();
+        assert_eq!(calls, vec![call.clone()]);
+        assert_eq!(id, call.id);
+        let decision = store
+            .decideAgentApproval(
+                "s",
+                agent,
+                execution,
+                &first.id,
+                &ApprovalDecision {
+                    decision: "approve".into(),
+                    previewDigest: Some(preview.digest().to_owned()),
+                    remember: None,
+                },
+                None,
+            )
+            .await
+            .unwrap();
+        assert_eq!(decision.epoch, first.epoch + 1);
+        assert!(
+            current
+                .approvalForTurn(
+                    &ctx,
+                    &calls,
+                    &call,
+                    Some(&preview),
+                    &armillaryCore::toolAttributes::plain("Write"),
+                    None
+                )
+                .await
+                .unwrap()
+        );
+        let mut drifted = fixture("file preview");
+        let sourceHash = armillaryCore::digest(b"existing content");
+        drifted["fileChange"]["beforeVersion"] = json!(sourceHash);
+        drifted["fileChange"]["beforeSha256"] = json!(sourceHash);
+        drifted["fileChange"]["beforeSize"] = json!("16");
+        drifted["fileChange"]["operation"] = json!("replace");
+        drifted["digest"] = json!(armillaryCore::digest(
+            &armillaryCore::stableJson::toVec(&drifted["fileChange"]).unwrap()
+        ));
+        let preview: ToolPreview = serde_json::from_value(drifted).unwrap();
+        let review = {
+            let (j, c, ctx, preview) =
+                (current.clone(), call.clone(), ctx.clone(), preview.clone());
+            tokio::spawn(async move {
+                j.approvalForTurn(
+                    &ctx,
+                    std::slice::from_ref(&c),
+                    &c,
+                    Some(&preview),
+                    &armillaryCore::toolAttributes::plain("Write"),
+                    None,
+                )
+                .await
+            })
+        };
+        let fresh = tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                let item = pending(&store, &acceptance).await;
+                if item.id != first.id {
+                    break item;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(fresh.status, "pending");
+        assert_eq!(
+            store
+                .agentApproval("s", agent, execution, &first.id)
+                .await
+                .unwrap()
+                .status,
+            "expired"
+        );
+        store
+            .decideAgentApproval(
+                "s",
+                agent,
+                execution,
+                &fresh.id,
+                &ApprovalDecision {
+                    decision: "approve".into(),
+                    previewDigest: Some(preview.digest().to_owned()),
+                    remember: None,
+                },
+                None,
+            )
+            .await
+            .unwrap();
+        assert!(review.await.unwrap().unwrap());
+        current
+            .beginPreparedCall(
+                &call,
+                &SideEffect::Idempotent,
+                Some(&preview),
+                &armillaryCore::toolAttributes::plain("Write"),
+            )
+            .await
+            .unwrap();
+        store.recover().await.unwrap();
+        assert_eq!(
+            store
+                .agentExecution("s", agent, execution)
+                .await
+                .unwrap()
+                .state,
+            AgentExecutionState::ReconcileRequired
+        );
+    }
 }

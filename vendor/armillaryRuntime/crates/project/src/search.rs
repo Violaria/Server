@@ -7,13 +7,13 @@ use std::{
     time::{Duration, Instant},
 };
 /// The ignore rules of a directory and of those above it, the deepest first.
-struct Rules {
+pub(crate) struct Rules {
     matcher: Option<Gitignore>,
     above: Option<Rc<Rules>>,
 }
 impl Rules {
     /// Adds the rules of the `.gitignore` in `dir`, whose project path is `base`.
-    fn enter(dir: &Dir, base: &Path, above: Option<Rc<Rules>>) -> io::Result<Rc<Self>> {
+    pub(crate) fn enter(dir: &Dir, base: &Path, above: Option<Rc<Rules>>) -> io::Result<Rc<Self>> {
         let text = match dir.open(".gitignore") {
             // A rule file that is not text within the limit excludes nothing.
             Ok(file) => files::readText(file).ok(),
@@ -32,7 +32,7 @@ impl Rules {
         };
         Ok(Rc::new(Self { matcher, above }))
     }
-    fn ignores(&self, path: &Path, isDirectory: bool) -> bool {
+    pub(crate) fn ignores(&self, path: &Path, isDirectory: bool) -> bool {
         let mut level = Some(self);
         while let Some(rules) = level {
             if let Some(matcher) = &rules.matcher {

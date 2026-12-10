@@ -206,10 +206,12 @@ impl RemoteCapabilityDriver for SeedVideo {
                     ));
                 }
                 Some("failed") => {
-                    return Err(Fault::new(
-                        "capability.remoteFailed",
-                        "Seedance task failed",
-                    ));
+                    // The provider's code says why, such as a content policy on the audio track.
+                    let message = match reply["error"]["code"].as_str() {
+                        Some(code) if code.len() <= 128 => format!("Seedance task failed: {code}"),
+                        _ => "Seedance task failed".to_owned(),
+                    };
+                    return Err(Fault::new("capability.remoteFailed", message));
                 }
                 _ => return Err(invalidOutput("Unknown Seedance task state")),
             }
@@ -227,7 +229,6 @@ impl RemoteCapabilityDriver for SeedVideo {
             .transport
             .clientFor(url.as_str())
             .get(url)
-            .timeout(Duration::from_secs(120))
             .send()
             .await
             .map_err(|_| Fault::new("capability.download", "Seedance video download failed"))?;
@@ -237,7 +238,15 @@ impl RemoteCapabilityDriver for SeedVideo {
                 "Seedance video download was refused or expired",
             ));
         }
-        let bytes = boundedBody(download, LIMIT_ARTIFACT_BYTES as usize).await?;
+        // Signed object storage can be slow from the Host: the capability
+        // deadline bounds the download, and a stall of a minute ends it.
+        let bytes = crate::slowDownload(
+            download,
+            LIMIT_ARTIFACT_BYTES as usize,
+            Duration::from_secs(60),
+            &context.control.cancel,
+        )
+        .await?;
         let media = crate::media::inspectVideo(&bytes)?;
         if !media.properties["width"].as_u64().is_some_and(|n| n > 0)
             || !media.properties["durationMs"]

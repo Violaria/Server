@@ -2,6 +2,9 @@
 use super::*;
 use tokio::process::Command;
 
+/// Bytes of a page's document that a Session reads.
+const DOCUMENT: usize = 65_536;
+
 pub struct Page {
     url: url::Url,
     screenshot: bool,
@@ -86,6 +89,26 @@ impl Page {
         std::fs::copy(profile.path().join("capture.png"), &path)?;
         Ok(json!({"url":self.url.as_str(),"file":path}))
     }
+}
+/// The document of a page, as a Session in a folder reads it.
+pub(crate) async fn read(args: &Value) -> io::Result<Value> {
+    let page = Page::new(&json!({"url":arg(args, "url")?,"mode":"dom"}))?;
+    let mut read = page.render(Path::new("")).await?;
+    // The model reads the first part of a long document.
+    if let Some(dom) = read["dom"].as_str()
+        && dom.len() > DOCUMENT
+    {
+        let mut end = DOCUMENT;
+        while !dom.is_char_boundary(end) {
+            end -= 1;
+        }
+        read["dom"] = json!(&dom[..end]);
+        read["truncated"] = json!(true);
+    }
+    Ok(read)
+}
+pub(crate) async fn told(args: &Value) -> io::Result<Value> {
+    notify(arg(args, "message")?).await
 }
 fn browser() -> io::Result<PathBuf> {
     if let Some(path) = std::env::var_os("ARMILLARY_BROWSER") {

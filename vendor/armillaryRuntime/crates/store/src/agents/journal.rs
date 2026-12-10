@@ -494,7 +494,8 @@ impl Journal for SessionAgentJournal {
             if row.get::<i64, _>("dispatched") != 0 && row.get::<String, _>("state") == "running" {
                 return Err(Fault::new("agent.busy", "Tool call already dispatched"));
             }
-            if attributes.gatesDelegatedEffect(effect)
+            if row.get::<Option<String>, _>("approvalId").is_some()
+                || attributes.gatesDelegatedEffect(effect)
                 || self
                     .snapshot
                     .recipe
@@ -590,6 +591,36 @@ impl Journal for SessionAgentJournal {
         transaction.commit().await.map_err(database)?;
         Ok(())
     }
+    async fn parkedToolTurn(&self) -> Result<Option<ParkedToolTurn>> {
+        let mut tx = self.store.pool.begin().await.map_err(database)?;
+        self.fence(&mut tx).await?;
+        let row =
+            sqlx::query("SELECT snapshot,calls,callId FROM agentApprovalTurns WHERE executionId=?")
+                .bind(&self.execution)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(database)?;
+        row.map(crate::journal::parkedTurn).transpose()
+    }
+    async fn approvalForTurn(
+        &self,
+        context: &armillaryCore::SessionContext,
+        calls: &[ToolCall],
+        call: &ToolCall,
+        preview: Option<&ToolPreview>,
+        attributes: &ToolAttributes,
+        hook: Option<&HookNotice>,
+    ) -> Result<bool> {
+        self.requestApproval(
+            call,
+            preview,
+            attributes,
+            hook,
+            &context.control.cancel,
+            Some((&context.snapshot, calls)),
+        )
+        .await
+    }
     async fn approval(
         &self,
         call: &ToolCall,
@@ -598,10 +629,25 @@ impl Journal for SessionAgentJournal {
         hook: Option<&HookNotice>,
         cancel: &CancellationToken,
     ) -> Result<bool> {
-        self.requestApproval(call, preview, attributes, hook, cancel)
+        self.requestApproval(call, preview, attributes, hook, cancel, None)
             .await
     }
-    async fn checkpoint(&self, _label: &str) -> Result<()> {
+    async fn checkpoint(&self, label: &str) -> Result<()> {
+        if label == "toolsCompleted" {
+            let mut tx = self
+                .store
+                .write
+                .begin(&self.store.pool)
+                .await
+                .map_err(database)?;
+            self.fence(&mut tx).await?;
+            sqlx::query("DELETE FROM agentApprovalTurns WHERE executionId=?")
+                .bind(&self.execution)
+                .execute(&mut **tx)
+                .await
+                .map_err(database)?;
+            tx.commit().await.map_err(database)?;
+        }
         self.ready().await
     }
 }
@@ -994,8 +1040,15 @@ impl SessionAgentJournal {
             return Ok(view);
         }
         self.fence(&mut transaction).await?;
-        let unknown:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM agentActivities WHERE executionId=? AND kind='tool' AND sideEffect!='none' AND dispatched=1 AND result IS NULL)")
+        let unknown:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM unresolvedToolAttempts WHERE ownerKind='agent' AND ownerId=?)")
             .bind(&self.execution).fetch_one(&mut **transaction).await.map_err(database)?;
+        if !unknown
+            && requested == AgentExecutionState::Interrupted
+            && super::requeueApprovalTurn(&mut transaction, &mut view).await?
+        {
+            transaction.commit().await.map_err(database)?;
+            return Ok(view);
+        }
         if requested == AgentExecutionState::Completed {
             let inputPending: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM agentInbox WHERE agentId=? AND state='queued') OR EXISTS(SELECT 1 FROM agentNotifications WHERE originKind='execution' AND originId=? AND consumed=0)")
                 .bind(&self.agent).bind(&self.execution).fetch_one(&mut **transaction).await.map_err(database)?;

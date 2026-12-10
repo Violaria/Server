@@ -387,6 +387,7 @@ impl Store {
             None => None,
         };
         Ok(SessionSnapshot {
+            folder: None,
             summaryRoute: None,
             compactionWindow: None,
             lineage: None,

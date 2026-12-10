@@ -58,6 +58,7 @@ impl Host {
     }
     pub async fn filedSessions(&self, caller: &Caller, archived: bool) -> Result<Vec<SessionView>> {
         use armillaryCore::principals::Resource;
+        let places = self.places().await?;
         Ok(self
             .store
             .sessions()
@@ -66,7 +67,7 @@ impl Host {
             .filter(|session| {
                 session.archived == Some(archived)
                     && session.anonymous != Some(true)
-                    && caller.allows(Resource::Workspaces, &session.workspaceId)
+                    && places.allows(caller, &session.workspaceId)
                     && caller.allows(Resource::Recipes, &session.recipe.id)
             })
             .collect())
@@ -164,6 +165,7 @@ impl Host {
                 decision: decision.into(),
                 previewDigest: previewDigest.map(str::to_owned),
                 remember: None,
+                answers: None,
             },
         )
         .await
@@ -191,6 +193,7 @@ impl Host {
                 &request.decision,
                 request.previewDigest.as_deref(),
                 grant.as_ref(),
+                request.answers.as_ref(),
             ),
         )
         .await
@@ -546,7 +549,7 @@ impl Host {
         use armillaryCore::principals::Resource;
         let absent = || Fault::new("session.notFound", "Session does not exist");
         let view = self.store.session(session).await?;
-        if caller.allows(Resource::Workspaces, &view.workspaceId)
+        if self.places().await?.allows(caller, &view.workspaceId)
             && caller.allows(Resource::Recipes, &view.recipe.id)
         {
             Ok(view)

@@ -102,6 +102,15 @@ impl Fixture {
             task,
         }
     }
+    async fn reopen(&mut self) {
+        let config = self.host.config.clone();
+        self.host.stop().await;
+        self.host.store.close().await;
+        // Release the old Host's data-directory lock before opening its successor.
+        let replacement = Fixture::new().await;
+        drop(std::mem::replace(&mut self.host, replacement.host.clone()));
+        self.host = Host::open(config, Default::default()).await.unwrap();
+    }
     async fn session(&self) -> String {
         self.host
             .createSession(
@@ -132,6 +141,7 @@ impl Fixture {
                 key,
                 SessionInputRequest {
                     compactionWindow: None,
+                    whenOnline: None,
                     skill: None,
                     input: key.into(),
                     priority,
@@ -308,6 +318,7 @@ async fn pausedBatchIsFifoDistinctAtomicReplayableAndWithdrawable() {
                 "first",
                 SessionInputRequest {
                     compactionWindow: None,
+                    whenOnline: None,
                     skill: None,
                     input: "changed".into(),
                     priority: InputPriority::Later,
@@ -752,6 +763,7 @@ async fn capacityValidationAndSessionIdentityDoNotBypassReplay() {
                 "overflow",
                 SessionInputRequest {
                     compactionWindow: None,
+                    whenOnline: None,
                     skill: None,
                     input: "overflow".into(),
                     priority: InputPriority::Next,
@@ -782,6 +794,7 @@ async fn capacityValidationAndSessionIdentityDoNotBypassReplay() {
                     "invalid",
                     SessionInputRequest {
                         compactionWindow: None,
+                        whenOnline: None,
                         skill: None,
                         input,
                         priority: InputPriority::Next,
@@ -1670,4 +1683,81 @@ async fn aRouteIsDeletedAndPublishedAgain() {
         .await
         .unwrap();
     f.host.stop().await;
+}
+
+#[tokio::test]
+async fn restartingDuringSecondApprovalKeepsOriginalRunAndBothDecisions() {
+    let mut fixture = Fixture::new().await;
+    let owner = armillaryHost::Caller::LocalOwner;
+    let session = fixture.session().await;
+    let run = fixture.run(&session, "tools").await;
+    let first = fixture.approvalIds(&session).await.remove(0);
+    fixture
+        .host
+        .decideApproval(&owner, &first, "approve")
+        .await
+        .unwrap();
+    let second = fixture.approvalIds(&session).await.remove(0);
+    fixture.reopen().await;
+    assert_eq!(fixture.approvalIds(&session).await, vec![second.clone()]);
+    fixture
+        .host
+        .decideApproval(&owner, &second, "approve")
+        .await
+        .unwrap();
+    let result = fixture.completed(&session, 1).await;
+    assert_eq!(result["runs"].as_array().unwrap().len(), 1);
+    assert_eq!(result["runs"][0]["id"], run.id);
+    assert_eq!(result["approvals"].as_array().unwrap().len(), 2);
+    for id in ["read-a", "read-b"] {
+        let receipt = fixture.host.runEffect(&owner, &run.id, id).await.unwrap();
+        assert_eq!(receipt.attempts.len(), 1);
+        assert_eq!(receipt.attempts[0].state, EffectAttemptState::Settled);
+    }
+    assert_eq!(fixture.backend.requests.lock().await.len(), 2);
+    fixture.host.stop().await;
+}
+
+#[tokio::test]
+async fn parkedApprovalExpiresAcrossRestartEvenWhenSessionIsPaused() {
+    let mut fixture = Fixture::new().await;
+    let owner = armillaryHost::Caller::LocalOwner;
+    let session = fixture.session().await;
+    let run = fixture.run(&session, "tools").await;
+    let approval = fixture.approvalIds(&session).await.remove(0);
+    fixture.host.stop().await;
+    fixture
+        .host
+        .store
+        .setSessionState(&session, SessionState::Paused)
+        .await
+        .unwrap();
+    let db = sqlx::SqlitePool::connect_with(
+        sqlx::sqlite::SqliteConnectOptions::new()
+            .filename(fixture.host.config.dataDir.join("armillarium.sqlite3")),
+    )
+    .await
+    .unwrap();
+    sqlx::query("UPDATE agentBudgetAccounts SET deadlineAt='2000-01-01T00:00:00Z' WHERE id=(SELECT accountId FROM runBudgetLinks WHERE runId=?)")
+        .bind(&run.id).execute(&db).await.unwrap();
+    db.close().await;
+    fixture.reopen().await;
+    tokio::time::timeout(Duration::from_secs(6), async {
+        while fixture.host.store.run(&run.id).await.unwrap().state != RunState::Failed {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        fixture
+            .host
+            .decideApproval(&owner, &approval, "approve")
+            .await
+            .unwrap_err()
+            .code,
+        "approval.expired"
+    );
+    assert_eq!(fixture.backend.requests.lock().await.len(), 1);
+    fixture.host.stop().await;
 }

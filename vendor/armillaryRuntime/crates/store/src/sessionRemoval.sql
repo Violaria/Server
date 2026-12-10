@@ -34,6 +34,7 @@ DELETE FROM inputQueueBlocks WHERE sessionId=?1;
 DELETE FROM agentInbox WHERE sessionId=?1;
 DELETE FROM agentNotifications WHERE sessionId=?1;
 DELETE FROM agentAcceptances WHERE sessionId=?1;
+DELETE FROM runApprovalTurns WHERE runId IN (SELECT id FROM runs WHERE sessionId=?1);
 DELETE FROM executionApprovals WHERE sessionId=?1;
 DELETE FROM agentControls WHERE sessionId=?1;
 DELETE FROM agentExecutions WHERE sessionId=?1;

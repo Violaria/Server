@@ -447,7 +447,7 @@ impl Store {
         decision: &str,
         previewDigest: Option<&str>,
     ) -> Result<ApprovalView> {
-        self.decideGrantingApproval(key, decision, previewDigest, None)
+        self.decideGrantingApproval(key, decision, previewDigest, None, None)
             .await
     }
     /// Decides a request; an approval with a grant also stores the rules the
@@ -458,6 +458,7 @@ impl Store {
         decision: &str,
         previewDigest: Option<&str>,
         grant: Option<&RuleGrant<'_>>,
+        answers: Option<&Vec<String>>,
     ) -> Result<ApprovalView> {
         if sqlx::query_scalar::<_, bool>(
             "SELECT EXISTS(SELECT 1 FROM workflowApprovals WHERE id=?)",
@@ -475,11 +476,10 @@ impl Store {
             return Err(Fault::new("approval.invalid", "Invalid approval decision"));
         }
         let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        let row = sqlx::query("SELECT a.id,a.sessionId,a.runId,a.body,a.state,a.decider,a.hook,r.state AS runState FROM approvals a JOIN runs r ON r.id=a.runId WHERE a.id=?")
+        let row = sqlx::query("SELECT a.id,a.sessionId,a.runId,a.body,a.state,a.decider,a.hook,(r.state='awaitingPermission' OR (r.state IN ('queued','running') AND EXISTS(SELECT 1 FROM runApprovalTurns t WHERE t.runId=r.id AND t.callId=a.callId))) AND NOT EXISTS(SELECT 1 FROM runCancelIntents c WHERE c.runId=r.id) AND NOT EXISTS(SELECT 1 FROM runBudgetLinks l JOIN agentBudgetAccounts b ON b.id=l.accountId WHERE l.runId=r.id AND julianday(b.deadlineAt)<=julianday('now')) AS canDecide FROM approvals a JOIN runs r ON r.id=a.runId WHERE a.id=?")
             .bind(key).fetch_optional(&mut **transaction).await.map_err(database)?.ok_or_else(|| Fault::new("approval.notFound","Approval does not exist"))?;
         let mut approval = approvalRow(&row)?;
-        if approval.status != "pending" || row.get::<String, _>("runState") != "awaitingPermission"
-        {
+        if approval.status != "pending" || !row.get::<bool, _>("canDecide") {
             return Err(Fault::new(
                 "approval.expired",
                 "Approval is no longer pending",
@@ -502,13 +502,21 @@ impl Store {
         }
         .into();
         approval.decider = crate::approvalModes::manualDecider()?;
-        sqlx::query("UPDATE executionApprovals SET decider=?,state=? WHERE ownerKind='run' AND id=?")
-            .bind(approval.decider.as_ref().map(encode).transpose()?)
-            .bind(&approval.status)
-            .bind(key)
-            .execute(&mut **transaction)
-            .await
-            .map_err(database)?;
+        if let Some(decider) = &mut approval.decider
+            && decision == "approve"
+            && armillaryCore::dialogue::personal(&approval.call.name)
+        {
+            decider.answers = answers.cloned();
+        }
+        sqlx::query(
+            "UPDATE executionApprovals SET decider=?,state=? WHERE ownerKind='run' AND id=?",
+        )
+        .bind(approval.decider.as_ref().map(encode).transpose()?)
+        .bind(&approval.status)
+        .bind(key)
+        .execute(&mut **transaction)
+        .await
+        .map_err(database)?;
         eventTransaction(
             &mut transaction,
             &approval.sessionId,
@@ -567,7 +575,7 @@ impl Store {
         }
         let session: String = row.get("sessionId");
         let intents: Vec<String> = sqlx::query_scalar(
-            "SELECT intent FROM calls WHERE runId=? AND effect='reconcile' AND result IS NULL",
+            "SELECT request FROM unresolvedToolAttempts WHERE ownerKind='run' AND ownerId=?",
         )
         .bind(run)
         .fetch_all(&mut **transaction)
@@ -638,7 +646,7 @@ impl Store {
                 "Run does not require effect reconciliation",
             ));
         }
-        let intent:Option<String>=sqlx::query_scalar("SELECT intent FROM calls WHERE runId=? AND callId=? AND effect='reconcile' AND result IS NULL").bind(run).bind(&result.callId).fetch_optional(&mut **transaction).await.map_err(database)?;
+        let intent:Option<String>=sqlx::query_scalar("SELECT request FROM unresolvedToolAttempts WHERE ownerKind='run' AND ownerId=? AND callId=?").bind(run).bind(&result.callId).fetch_optional(&mut **transaction).await.map_err(database)?;
         let call: ToolCall = decode(&intent.ok_or_else(|| {
             Fault::new(
                 "run.reconcileConflict",
@@ -673,7 +681,7 @@ impl Store {
         )
         .await?;
         let remaining: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM calls WHERE runId=? AND effect='reconcile' AND result IS NULL",
+            "SELECT COUNT(*) FROM unresolvedToolAttempts WHERE ownerKind='run' AND ownerId=?",
         )
         .bind(run)
         .fetch_one(&mut **transaction)
@@ -712,10 +720,23 @@ impl Store {
         let mut recovered = Vec::new();
         for row in rows {
             let run = runRow(&row)?;
-            let unknown: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM calls WHERE runId=? AND result IS NULL AND effect='reconcile'")
-                .bind(&run.id).fetch_one(&self.pool).await.map_err(database)?;
+            let unknown: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM unresolvedToolAttempts WHERE ownerKind='run' AND ownerId=?",
+            )
+            .bind(&run.id)
+            .fetch_one(&self.pool)
+            .await
+            .map_err(database)?;
+            let cancelled: bool =
+                sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM runCancelIntents WHERE runId=?)")
+                    .bind(&run.id)
+                    .fetch_one(&self.pool)
+                    .await
+                    .map_err(database)?;
             let state = if unknown > 0 {
                 RunState::ReconcileRequired
+            } else if cancelled {
+                RunState::Cancelled
             } else {
                 RunState::Interrupted
             };
@@ -728,7 +749,13 @@ impl Store {
                     )),
                 )
                 .await?;
-            recovered.push(self.run(&run.id).await?);
+            let finalView = self.run(&run.id).await?;
+            if matches!(
+                finalView.state,
+                RunState::Interrupted | RunState::ReconcileRequired | RunState::Cancelled
+            ) {
+                recovered.push(finalView);
+            }
         }
         // A pause request at shutdown is still a pause after recovery.
         for session in self.sessions().await? {
@@ -848,10 +875,8 @@ pub(crate) fn approvalRow(row: &SqliteRow) -> Result<ApprovalView> {
 impl Store {
     /// The Session a Run, workflow or Agent approval belongs to.
     pub async fn approvalSession(&self, approval: &str) -> Result<String> {
-        sqlx::query_scalar(
-            "SELECT sessionId FROM executionApprovals WHERE id=?1",
-        )
-        .bind(approval)
+        sqlx::query_scalar("SELECT sessionId FROM executionApprovals WHERE id=?1")
+            .bind(approval)
             .fetch_optional(&self.pool)
             .await
             .map_err(database)?

@@ -298,7 +298,7 @@ impl Store {
                 sqlx::query("UPDATE workflowWaits SET state='expired' WHERE jobId=? AND state IN ('waiting','ready')").bind(id).execute(&mut **transaction).await.map_err(database)?;
             }
             activities::expireApprovals(&mut transaction, Some(id), None).await?;
-            let unresolved:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM workflowActivities WHERE jobId=? AND dispatched=1 AND sideEffect!='none' AND result IS NULL)").bind(id).fetch_one(&mut **transaction).await.map_err(database)?;
+            let unresolved:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM unresolvedToolAttempts WHERE ownerKind='workflow' AND ownerId=?)").bind(id).fetch_one(&mut **transaction).await.map_err(database)?;
             if unresolved {
                 state = JobState::ReconcileRequired;
             } else if state == JobState::ReconcileRequired {

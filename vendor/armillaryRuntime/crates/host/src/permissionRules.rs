@@ -1,7 +1,6 @@
 //! Permission rules: what the Host approves without asking. Granting one
 //! requires the scope `approvals:auto`, as the `approveAll` mode does.
 use crate::*;
-use armillaryCore::principals::Resource;
 use armillaryProtocol::{
     ApprovalDecision, PermissionRuleCreate, PermissionRuleList, PermissionRuleView,
 };
@@ -26,7 +25,8 @@ impl Host {
     /// The rules of the Workspaces the caller may reach.
     pub async fn permissionRules(&self, caller: &Caller) -> Result<PermissionRuleList> {
         let mut items = self.store.permissionRules().await?;
-        items.retain(|view| caller.allows(Resource::Workspaces, &view.workspaceId));
+        let places = self.places().await?;
+        items.retain(|view| places.allows(caller, &view.workspaceId));
         Ok(PermissionRuleList { items })
     }
     pub async fn addPermissionRule(
@@ -38,10 +38,9 @@ impl Host {
         armillaryProtocol::validate("PermissionRuleCreate", &json!(request))
             .map_err(|error| Fault::new("request.invalid", error))?;
         let workspace = &request.workspaceId;
-        if !caller.allows(Resource::Workspaces, workspace) || !self.workspaces().contains(workspace)
-        {
-            return Err(Fault::new("workspace.notFound", "Workspace does not exist"));
-        }
+        self.placed(caller, workspace)
+            .await
+            .map_err(|_| Fault::new("workspace.notFound", "Workspace does not exist"))?;
         if let Some(session) = &request.sessionId
             && self.reach(caller, session).await?.workspaceId != *workspace
         {

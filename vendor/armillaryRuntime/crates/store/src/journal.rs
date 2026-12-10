@@ -1,6 +1,14 @@
 //! The journal a main Run writes through.
 use super::*;
 
+pub(crate) fn parkedTurn(row: SqliteRow) -> Result<ParkedToolTurn> {
+    Ok(ParkedToolTurn {
+        snapshot: decode(row.get("snapshot"))?,
+        calls: decode(row.get("calls"))?,
+        waitingCall: row.get("callId"),
+    })
+}
+
 pub struct StoreJournal {
     pub(crate) store: Store,
     pub(crate) sessionId: String,
@@ -150,6 +158,9 @@ impl Journal for StoreJournal {
     async fn consumeInputs(&self, woke: bool) -> Result<()> {
         self.consumeNextInputs(woke).await
     }
+    fn requiresEffectReconciliation(&self, effect: &SideEffect) -> bool {
+        *effect != SideEffect::None
+    }
     async fn savedCall(&self, call: &ToolCall) -> Result<Option<ToolResult>> {
         self.savedSubmissionOrCall(call).await
     }
@@ -196,6 +207,14 @@ impl Journal for StoreJournal {
             .begin(&self.store.pool)
             .await
             .map_err(database)?;
+        if state == RunState::Interrupted {
+            let parked = sqlx::query("UPDATE runApprovalTurns SET needsWorker=1 WHERE runId=? AND runId IN (SELECT runId FROM recoverableApprovalTurns)")
+                .bind(&self.runId).execute(&mut **transaction).await.map_err(database)?.rows_affected();
+            if parked == 1 {
+                transaction.commit().await.map_err(database)?;
+                return Ok(());
+            }
+        }
         let mut state = state;
         if matches!(
             state,
@@ -215,7 +234,13 @@ impl Journal for StoreJournal {
             state,
             RunState::Failed | RunState::Cancelled | RunState::Interrupted
         ) {
-            let unknown: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM calls WHERE runId=? AND result IS NULL AND effect='reconcile'").bind(&self.runId).fetch_one(&mut **transaction).await.map_err(database)?;
+            let unknown: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM unresolvedToolAttempts WHERE ownerKind='run' AND ownerId=?",
+            )
+            .bind(&self.runId)
+            .fetch_one(&mut **transaction)
+            .await
+            .map_err(database)?;
             if unknown > 0 {
                 state = RunState::ReconcileRequired;
             }
@@ -239,6 +264,11 @@ impl Journal for StoreJournal {
             state,
             RunState::Queued | RunState::Running | RunState::AwaitingPermission
         ) {
+            sqlx::query("DELETE FROM runApprovalTurns WHERE runId=?")
+                .bind(&self.runId)
+                .execute(&mut **transaction)
+                .await
+                .map_err(database)?;
             sqlx::query("UPDATE executionApprovals SET state='expired' WHERE ownerKind='run' AND runId=? AND state='pending'")
                 .bind(&self.runId)
                 .execute(&mut **transaction)
@@ -304,6 +334,13 @@ impl Journal for StoreJournal {
             };
         }
         crate::runEffects::runCaller(&mut transaction, &self.runId).await?;
+        if let Some(row)=sqlx::query("SELECT id,body,state,consumed FROM executionApprovals WHERE ownerKind='run' AND runId=? AND callId=? AND state!='expired'")
+            .bind(&self.runId).bind(&call.id).fetch_optional(&mut **transaction).await.map_err(database)? {
+            if row.get::<&str,_>("state")!="approved" || row.get::<bool,_>("consumed") || decode::<Value>(row.get("body"))? != body {
+                return Err(Fault::new("approval.expired","Dispatch requires the approved preview"));
+            }
+            sqlx::query("UPDATE executionApprovals SET consumed=1 WHERE id=?").bind(row.get::<String,_>("id")).execute(&mut **transaction).await.map_err(database)?;
+        }
         sqlx::query("INSERT INTO calls(runId,callId,intent,effect,capture,dispatchRunId) VALUES(?1,?2,?3,?4,?5,?1)")
             .bind(&self.runId)
             .bind(&call.id)
@@ -388,6 +425,37 @@ impl Journal for StoreJournal {
         transaction.commit().await.map_err(database)?;
         Ok(())
     }
+    async fn planning(&self) -> Result<bool> {
+        Ok(self.store.approvalMode(&self.sessionId).await?.mode
+            == armillaryProtocol::ApprovalMode::Plan)
+    }
+    async fn parkedToolTurn(&self) -> Result<Option<ParkedToolTurn>> {
+        let row = sqlx::query("SELECT snapshot,calls,callId FROM runApprovalTurns WHERE runId=?")
+            .bind(&self.runId)
+            .fetch_optional(&self.store.pool)
+            .await
+            .map_err(database)?;
+        row.map(crate::journal::parkedTurn).transpose()
+    }
+    async fn approvalForTurn(
+        &self,
+        context: &armillaryCore::SessionContext,
+        calls: &[ToolCall],
+        call: &ToolCall,
+        preview: Option<&ToolPreview>,
+        attributes: &ToolAttributes,
+        hook: Option<&HookNotice>,
+    ) -> Result<bool> {
+        self.waitForApproval(
+            Some((context, calls)),
+            call,
+            preview,
+            attributes,
+            hook,
+            &context.control.cancel,
+        )
+        .await
+    }
     async fn approval(
         &self,
         call: &ToolCall,
@@ -396,15 +464,113 @@ impl Journal for StoreJournal {
         hook: Option<&HookNotice>,
         cancel: &CancellationToken,
     ) -> Result<bool> {
+        self.waitForApproval(None, call, preview, _attributes, hook, cancel)
+            .await
+    }
+    async fn checkpoint(&self, label: &str) -> Result<()> {
+        let mut transaction = self
+            .store
+            .write
+            .begin(&self.store.pool)
+            .await
+            .map_err(database)?;
+        if matches!(label, "toolsCompleted" | "workflowSubmitted") {
+            sqlx::query("DELETE FROM runApprovalTurns WHERE runId=?")
+                .bind(&self.runId)
+                .execute(&mut **transaction)
+                .await
+                .map_err(database)?;
+        }
+        if label == "paused" {
+            let changed =
+                sqlx::query("UPDATE sessions SET state='paused' WHERE id=? AND state='pausing'")
+                    .bind(&self.sessionId)
+                    .execute(&mut **transaction)
+                    .await
+                    .map_err(database)?
+                    .rows_affected();
+            if changed > 0 {
+                eventTransaction(
+                    &mut transaction,
+                    &self.sessionId,
+                    Some(&self.runId),
+                    None,
+                    "session.state",
+                    json!({"state":"paused"}),
+                )
+                .await?;
+            }
+        }
+        eventTransaction(
+            &mut transaction,
+            &self.sessionId,
+            Some(&self.runId),
+            None,
+            "checkpoint.saved",
+            json!({"label":label}),
+        )
+        .await?;
+        sqlx::query("INSERT INTO checkpoints(runId,label,sequence,snapshot) SELECT r.id,?,s.seq,r.snapshot FROM runs r JOIN sessions s ON s.id=r.sessionId WHERE r.id=? ON CONFLICT(runId) DO UPDATE SET label=excluded.label,sequence=excluded.sequence,snapshot=excluded.snapshot")
+            .bind(label).bind(&self.runId).execute(&mut **transaction).await.map_err(database)?;
+        transaction.commit().await.map_err(database)?;
+        Ok(())
+    }
+}
+
+impl StoreJournal {
+    async fn waitForApproval(
+        &self,
+        turn: Option<(&armillaryCore::SessionContext, &[ToolCall])>,
+        call: &ToolCall,
+        preview: Option<&ToolPreview>,
+        _attributes: &ToolAttributes,
+        hook: Option<&HookNotice>,
+        cancel: &CancellationToken,
+    ) -> Result<bool> {
         let body = preparedBody(call, preview)?;
-        let key = id();
-        {
+        let key = loop {
             let mut transaction = self
                 .store
                 .write
                 .begin(&self.store.pool)
                 .await
                 .map_err(database)?;
+            if let Some((context, calls)) = turn {
+                sqlx::query("INSERT INTO runApprovalTurns(runId,callId,calls,snapshot) VALUES(?,?,?,?) ON CONFLICT(runId) DO UPDATE SET callId=excluded.callId,calls=excluded.calls,snapshot=excluded.snapshot")
+                    .bind(&self.runId).bind(&call.id).bind(encode(&calls)?).bind(encode(&context.snapshot)?)
+                    .execute(&mut **transaction).await.map_err(database)?;
+            }
+            let prior = sqlx::query("SELECT id,body,state,hook FROM approvals WHERE runId=? AND callId=? AND state!='expired'").bind(&self.runId).bind(&call.id).fetch_optional(&mut **transaction).await.map_err(database)?;
+            let stale = prior.is_some();
+            if let Some(row) = prior {
+                let key: String = row.get("id");
+                let state: String = row.get("state");
+                if state == "denied"
+                    || (row.get::<String, _>("body") == encode(&body)?
+                        && crate::hooks::rowNotice(&row)?.as_ref() == hook)
+                {
+                    if state == "pending" {
+                        enterRunState(
+                            &mut transaction,
+                            &self.runId,
+                            &RunState::AwaitingPermission,
+                            None,
+                        )
+                        .await?;
+                    }
+                    transaction.commit().await.map_err(database)?;
+                    if state == "pending" {
+                        break key;
+                    }
+                    return Ok(state == "approved");
+                }
+                sqlx::query("UPDATE executionApprovals SET state='expired' WHERE id=?")
+                    .bind(key)
+                    .execute(&mut **transaction)
+                    .await
+                    .map_err(database)?;
+            }
+            let key = id();
             // Under the Session's approveAll mode or a permission rule the
             // request is stored as approved and the Run goes on without waiting.
             let request = crate::permissionRules::Request {
@@ -412,9 +578,13 @@ impl Journal for StoreJournal {
                 preview,
                 hook,
             };
-            if let Some(decider) =
-                crate::approvalModes::automaticDecider(&mut transaction, &self.sessionId, &request)
-                    .await?
+            if !stale
+                && let Some(decider) = crate::approvalModes::automaticDecider(
+                    &mut transaction,
+                    &self.sessionId,
+                    &request,
+                )
+                .await?
             {
                 sqlx::query("INSERT INTO executionApprovals(ownerKind,id,sessionId,runId,callId,body,state,decider,hook) VALUES('run',?,?,?,?,?,'approved',?,?)")
                     .bind(&key).bind(&self.sessionId).bind(&self.runId).bind(&call.id).bind(encode(&body)?).bind(encode(&decider)?).bind(hook.map(encode).transpose()?).execute(&mut **transaction).await.map_err(database)?;
@@ -482,7 +652,8 @@ impl Journal for StoreJournal {
             )
             .await?;
             transaction.commit().await.map_err(database)?;
-        }
+            break key;
+        };
         let mut approvals = self.store.subscribe(Topic::Approvals).await?;
         loop {
             let state: String = sqlx::query_scalar("SELECT state FROM approvals WHERE id=?")
@@ -502,46 +673,5 @@ impl Journal for StoreJournal {
             self.transition(RunState::Running, None).await?;
             return Ok(state == "approved");
         }
-    }
-    async fn checkpoint(&self, label: &str) -> Result<()> {
-        let mut transaction = self
-            .store
-            .write
-            .begin(&self.store.pool)
-            .await
-            .map_err(database)?;
-        if label == "paused" {
-            let changed =
-                sqlx::query("UPDATE sessions SET state='paused' WHERE id=? AND state='pausing'")
-                    .bind(&self.sessionId)
-                    .execute(&mut **transaction)
-                    .await
-                    .map_err(database)?
-                    .rows_affected();
-            if changed > 0 {
-                eventTransaction(
-                    &mut transaction,
-                    &self.sessionId,
-                    Some(&self.runId),
-                    None,
-                    "session.state",
-                    json!({"state":"paused"}),
-                )
-                .await?;
-            }
-        }
-        eventTransaction(
-            &mut transaction,
-            &self.sessionId,
-            Some(&self.runId),
-            None,
-            "checkpoint.saved",
-            json!({"label":label}),
-        )
-        .await?;
-        sqlx::query("INSERT INTO checkpoints(runId,label,sequence,snapshot) SELECT r.id,?,s.seq,r.snapshot FROM runs r JOIN sessions s ON s.id=r.sessionId WHERE r.id=? ON CONFLICT(runId) DO UPDATE SET label=excluded.label,sequence=excluded.sequence,snapshot=excluded.snapshot")
-            .bind(label).bind(&self.runId).execute(&mut **transaction).await.map_err(database)?;
-        transaction.commit().await.map_err(database)?;
-        Ok(())
     }
 }

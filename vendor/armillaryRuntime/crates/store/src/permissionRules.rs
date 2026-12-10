@@ -22,7 +22,10 @@ pub(crate) struct Request<'a> {
 impl Request<'_> {
     /// The rules that would cover a request of this status.
     pub fn suggestion(&self, status: &str) -> Option<Vec<PermissionRule>> {
-        if status != "pending" || self.hook.is_some() {
+        if status != "pending"
+            || self.hook.is_some()
+            || armillaryCore::dialogue::personal(&self.call.name)
+        {
             return None;
         }
         Some(suggested(self.call, self.preview)).filter(|rules| !rules.is_empty())
@@ -30,11 +33,12 @@ impl Request<'_> {
     /// The decider when `rules` cover the request. A hook's request is for a
     /// person.
     pub fn decider(&self, rules: &[PermissionRuleView]) -> Option<ApprovalDecider> {
-        if self.hook.is_some() {
+        if self.hook.is_some() || armillaryCore::dialogue::personal(&self.call.name) {
             return None;
         }
         covering(rules, self.call, self.preview).map(|view| ApprovalDecider {
             actor: None,
+            answers: None,
             kind: "permissionRule".into(),
             setBy: view.createdBy.clone(),
             setAtUnixMs: view.createdAtUnixMs,

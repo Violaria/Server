@@ -43,7 +43,7 @@ impl Store {
         if after < 0 || !(1..=100).contains(&limit) {
             return Err(invalid("Invalid remote recovery page"));
         }
-        sqlx::query_as("SELECT r.rowid,r.sessionId,r.id FROM runs r JOIN sessions s ON s.id=r.sessionId WHERE r.rowid>? AND r.state='interrupted' AND s.state='active' AND (EXISTS(SELECT 1 FROM budgetSamples b JOIN gatewayAttempts a ON a.budgetAccount=b.accountId AND a.budgetSample=b.id JOIN gatewayRemoteOperations o ON o.attemptId=a.id JOIN gatewayOperationContexts c ON c.attemptId=a.id JOIN gatewayOperationRequests q ON q.attemptId=a.id WHERE b.owner='run:'||r.id AND b.kind='main' AND b.outputTokens IS NULL AND json_extract(o.body,'$.cancelReason') IS NULL AND c.deadlineMs>?) OR EXISTS(SELECT 1 FROM summaryPrograms p WHERE p.runId=r.id AND p.state='active')) ORDER BY r.rowid LIMIT ?")
+        sqlx::query_as("SELECT r.rowid,r.sessionId,r.id FROM runs r JOIN sessions s ON s.id=r.sessionId WHERE r.rowid>? AND (EXISTS(SELECT 1 FROM runApprovalTurns t WHERE t.runId=r.id AND t.needsWorker=1 AND t.runId IN (SELECT runId FROM recoverableApprovalTurns)) OR (s.state='active' AND r.state='interrupted' AND (EXISTS(SELECT 1 FROM budgetSamples b JOIN gatewayAttempts a ON a.budgetAccount=b.accountId AND a.budgetSample=b.id JOIN gatewayRemoteOperations o ON o.attemptId=a.id JOIN gatewayOperationContexts c ON c.attemptId=a.id JOIN gatewayOperationRequests q ON q.attemptId=a.id WHERE b.owner='run:'||r.id AND b.kind='main' AND b.outputTokens IS NULL AND json_extract(o.body,'$.cancelReason') IS NULL AND c.deadlineMs>?) OR EXISTS(SELECT 1 FROM summaryPrograms p WHERE p.runId=r.id AND p.state='active')))) ORDER BY r.rowid LIMIT ?")
             .bind(after).bind(crate::memoryFederation::nowMs() as i64).bind(limit as i64).fetch_all(&self.pool).await.map_err(database)
     }
     pub async fn recoverRemoteRun(&self, session: &str, run: &str) -> Result<RunView> {
@@ -64,6 +64,29 @@ impl Store {
         .await
         .map_err(database)?
         .ok_or_else(conflict)?;
+        let parked = sqlx::query("UPDATE runApprovalTurns SET needsWorker=0 WHERE needsWorker=1 AND runId=? AND runId IN (SELECT t.runId FROM recoverableApprovalTurns t WHERE t.sessionId=?)")
+            .bind(run).bind(session).execute(&mut **transaction).await.map_err(database)?.rows_affected();
+        if parked == 1 {
+            sqlx::query("UPDATE runs SET state='queued',error=NULL WHERE id=?")
+                .bind(run)
+                .execute(&mut **transaction)
+                .await
+                .map_err(database)?;
+            eventTransaction(
+                &mut transaction,
+                session,
+                Some(run),
+                None,
+                "run.state",
+                json!({"runId":run,"state":"queued","reason":"approvalRecovery"}),
+            )
+            .await?;
+            let mut claimed = runRow(&row)?;
+            claimed.state = RunState::Queued;
+            claimed.error = None;
+            transaction.commit().await.map_err(database)?;
+            return Ok(claimed);
+        }
         let original: RunRequest = decode(row.get("request"))?;
         let summary = summaryCheckpoint(&mut transaction, session, run).await?;
         if row.get::<&str, _>("state") != "interrupted"

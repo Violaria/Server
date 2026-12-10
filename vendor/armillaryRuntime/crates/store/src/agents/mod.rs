@@ -235,7 +235,36 @@ pub(super) async fn appendMessage(
     Ok(())
 }
 
+async fn requeueApprovalTurn(
+    tx: &mut Transaction<'_, Sqlite>,
+    view: &mut AgentExecution,
+) -> Result<bool> {
+    let eligible:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM agentApprovalTurns t JOIN agentExecutions e ON e.id=t.executionId JOIN sessions s ON s.id=e.sessionId JOIN agentApprovals a ON a.executionId=e.id AND a.callId=t.callId AND a.epoch=e.epoch WHERE t.executionId=? AND e.state IN ('running','queued','paused','waitingApproval') AND s.state IN ('active','pausing','paused') AND a.state!='expired' AND NOT EXISTS(SELECT 1 FROM agentStopIntents WHERE executionId=e.id) AND NOT EXISTS(SELECT 1 FROM agentActivities x WHERE x.executionId=e.id AND x.dispatched=1 AND x.result IS NULL))")
+        .bind(&view.id).fetch_one(&mut **tx).await.map_err(database)?;
+    if !eligible || DateTime::parse_from_rfc3339(&view.deadlineAt).map_err(database)? <= instant() {
+        return Ok(false);
+    }
+    view.state = AgentExecutionState::Queued;
+    view.updatedAt = now();
+    sqlx::query("UPDATE executionApprovals SET epoch=epoch+1 WHERE executionId=? AND epoch=(SELECT epoch FROM agentExecutions WHERE id=?) AND consumed=0 AND state!='expired'").bind(&view.id).bind(&view.id).execute(&mut **tx).await.map_err(database)?;
+    sqlx::query("UPDATE agentExecutions SET state='queued',body=?,epoch=epoch+1 WHERE id=?")
+        .bind(encode(view)?)
+        .bind(&view.id)
+        .execute(&mut **tx)
+        .await
+        .map_err(database)?;
+    notice(tx,&view.sessionId,"state",json!({"agentId":view.agentId,"executionId":view.id,"state":"queued","reason":"approvalRecovery"})).await?;
+    Ok(true)
+}
+
 impl Store {
+    pub async fn hasParkedAgentTurn(&self, execution: &str) -> Result<bool> {
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM agentApprovalTurns WHERE executionId=?)")
+            .bind(execution)
+            .fetch_one(&self.pool)
+            .await
+            .map_err(database)
+    }
     /// Durable dispatch claim. The Host must then attach its cancellation control
     /// and journal before any model/tool call; this method alone does not execute.
     pub async fn claimAgentExecution(
@@ -245,7 +274,14 @@ impl Store {
         execution: &str,
     ) -> Result<AgentExecution> {
         let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        sessionTransaction(&mut transaction, session, true).await?;
+        let parked: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM agentApprovalTurns WHERE executionId=?)",
+        )
+        .bind(execution)
+        .fetch_one(&mut **transaction)
+        .await
+        .map_err(database)?;
+        sessionTransaction(&mut transaction, session, !parked).await?;
         let mut view = executionTransaction(&mut transaction, session, agent, execution).await?;
         controls::originLive(&mut transaction, session, &view.origin).await?;
         let stopped: bool =
@@ -311,7 +347,10 @@ impl Store {
             .fetch_all(&mut **transaction).await.map_err(database)?;
         for row in rows {
             let mut view: AgentExecution = decode(row.get("body"))?;
-            let unknown: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM agentActivities WHERE executionId=? AND kind='tool' AND sideEffect!='none' AND dispatched=1 AND result IS NULL)")
+            if requeueApprovalTurn(&mut transaction, &mut view).await? {
+                continue;
+            }
+            let unknown: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM unresolvedToolAttempts WHERE ownerKind='agent' AND ownerId=?)")
                 .bind(&view.id).fetch_one(&mut **transaction).await.map_err(database)?;
             sqlx::query("UPDATE agentActivities SET state='interrupted',updatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE executionId=? AND state='running'").bind(&view.id).execute(&mut **transaction).await.map_err(database)?;
             sqlx::query("UPDATE executionApprovals SET state='expired' WHERE ownerKind='agent' AND executionId=? AND consumed=0 AND state IN ('pending','approved')").bind(&view.id).execute(&mut **transaction).await.map_err(database)?;
@@ -331,6 +370,14 @@ impl Store {
                 )
             {
                 AgentExecutionState::Cancelled
+            } else if DateTime::parse_from_rfc3339(&view.deadlineAt).map_err(database)? <= instant()
+            {
+                let error = Fault::new(
+                    "budget.timeout",
+                    "Execution's original deadline has expired",
+                );
+                view.error = Some(error.errorInfo(&view.id));
+                AgentExecutionState::Failed
             } else {
                 AgentExecutionState::Interrupted
             };
@@ -342,7 +389,10 @@ impl Store {
                 .execute(&mut **transaction)
                 .await
                 .map_err(database)?;
-            if view.state == AgentExecutionState::Cancelled {
+            if matches!(
+                view.state,
+                AgentExecutionState::Cancelled | AgentExecutionState::Failed
+            ) {
                 crate::budgets::close(&mut transaction, &format!("agent:{}", view.id)).await?;
             }
             notifications::publish(&mut transaction, &view).await?;

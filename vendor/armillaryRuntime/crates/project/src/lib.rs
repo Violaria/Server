@@ -13,6 +13,7 @@ mod activity;
 mod desktop;
 mod dialogue;
 mod files;
+pub mod folder;
 mod history;
 mod notebook;
 mod peers;

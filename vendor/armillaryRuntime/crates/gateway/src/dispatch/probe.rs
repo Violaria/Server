@@ -23,9 +23,7 @@ impl PreparedProbe {
         validate("GatewayInstancePolicy", &json!(instancePolicy)).map_err(invalid)?;
         let reference = version(&instance.id, instance.revision);
         // A policy belongs to an instance ID and serves every revision of it.
-        if instancePolicy.instance.id != reference.id
-            || !instancePolicy.enabled
-        {
+        if instancePolicy.instance.id != reference.id || !instancePolicy.enabled {
             return Err(invalid("Probe instance is disabled"));
         }
         if !instancePolicy

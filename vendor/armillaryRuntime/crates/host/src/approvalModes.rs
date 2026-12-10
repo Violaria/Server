@@ -35,10 +35,21 @@ impl Host {
         update: ApprovalModeUpdate,
     ) -> Result<SessionApprovalMode> {
         self.reach(caller, session).await?;
-        requireAutomaticApproval(caller)?;
+        if update.mode == ApprovalMode::Plan {
+            if !caller.hasScope(&Scope::ApprovalsWrite) {
+                return Err(Fault::new(
+                    "auth.scopeMissing",
+                    "The caller lacks the scope this operation requires",
+                )
+                .param("scope", json!("approvals:write")));
+            }
+        } else {
+            requireAutomaticApproval(caller)?;
+        }
         let mode = match update.mode {
             ApprovalMode::Ask => "ask",
             ApprovalMode::ApproveAll => "approveAll",
+            ApprovalMode::Plan => "plan",
         };
         self.store
             .setApprovalMode(session, mode, caller.owner())

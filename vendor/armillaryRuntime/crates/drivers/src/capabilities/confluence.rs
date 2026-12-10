@@ -159,6 +159,8 @@ fn write(element: ElementRef, text: &mut String, mut place: Place) {
         }
     }
     if cell {
+        // A paragraph that closed inside the cell already left a space.
+        text.truncate(text.trim_end_matches(' ').len());
         text.push_str(" | ");
     } else if block {
         line(text, place.cell);

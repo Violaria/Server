@@ -450,6 +450,11 @@ pub(super) async fn send<T: NativeApi>(
                 break;
             };
             for event in events {
+                // Some providers (ModelArk) close the stream with `data: [DONE]`
+                // after `response.completed`; it can share a frame with the terminal event.
+                if parser.done() && event.data == "[DONE]" {
+                    continue;
+                }
                 parser.event(event, sink).await?;
             }
         }

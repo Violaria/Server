@@ -335,7 +335,7 @@ impl Store {
         if active as u64 >= maxActive {
             return Err(Fault::new("job.capacity", "Session job capacity reached"));
         }
-        let changed=sqlx::query("UPDATE jobs SET state='queued',error=NULL,outcome=NULL,updatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND sessionId=? AND kind='escapement' AND state IN ('interrupted','failed') AND cancelRequested=0 AND EXISTS(SELECT 1 FROM sessions WHERE id=jobs.sessionId AND state='active') AND EXISTS(SELECT 1 FROM runs WHERE id=jobs.runId AND state IN ('completed','interrupted')) AND NOT EXISTS(SELECT 1 FROM workflowSteps WHERE jobId=jobs.id AND state='running') AND NOT EXISTS(SELECT 1 FROM workflowActivities WHERE jobId=jobs.id AND sideEffect!='none' AND dispatched=1 AND result IS NULL)").bind(job).bind(session).execute(&mut **transaction).await.map_err(database)?.rows_affected();
+        let changed=sqlx::query("UPDATE jobs SET state='queued',error=NULL,outcome=NULL,updatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND sessionId=? AND kind='escapement' AND state IN ('interrupted','failed') AND cancelRequested=0 AND EXISTS(SELECT 1 FROM sessions WHERE id=jobs.sessionId AND state='active') AND EXISTS(SELECT 1 FROM runs WHERE id=jobs.runId AND state IN ('completed','interrupted')) AND NOT EXISTS(SELECT 1 FROM workflowSteps WHERE jobId=jobs.id AND state='running') AND NOT EXISTS(SELECT 1 FROM unresolvedToolAttempts WHERE ownerKind='workflow' AND ownerId=jobs.id)").bind(job).bind(session).execute(&mut **transaction).await.map_err(database)?.rows_affected();
         if changed != 1 {
             return Err(Fault::new(
                 "workflow.resumeState",

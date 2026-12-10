@@ -55,16 +55,18 @@ impl Store {
         sessionTransaction(&mut transaction, session, false).await?;
         let executionView =
             executionTransaction(&mut transaction, session, agent, execution).await?;
-        if executionView.state != AgentExecutionState::Running
-            || DateTime::parse_from_rfc3339(&executionView.deadlineAt).map_err(database)?
-                <= instant()
+        if !matches!(
+            executionView.state,
+            AgentExecutionState::Running | AgentExecutionState::Queued
+        ) || DateTime::parse_from_rfc3339(&executionView.deadlineAt).map_err(database)?
+            <= instant()
         {
             return Err(Fault::new(
                 "approval.expired",
                 "Approval execution is inactive or expired",
             ));
         }
-        let row = sqlx::query("SELECT a.* FROM agentApprovals a JOIN agentExecutions e ON e.id=a.executionId AND e.agentId=a.agentId AND e.sessionId=a.sessionId AND e.epoch=a.epoch WHERE a.id=? AND a.sessionId=? AND a.agentId=? AND a.executionId=? AND a.state='pending' AND a.consumed=0")
+        let row = sqlx::query("SELECT a.* FROM agentApprovals a JOIN agentExecutions e ON e.id=a.executionId AND e.agentId=a.agentId AND e.sessionId=a.sessionId AND e.epoch=a.epoch WHERE a.id=? AND a.sessionId=? AND a.agentId=? AND a.executionId=? AND a.state='pending' AND a.consumed=0 AND NOT EXISTS(SELECT 1 FROM agentStopIntents WHERE executionId=e.id) AND (e.state='running' OR EXISTS(SELECT 1 FROM agentApprovalTurns t WHERE t.executionId=e.id AND t.callId=a.callId))")
             .bind(id).bind(session).bind(agent).bind(execution).fetch_optional(&mut **transaction).await.map_err(database)?.ok_or_else(|| Fault::new("approval.expired", "Approval no longer belongs to this live execution"))?;
         let mut value = view(&row)?;
         if decision == "approve"
@@ -86,13 +88,15 @@ impl Store {
         }
         .into();
         value.decider = crate::approvalModes::manualDecider()?;
-        sqlx::query("UPDATE executionApprovals SET decider=?,state=? WHERE ownerKind='agent' AND id=?")
-            .bind(value.decider.as_ref().map(encode).transpose()?)
-            .bind(&value.status)
-            .bind(id)
-            .execute(&mut **transaction)
-            .await
-            .map_err(database)?;
+        sqlx::query(
+            "UPDATE executionApprovals SET decider=?,state=? WHERE ownerKind='agent' AND id=?",
+        )
+        .bind(value.decider.as_ref().map(encode).transpose()?)
+        .bind(&value.status)
+        .bind(id)
+        .execute(&mut **transaction)
+        .await
+        .map_err(database)?;
         notice(&mut transaction, session, "approval.decided", json!(value)).await?;
         if let Some(grant) = grant.filter(|_| decision == "approve") {
             crate::permissionRules::grantTransaction(&mut transaction, session, suggestion, grant)
@@ -110,6 +114,7 @@ impl SessionAgentJournal {
         attributes: &ToolAttributes,
         hook: Option<&HookNotice>,
         cancel: &CancellationToken,
+        turn: Option<(&SessionSnapshot, &[ToolCall])>,
     ) -> Result<bool> {
         attributes.requireDelegable(&call.name)?;
         let body = preparedBody(call, preview)?;
@@ -152,10 +157,29 @@ impl SessionAgentJournal {
                     "Confirmed tool result must be reused without approval",
                 ));
             }
-            if let Some(row) = sqlx::query("SELECT id,body FROM agentApprovals WHERE agentId=? AND executionId=? AND callId=? AND epoch=?")
-                .bind(&self.agent).bind(&self.execution).bind(&call.id).bind(self.epoch as i64).fetch_optional(&mut **transaction).await.map_err(database)? {
-                if row.get::<String,_>("body") != encode(&body)? { return Err(Fault::new("approval.previewMismatch", "Prepared call changed within the same execution epoch")); }
-                break row.get::<String,_>("id");
+            if let Some((snapshot, calls)) = turn {
+                sqlx::query("INSERT INTO agentApprovalTurns(executionId,callId,calls,snapshot) VALUES(?,?,?,?) ON CONFLICT(executionId) DO UPDATE SET callId=excluded.callId,calls=excluded.calls,snapshot=excluded.snapshot")
+                    .bind(&self.execution).bind(&call.id).bind(encode(&calls)?).bind(encode(snapshot)?).execute(&mut **transaction).await.map_err(database)?;
+            }
+            let prior=sqlx::query("SELECT id,body,state,hook FROM agentApprovals WHERE agentId=? AND executionId=? AND callId=? AND epoch=? AND state!='expired'")
+                .bind(&self.agent).bind(&self.execution).bind(&call.id).bind(self.epoch as i64).fetch_optional(&mut **transaction).await.map_err(database)?;
+            let stale = prior.is_some();
+            if let Some(row) = prior {
+                let key: String = row.get("id");
+                if row.get::<&str, _>("state") == "denied"
+                    || (row.get::<String, _>("body") == encode(&body)?
+                        && crate::hooks::rowNotice(&row)?.as_ref() == hook)
+                {
+                    transaction.commit().await.map_err(database)?;
+                    break key;
+                }
+                sqlx::query(
+                    "UPDATE executionApprovals SET state='expired' WHERE id=? AND consumed=0",
+                )
+                .bind(&key)
+                .execute(&mut **transaction)
+                .await
+                .map_err(database)?;
             }
             let key = id();
             let request = crate::permissionRules::Request {
@@ -163,9 +187,12 @@ impl SessionAgentJournal {
                 preview,
                 hook,
             };
-            let decider =
+            let decider = if stale {
+                None
+            } else {
                 crate::approvalModes::automaticDecider(&mut transaction, &self.session, &request)
-                    .await?;
+                    .await?
+            };
             let state = if decider.is_some() {
                 "approved"
             } else {

@@ -1,15 +1,15 @@
 //! The attention view: what needs the caller and what finished, across the
 //! Sessions and triggers its grants reach, and the caller's seen cursors.
+use crate::folders::Places;
 use crate::*;
 use armillaryCore::principals::{Caller, Resource};
 use armillaryStore::AttentionPlace;
 
 /// Whether the caller's grants reach the workspace and Recipe an item belongs to.
-fn reaches(caller: &Caller, place: &AttentionPlace) -> bool {
+fn reaches(places: &Places, caller: &Caller, place: &AttentionPlace) -> bool {
     match (&place.workspaceId, &place.recipeId) {
         (Some(workspace), Some(recipe)) => {
-            caller.allows(Resource::Workspaces, workspace)
-                && caller.allows(Resource::Recipes, recipe)
+            places.allows(caller, workspace) && caller.allows(Resource::Recipes, recipe)
         }
         // An item without a place belongs to no grant; only the local owner reaches it.
         _ => matches!(caller, Caller::LocalOwner),
@@ -34,10 +34,11 @@ impl Host {
             Some(text) => text.parse::<usize>().map_err(|_| invalidCursor())?,
             None => 0,
         };
+        let places = self.places().await?;
         let (entries, sequence) = self.store.attentionItems(caller.owner()).await?;
         let reached: Vec<AttentionItem> = entries
             .into_iter()
-            .filter(|entry| reaches(caller, &entry.place))
+            .filter(|entry| reaches(&places, caller, &entry.place))
             .map(|entry| entry.item)
             .collect();
         let page = usize::try_from(armillaryProtocol::LIMIT_ATTENTION_PAGE)
@@ -53,6 +54,7 @@ impl Host {
     /// with the sequence the read went through: events the caller may not see
     /// still advance it, so a reader resumes after them.
     pub async fn attentionEvents(&self, caller: &Caller, after: u64) -> Result<AttentionBatch> {
+        let places = self.places().await?;
         let changes = self
             .store
             .attentionEvents(caller.owner(), after, armillaryProtocol::LIMIT_EVENT_PAGE)
@@ -68,7 +70,7 @@ impl Host {
         Ok(AttentionBatch {
             events: changes
                 .into_iter()
-                .filter(|change| reaches(caller, &change.place))
+                .filter(|change| reaches(&places, caller, &change.place))
                 .map(|change| change.event)
                 .collect(),
             through,

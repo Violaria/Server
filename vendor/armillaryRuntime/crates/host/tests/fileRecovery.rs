@@ -169,4 +169,18 @@ async fn actualFileEffectSurvivesProcessExitWithPreparedIntent() {
     assert!(!events.iter().any(|event| event.r#type == "tool.result"));
     assert!(store.recover().await.unwrap().is_empty());
     assert_eq!(std::fs::read(dir.path().join("proof.txt")).unwrap(), bytes);
+    let operator = armillaryHost::Caller::LocalOwner.actor();
+    let note = "Recovered bytes match the digest recorded before dispatch";
+    armillaryStore::withCommandActor(
+        operator.clone(),
+        store.resolveRun(&run.id, "applied", Some(note)),
+    )
+    .await
+    .unwrap();
+    let audit = store.events(&run.sessionId, 0, 128).await.unwrap();
+    assert!(audit.iter().any(|e| e.r#type == "extension.reconciliation"
+        && e.actor.as_ref() == Some(&operator)
+        && e.payload["note"] == note));
+    let receipt = store.runEffect(&run.id, "write").await.unwrap();
+    assert_eq!(receipt.attempts.len(), 1);
 }

@@ -9,7 +9,7 @@ pub(super) const NAME: &str = "PowerShell";
 #[cfg(not(windows))]
 pub(super) const NAME: &str = "Bash";
 #[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+pub(super) const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 pub(super) const DESCRIPTION: &str = "Run a shell command on the user's machine in the current project. Requires foreground approval.";
 
 async fn capture(mut input: impl AsyncRead + Unpin) -> io::Result<(String, bool)> {
@@ -66,11 +66,11 @@ pub(super) async fn run(root: &Path, script: &str) -> io::Result<Value> {
 }
 
 /// The processes a command started. Dropping this before the command has ended stops them.
-struct Tree {
+pub(super) struct Tree {
     leader: Option<i32>,
 }
 impl Tree {
-    fn of(child: &tokio::process::Child) -> io::Result<Self> {
+    pub(super) fn of(child: &tokio::process::Child) -> io::Result<Self> {
         let leader = child
             .id()
             .and_then(|id| i32::try_from(id).ok())
@@ -79,6 +79,13 @@ impl Tree {
         Ok(Self {
             leader: Some(leader),
         })
+    }
+    pub(super) fn none() -> Self {
+        Self { leader: None }
+    }
+    /// The command has ended by itself.
+    pub(super) fn release(&mut self) {
+        self.leader = None;
     }
 }
 impl Drop for Tree {

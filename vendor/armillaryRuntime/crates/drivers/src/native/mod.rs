@@ -268,7 +268,8 @@ fn estimate(
 /// The tokens of a request no tokenizer counts, on the high side: three UTF-8
 /// bytes to a token, a digit to a token, and media by what it holds.
 pub(super) fn estimatedTokens(body: &Value) -> Result<u64> {
-    let text = armillaryCore::stableJson::toVec(body).map_err(|_| error("Cannot encode request"))?;
+    let text =
+        armillaryCore::stableJson::toVec(body).map_err(|_| error("Cannot encode request"))?;
     let (payload, counted) = media::payloadMeasure(body);
     let rest = (text.len() as u64).saturating_sub(payload);
     // With media in the body, its digits are mostly those of base64.

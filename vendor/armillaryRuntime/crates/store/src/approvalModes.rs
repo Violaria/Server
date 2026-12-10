@@ -33,6 +33,7 @@ pub(crate) fn manualDecider() -> Result<Option<ApprovalDecider>> {
         setAtUnixMs: nowMs()? as u64,
         actor: Some(actor),
         rule: None,
+        answers: None,
     }))
 }
 /// Reads the persisted manual or automatic decision.
@@ -83,6 +84,9 @@ pub(crate) async fn automaticDecider(
     session: &str,
     request: &permissionRules::Request<'_>,
 ) -> Result<Option<ApprovalDecider>> {
+    if armillaryCore::dialogue::personal(&request.call.name) {
+        return Ok(None);
+    }
     let mode = approvalModeTransaction(transaction, session).await?;
     if let Some(decider) = decider(&mode) {
         return Ok(Some(decider));
@@ -98,10 +102,23 @@ fn decider(mode: &SessionApprovalMode) -> Option<ApprovalDecider> {
         setAtUnixMs: mode.setAtUnixMs.unwrap_or_default(),
         actor: None,
         rule: None,
+        answers: None,
     })
 }
 
 impl Store {
+    /// Who approved a call of a Run, with the answers they gave.
+    pub async fn callDecider(&self, run: &str, call: &str) -> Result<Option<ApprovalDecider>> {
+        let row = sqlx::query("SELECT decider FROM executionApprovals WHERE ownerKind='run' AND runId=? AND callId=? AND state='approved'")
+            .bind(run)
+            .bind(call)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(database)?;
+        row.map(|row| rowDecider(&row))
+            .transpose()
+            .map(Option::flatten)
+    }
     pub async fn approvalMode(&self, session: &str) -> Result<SessionApprovalMode> {
         let row =
             sqlx::query("SELECT mode,setBy,setAt FROM sessionApprovalModes WHERE sessionId=?")
@@ -122,7 +139,7 @@ impl Store {
         setBy: &str,
     ) -> Result<SessionApprovalMode> {
         let parsed: ApprovalMode = decode(&encode(&mode)?)
-            .map_err(|_| Fault::new("approvalMode.invalid", "Expected ask or approveAll"))?;
+            .map_err(|_| Fault::new("approvalMode.invalid", "Expected ask, approveAll or plan"))?;
         let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
         let state: Option<String> = sqlx::query_scalar("SELECT state FROM sessions WHERE id=?")
             .bind(session)
@@ -159,7 +176,10 @@ impl Store {
         )
         .await?;
         if let Some(decider) = decider(&value) {
-            approvePending(&mut transaction, session, &|_| Some(decider.clone())).await?;
+            approvePending(&mut transaction, session, &|request| {
+                (!armillaryCore::dialogue::personal(&request.call.name)).then(|| decider.clone())
+            })
+            .await?;
         }
         transaction.commit().await.map_err(database)?;
         Ok(value)

@@ -64,14 +64,17 @@ mod retrievalTools;
 pub use armillaryDrivers::research::network::{
     Egress as ResearchEgress, EgressMode as ResearchEgressMode, Resolver as ResearchResolver,
 };
+mod dialogue;
 mod skills;
-mod taskMemo;
 mod sourceContext;
+mod taskMemo;
 pub use crons::SessionCronConfig;
 mod approvalModes;
 mod compactionSettings;
 mod executionEntry;
 mod executionNode;
+mod folders;
+pub use folders::ComputerStream;
 mod jobs;
 mod permissionRules;
 mod remoteJobs;
@@ -119,6 +122,7 @@ pub struct Host {
     pub mcp: Arc<armillaryTools::mcp::Mcp>,
     tools: Arc<agents::AgentTools>,
     worktrees: Option<Arc<worktrees::Worktrees>>,
+    folders: folders::Computers,
     executionNode: Option<Arc<executionNode::ExecutionNode>>,
     runtime: Runtime,
     workflows: Arc<workflows::Workflows>,
@@ -268,6 +272,8 @@ impl Host {
             tools: tools.clone(),
             store: store.clone(),
         });
+        let folders = folders::Computers::new(store.clone());
+        tools.useComputers(Arc::new(folders.clone()));
         let worktrees = worktrees::Worktrees::open(&config, tools.clone())?;
         let capabilityTools = Arc::new(capabilities::CapabilityTools {
             inner: Arc::new(researchTools::ResearchTools::new(
@@ -342,6 +348,7 @@ impl Host {
             capabilities,
             tools,
             worktrees,
+            folders,
             executionNode,
             hooks,
             runtime,

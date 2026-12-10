@@ -274,7 +274,7 @@ impl Store {
     }
     pub async fn parkWorkflow(&self, session: &str, job: &str) -> Result<()> {
         let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        let count=sqlx::query("UPDATE jobs SET state='waiting',error=NULL,updatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND sessionId=? AND kind='escapement' AND state='running' AND cancelRequested=0 AND EXISTS(SELECT 1 FROM sessions WHERE id=jobs.sessionId AND state IN ('active','paused','pausing')) AND NOT EXISTS(SELECT 1 FROM workflowSteps WHERE jobId=jobs.id AND state='running') AND NOT EXISTS(SELECT 1 FROM workflowActivities WHERE jobId=jobs.id AND sideEffect!='none' AND dispatched=1 AND result IS NULL) AND EXISTS(SELECT 1 FROM workflowWaits WHERE jobId=jobs.id AND state IN ('waiting','ready'))").bind(job).bind(session).execute(&mut **transaction).await.map_err(database)?.rows_affected();
+        let count=sqlx::query("UPDATE jobs SET state='waiting',error=NULL,updatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND sessionId=? AND kind='escapement' AND state='running' AND cancelRequested=0 AND EXISTS(SELECT 1 FROM sessions WHERE id=jobs.sessionId AND state IN ('active','paused','pausing')) AND NOT EXISTS(SELECT 1 FROM workflowSteps WHERE jobId=jobs.id AND state='running') AND NOT EXISTS(SELECT 1 FROM unresolvedToolAttempts WHERE ownerKind='workflow' AND ownerId=jobs.id) AND EXISTS(SELECT 1 FROM workflowWaits WHERE jobId=jobs.id AND state IN ('waiting','ready'))").bind(job).bind(session).execute(&mut **transaction).await.map_err(database)?.rows_affected();
         if count != 1 {
             return Err(Fault::new(
                 "workflow.parkState",
@@ -299,7 +299,7 @@ impl Store {
     }
     pub async fn queueWorkflowWakeup(&self, session: &str, job: &str) -> Result<JobView> {
         let mut transaction = self.write.begin(&self.pool).await.map_err(database)?;
-        let count=sqlx::query("UPDATE jobs SET state='queued',updatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND sessionId=? AND state='waiting' AND cancelRequested=0 AND EXISTS(SELECT 1 FROM sessions WHERE id=jobs.sessionId AND state='active') AND EXISTS(SELECT 1 FROM runs WHERE id=jobs.runId AND state IN ('running','awaitingPermission','completed','interrupted')) AND NOT EXISTS(SELECT 1 FROM workflowSteps WHERE jobId=jobs.id AND state='running') AND NOT EXISTS(SELECT 1 FROM workflowActivities WHERE jobId=jobs.id AND sideEffect!='none' AND dispatched=1 AND result IS NULL)").bind(job).bind(session).execute(&mut **transaction).await.map_err(database)?.rows_affected();
+        let count=sqlx::query("UPDATE jobs SET state='queued',updatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND sessionId=? AND state='waiting' AND cancelRequested=0 AND EXISTS(SELECT 1 FROM sessions WHERE id=jobs.sessionId AND state='active') AND EXISTS(SELECT 1 FROM runs WHERE id=jobs.runId AND state IN ('running','awaitingPermission','completed','interrupted')) AND NOT EXISTS(SELECT 1 FROM workflowSteps WHERE jobId=jobs.id AND state='running') AND NOT EXISTS(SELECT 1 FROM unresolvedToolAttempts WHERE ownerKind='workflow' AND ownerId=jobs.id)").bind(job).bind(session).execute(&mut **transaction).await.map_err(database)?.rows_affected();
         if count != 1 {
             return Err(Fault::new(
                 "workflow.wakeupState",

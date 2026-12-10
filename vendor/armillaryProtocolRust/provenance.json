@@ -1,17 +1,17 @@
 {
   "repository": "Armillary Protocol",
-  "revision": "206e9bc9f82a02df350c33f7e2e64384bf57cbc5",
+  "revision": "74b6fc4d42ac8593543b6e1e4bbf31ed0c528ef0",
   "protocolVersion": "2.0",
-  "schemaSha256": "701cc76336a877431f44de1f56cf18d97f164ce71c95c33548739f8457320f23",
+  "schemaSha256": "8e882add0e73ddbf004f2524318af31a16e8f5c4f89a6d61799d6bb3b1fdf3ea",
   "files": {
     "Cargo.toml": "5b8ce3d1b0f267d4f4b0d8f39487027bb09d552557c42eaf300772d547d98e82",
     "LICENSE.md": "be6c10c37ad96cb6dd15bfdc6cb9023ddfbbbf789d2d66f70bdb2e91883a2405",
     "attentionNotifications.json": "406a9835a07cee48090c05712da99af41c0c09aebd3f7da9669edb1cf77a0366",
     "commands.json": "8af85b9fb24c0fc145b888f5e24bb3811ceef38b9ac157a7d106b214e61f0da1",
     "fixtures.json": "e6849be721d6c273814ade7d4080dd4b41acb4ee61a2f2912763fc971140dad1",
-    "protocol.json": "701cc76336a877431f44de1f56cf18d97f164ce71c95c33548739f8457320f23",
+    "protocol.json": "8e882add0e73ddbf004f2524318af31a16e8f5c4f89a6d61799d6bb3b1fdf3ea",
     "src/commands.rs": "0b829c588f09531caa6435481e4cc937eba683a055eab94a0d5496449596769e",
-    "src/generated.rs": "e3fc1ec7314efc329de48cb51cbdd74f5fed638e84c585ae2cc51be35d6fb74f",
+    "src/generated.rs": "b02472acbc35eab68810943e6491c09e5a7f4f213af3705f6e27f5b615e8ce76",
     "src/lib.rs": "0c32a39ce08388bfe1b3cedf5aa4ef9bb575bb9dd1d392347ca4209705efb060",
     "tests/gateway.rs": "6c6122ecb4ab27a8852746a5e7aeec9c7de36d4f9f664aa4021056aaa673c7cc"
   }

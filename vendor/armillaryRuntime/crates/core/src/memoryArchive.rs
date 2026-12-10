@@ -14,7 +14,9 @@ pub fn authorize(space: &MemoryArchiveDefinition, workspace: &str) -> Result<()>
     if space.maxSourceBytes > space.maxTotalBytes {
         return Err(invalid("Source limit exceeds archive limit"));
     }
-    if !space.workspaceIds.iter().any(|id| id == workspace) {
+    if !space.workspaceIds.iter().any(|id| id == workspace)
+        && !crate::principals::isFolder(workspace)
+    {
         return Err(Fault::new(
             "memory.workspace",
             "Archive does not authorize this workspace",

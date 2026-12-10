@@ -22,6 +22,7 @@ pub mod chunkedCompaction;
 pub mod compaction;
 pub mod configuration;
 pub mod deferredTools;
+pub mod dialogue;
 pub mod summaryProgram;
 pub mod taskMemo;
 pub use summaryProgram::{SummaryProgram, SummaryStep};
@@ -460,6 +461,14 @@ pub trait ToolHost: Send + Sync {
         events: &dyn EventSink,
     ) -> Result<ToolResult>;
 }
+/// A tool batch already committed by the model, including the preview request
+/// that suspended it. The worker's cancellation and pause control is always new.
+pub struct ParkedToolTurn {
+    pub snapshot: SessionSnapshot,
+    pub calls: Vec<ToolCall>,
+    pub waitingCall: String,
+}
+
 #[async_trait]
 pub trait Journal: EventSink {
     /// Read the separately reserved selector sample under this journal's authority.
@@ -667,8 +676,28 @@ pub trait Journal: EventSink {
     ) -> Result<()>;
     /// Append the already saved result to the model transcript in call order.
     async fn finishCall(&self, result: &ToolResult) -> Result<()>;
+    /// Whether the Session plans, so that tools with an effect are refused.
+    async fn planning(&self) -> Result<bool> {
+        Ok(false)
+    }
     /// Waits for the decision on `call`. `hook` is the notice of the hook that
     /// asked for the approval, shown to the person who decides.
+    /// The committed tool turn that reached a durable approval before shutdown.
+    async fn parkedToolTurn(&self) -> Result<Option<ParkedToolTurn>> {
+        Ok(None)
+    }
+    async fn approvalForTurn(
+        &self,
+        context: &SessionContext,
+        _calls: &[ToolCall],
+        call: &ToolCall,
+        preview: Option<&ToolPreview>,
+        attributes: &ToolAttributes,
+        hook: Option<&HookNotice>,
+    ) -> Result<bool> {
+        self.approval(call, preview, attributes, hook, &context.control.cancel)
+            .await
+    }
     async fn approval(
         &self,
         call: &ToolCall,

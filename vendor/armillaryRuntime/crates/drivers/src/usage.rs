@@ -309,6 +309,19 @@ pub(crate) fn responses(raw: &Value) -> GatewayUsage {
     usage
 }
 /// Usage of a whole Responses response: its token counts and the web searches it ran.
+/// Usage of a Gemini request that offers no tools, such as a transcription:
+/// it runs no search, so a model priced for searches counts none.
+pub(crate) fn geminiWithoutTools(raw: &Value) -> GatewayUsage {
+    let mut usage = gemini(raw);
+    count(
+        &mut usage,
+        "webSearch",
+        "request",
+        &serde_json::json!(0),
+        None,
+    );
+    usage
+}
 pub(crate) fn responsesWithTools(response: &Value) -> GatewayUsage {
     let mut usage = responses(&response["usage"]);
     let searches = response["output"]
@@ -332,7 +345,8 @@ pub(crate) fn responsesWithTools(response: &Value) -> GatewayUsage {
     );
     // OpenAI bills code interpreter by container session. The usage reports no
     // count, so each container a call of this response ran in counts once; a
-    // container reused from an earlier response is counted again.
+    // container reused from an earlier response is counted again. The output
+    // lists every code interpreter call as well, so none means zero.
     let containers: std::collections::BTreeSet<&str> = response["output"]
         .as_array()
         .into_iter()
@@ -340,15 +354,13 @@ pub(crate) fn responsesWithTools(response: &Value) -> GatewayUsage {
         .filter(|item| item["type"] == "code_interpreter_call")
         .filter_map(|item| item["container_id"].as_str())
         .collect();
-    if !containers.is_empty() {
-        count(
-            &mut usage,
-            "codeContainers",
-            "request",
-            &serde_json::json!(containers.len() as u64),
-            None,
-        );
-    }
+    count(
+        &mut usage,
+        "codeContainers",
+        "request",
+        &serde_json::json!(containers.len() as u64),
+        None,
+    );
     usage
 }
 pub(crate) fn deepseek(raw: &Value) -> GatewayUsage {
@@ -487,13 +499,22 @@ mod tests {
             .find(|quantity| quantity.metric == "codeContainers")
             .unwrap();
         assert_eq!(containers.quantity.as_deref(), Some("2"));
+        let transcription =
+            geminiWithoutTools(&json!({"promptTokenCount":3,"candidatesTokenCount":1}));
+        let searches = transcription
+            .quantities
+            .iter()
+            .find(|quantity| quantity.metric == "webSearch")
+            .unwrap();
+        assert_eq!(searches.quantity.as_deref(), Some("0"));
         let none =
             responsesWithTools(&json!({"usage":{"input_tokens":1,"output_tokens":1},"output":[]}));
-        assert!(
-            none.quantities
-                .iter()
-                .all(|quantity| quantity.metric != "codeContainers")
-        );
+        let zero = none
+            .quantities
+            .iter()
+            .find(|quantity| quantity.metric == "codeContainers")
+            .unwrap();
+        assert_eq!(zero.quantity.as_deref(), Some("0"));
     }
     #[test]
     fn nativeUnitsMissingValuesAndInclusionArePreserved() {

@@ -1,5 +1,6 @@
 //! Session-pinned model skill discovery and invocation. No filesystem auto-discovery.
-//! The same host serves `TaskMemo`, the Session's task memo.
+//! The same host serves `TaskMemo`, the Session's task memo, and the tools a
+//! person answers.
 use crate::*;
 use armillaryCore::{EventSink, ToolSpec, digest, skills};
 use async_trait::async_trait;
@@ -7,7 +8,7 @@ use async_trait::async_trait;
 const TOOL: &str = "Skill";
 /// Whether `name` is one of this host's tools.
 pub(crate) fn owns(name: &str) -> bool {
-    name == TOOL || name == taskMemo::TOOL
+    name == TOOL || name == taskMemo::TOOL || armillaryCore::dialogue::personal(name)
 }
 pub(crate) struct SkillTools {
     pub inner: Arc<crons::CronTools>,
@@ -118,17 +119,22 @@ impl ToolHost for SkillTools {
         let mut tools = self.inner.describe();
         tools.extend(self.spec(None));
         tools.extend(self.memoDescription.as_deref().map(taskMemo::spec));
+        tools.extend(dialogue::specs());
         tools
     }
     fn describeFor(&self, snapshot: &SessionSnapshot) -> Vec<ToolSpec> {
         let mut tools = self.inner.describeFor(snapshot);
         tools.extend(self.spec(Some(snapshot)));
         tools.extend(self.memoDescription.as_deref().map(taskMemo::spec));
+        tools.extend(dialogue::specs());
         tools
     }
     fn validate(&self, call: &ToolCall) -> Result<ToolSpec> {
         if call.name == taskMemo::TOOL {
             return self.memoSpec(call);
+        }
+        if armillaryCore::dialogue::personal(&call.name) {
+            return dialogue::validate(call);
         }
         if call.name == "Skill" {
             Err(Fault::new(
@@ -142,6 +148,9 @@ impl ToolHost for SkillTools {
     fn validateFor(&self, context: &SessionContext, call: &ToolCall) -> Result<ToolSpec> {
         if call.name == taskMemo::TOOL {
             return self.memoSpec(call);
+        }
+        if armillaryCore::dialogue::personal(&call.name) {
+            return dialogue::validate(call);
         }
         if call.name == "Skill" {
             self.validateSkill(context, call)
@@ -157,6 +166,9 @@ impl ToolHost for SkillTools {
         if call.name == taskMemo::TOOL {
             self.memoSpec(call)?;
             Ok(None)
+        } else if armillaryCore::dialogue::personal(&call.name) {
+            dialogue::validate(call)?;
+            Ok(None)
         } else if call.name == "Skill" {
             self.validateSkill(context, call)?;
             Ok(None)
@@ -171,7 +183,9 @@ impl ToolHost for SkillTools {
         preview: Option<&ToolPreview>,
         events: &dyn EventSink,
     ) -> Result<ToolResult> {
-        if call.name == taskMemo::TOOL && preview.is_none() {
+        if (call.name == taskMemo::TOOL || armillaryCore::dialogue::personal(&call.name))
+            && preview.is_none()
+        {
             return self.invoke(context, call, events).await;
         }
         if call.name != "Skill" {
@@ -197,6 +211,9 @@ impl ToolHost for SkillTools {
         if call.name == taskMemo::TOOL {
             self.memoSpec(call)?;
             return taskMemo::invoke(&self.inner.store, context, call).await;
+        }
+        if armillaryCore::dialogue::personal(&call.name) {
+            return dialogue::invoke(&self.inner.store, context, call).await;
         }
         if call.name != "Skill" {
             return self.inner.invoke(context, call, events).await;

@@ -120,15 +120,34 @@ impl Runtime {
                 }
             };
         }
-        let preparation = if workflow.is_none() && context.snapshot.recipe.memory.is_some() {
-            self.prepareMemory(&mut context, journal.as_ref(), deadline)
-                .await
-        } else {
-            Ok(())
+        let parked = match journal.parkedToolTurn().await {
+            Ok(parked) => parked,
+            Err(error) => {
+                journal.transition(RunState::Failed, Some(&error)).await?;
+                return Err(error);
+            }
         };
+        if let Some(turn) = &parked {
+            context
+                .snapshot
+                .memoryContext
+                .clone_from(&turn.snapshot.memoryContext);
+            context
+                .snapshot
+                .sourceMemoryContext
+                .clone_from(&turn.snapshot.sourceMemoryContext);
+        }
+        let preparation =
+            if parked.is_none() && workflow.is_none() && context.snapshot.recipe.memory.is_some() {
+                self.prepareMemory(&mut context, journal.as_ref(), deadline)
+                    .await
+            } else {
+                Ok(())
+            };
         let preparation = match preparation {
             Ok(())
-                if workflow.is_none()
+                if parked.is_none()
+                    && workflow.is_none()
                     && compaction.is_none()
                     && sourceContext::enabled(&context.snapshot) =>
             {
@@ -181,12 +200,17 @@ impl Runtime {
             self.within(
                 &context,
                 deadline,
-                self.submitWorkflow(&context, journal.as_ref(), workflow),
+                self.submitWorkflow(
+                    &context,
+                    journal.as_ref(),
+                    workflow,
+                    parked.as_ref().map(|turn| turn.waitingCall.as_str()),
+                ),
             )
             .await
             .map(|()| None)
         } else {
-            self.execute(&context, journal.as_ref(), deadline)
+            self.execute(&context, journal.as_ref(), deadline, parked)
                 .await
                 .map(|()| None)
         };
@@ -270,12 +294,13 @@ impl Runtime {
         context: &SessionContext,
         journal: &dyn Journal,
         workflow: &WorkflowRunInput,
+        parkedCall: Option<&str>,
     ) -> Result<()> {
         context.control.safePoint(journal).await?;
         let call = self
             .tools
             .workflowSubmission(WORKFLOW_SUBMISSION, workflow)?;
-        self.executeWorkflowCall(context, journal, &call, workflow)
+        self.executeWorkflowCall(context, journal, &call, workflow, parkedCall)
             .await?;
         let result = journal.savedCall(&call).await?.ok_or_else(|| {
             Fault::new(
@@ -351,8 +376,30 @@ impl Runtime {
         context: &SessionContext,
         journal: &dyn Journal,
         deadline: tokio::time::Instant,
+        parked: Option<ParkedToolTurn>,
     ) -> Result<()> {
         let recipe = &context.snapshot.recipe;
+        if let Some(ParkedToolTurn {
+            snapshot,
+            calls,
+            waitingCall,
+        }) = parked
+        {
+            let mut frozen = context.clone();
+            frozen.snapshot = snapshot;
+            self.settled(
+                &frozen,
+                deadline,
+                self.executeBatch(&frozen, journal, &calls, None, Some(&waitingCall)),
+            )
+            .await?;
+            let woke = self.completedTools(journal, &calls).await?;
+            let budget = journal.budgetState().await?;
+            if budget.turns < budget.maxTurns && budget.remainingTokens() > 0 {
+                self.within(context, deadline, journal.consumeInputs(woke))
+                    .await?;
+            }
+        }
         let mut seen = journal.toolCallIds().await?.into_iter().collect();
         let mut continuations = 0;
         for turn in 0..recipe.budget.maxTurns {
@@ -546,6 +593,9 @@ impl Runtime {
             self.executeCalls(context, journal, &calls),
         )
         .await?;
+        Ok(Some(self.completedTools(journal, &calls).await?))
+    }
+    async fn completedTools(&self, journal: &dyn Journal, calls: &[ToolCall]) -> Result<bool> {
         journal.checkpoint("toolsCompleted").await?;
         let mut woke = false;
         for call in calls
@@ -561,7 +611,7 @@ impl Runtime {
                 break;
             }
         }
-        Ok(Some(woke))
+        Ok(woke)
     }
 }
 

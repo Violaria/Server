@@ -74,7 +74,7 @@ impl Runtime {
         journal: &dyn Journal,
         calls: &[ToolCall],
     ) -> Result<Vec<Fault>> {
-        self.executeBatch(context, journal, calls, None).await
+        self.executeBatch(context, journal, calls, None, None).await
     }
     pub(crate) async fn executeWorkflowCall(
         &self,
@@ -82,17 +82,25 @@ impl Runtime {
         journal: &dyn Journal,
         call: &ToolCall,
         workflow: &WorkflowRunInput,
+        parkedCall: Option<&str>,
     ) -> Result<()> {
-        self.executeBatch(context, journal, std::slice::from_ref(call), Some(workflow))
-            .await
-            .map(|_| ())
+        self.executeBatch(
+            context,
+            journal,
+            std::slice::from_ref(call),
+            Some(workflow),
+            parkedCall,
+        )
+        .await
+        .map(|_| ())
     }
-    async fn executeBatch(
+    pub(crate) async fn executeBatch(
         &self,
         context: &SessionContext,
         journal: &dyn Journal,
         calls: &[ToolCall],
         submission: Option<&WorkflowRunInput>,
+        parkedCall: Option<&str>,
     ) -> Result<Vec<Fault>> {
         let mut failures = Vec::new();
         let mut notices = Vec::new();
@@ -123,6 +131,14 @@ impl Runtime {
                 let attributes = recordedAttributes(context, call);
                 let prepared = match self.pinnedSpec(context, call) {
                     Err(error) => Err(error),
+                    Ok(spec)
+                        if spec.sideEffect != SideEffect::None && journal.planning().await? =>
+                    {
+                        Err(Fault::new(
+                            "permission.planMode",
+                            "Plan mode is on; present the plan with ExitPlanMode first",
+                        ))
+                    }
                     Ok(_) => self.prepareCall(context, call).await?,
                 };
                 let decision = match prepared {
@@ -153,18 +169,46 @@ impl Runtime {
                             .permissions
                             .requireApproval
                             .contains(&call.name);
-                        if ((approved && confirmation.is_none()) || hook.is_some())
-                            && !journal
-                                .approval(
-                                    call,
-                                    preview.as_ref(),
-                                    &attributes,
-                                    hook.as_ref(),
-                                    &context.control.cancel,
-                                )
-                                .await?
+                        if (approved && confirmation.is_none())
+                            || hook.is_some()
+                            || parkedCall == Some(call.id.as_str())
                         {
-                            Err(Fault::new("permission.denied", "Tool approval was denied"))
+                            let mut reviewed = preview;
+                            loop {
+                                if !journal
+                                    .approvalForTurn(
+                                        context,
+                                        calls,
+                                        call,
+                                        reviewed.as_ref(),
+                                        &attributes,
+                                        hook.as_ref(),
+                                    )
+                                    .await?
+                                {
+                                    break Err(Fault::new(
+                                        "permission.denied",
+                                        "Tool approval was denied",
+                                    ));
+                                }
+                                if reviewed.is_none() {
+                                    break Ok(None);
+                                }
+                                match self.tools.prepare(context, call).await {
+                                    Ok(fresh) if fresh == reviewed => break Ok(fresh),
+                                    Ok(Some(fresh)) => {
+                                        validatePreview(&fresh)?;
+                                        reviewed = Some(fresh);
+                                    }
+                                    Ok(None) => {
+                                        break Err(Fault::new(
+                                            "approval.previewMismatch",
+                                            "Approved preview is no longer available",
+                                        ));
+                                    }
+                                    Err(error) => break Err(error),
+                                }
+                            }
                         } else {
                             Ok(preview)
                         }

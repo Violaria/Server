@@ -283,6 +283,7 @@ impl Store {
             attachments: None,
             priority: InputPriority::Later,
             compactionWindow: None,
+            whenOnline: None,
         };
         let source = InputSource {
             kind: "jobNotice".into(),
@@ -365,12 +366,23 @@ impl Store {
         Ok(())
     }
     pub(crate) async fn recoverInputs(&self) -> Result<()> {
-        let sessions:Vec<String> = sqlx::query_scalar("SELECT s.id FROM sessions s WHERE s.state='active' AND EXISTS(SELECT 1 FROM sessionInputs i WHERE i.sessionId=s.id AND i.state='pending')")
+        let sessions:Vec<String> = sqlx::query_scalar("SELECT s.id FROM sessions s WHERE s.state='active' AND EXISTS(SELECT 1 FROM sessionInputs i WHERE i.sessionId=s.id AND i.state='pending' AND json_extract(i.request,'$.whenOnline') IS NOT 1)")
             .fetch_all(&self.pool).await.map_err(database)?;
         for session in sessions {
             self.setSessionState(&session, SessionState::Paused).await?;
         }
         Ok(())
+    }
+    /// Whether the computer of a Session's folder is offline.
+    pub async fn computerAway(&self, session: &str) -> Result<bool> {
+        let computer: Option<String> = sqlx::query_scalar(
+            "SELECT f.computerId FROM folders f JOIN sessions s ON s.workspaceId=f.id WHERE s.id=?",
+        )
+        .bind(session)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(database)?;
+        Ok(computer.is_some_and(|computer| !self.online(&computer)))
     }
     pub async fn acceptInputBatch(
         &self,
@@ -485,6 +497,7 @@ pub(super) async fn withdrawPendingTransaction(
 
 impl StoreJournal {
     pub(super) async fn consumeNextInputs(&self, woke: bool) -> Result<()> {
+        let away = self.store.computerAway(&self.sessionId).await?;
         let mut transaction = self
             .store
             .write
@@ -502,10 +515,12 @@ impl StoreJournal {
                 AND i.admittedAccess IS r.admittedAccess) AS sameAuthority
              FROM sessionInputs i JOIN sessions s ON s.id=i.sessionId
              JOIN runs r ON r.id=? AND r.sessionId=i.sessionId
-             WHERE i.sessionId=? AND i.state='pending' ORDER BY i.ordinal",
+             WHERE i.sessionId=? AND i.state='pending'
+             AND NOT (? AND json_extract(i.request,'$.whenOnline') IS 1) ORDER BY i.ordinal",
         )
         .bind(&self.runId)
         .bind(&self.sessionId)
+        .bind(away)
         .fetch_all(&mut **transaction)
         .await
         .map_err(database)?;

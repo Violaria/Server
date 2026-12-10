@@ -237,7 +237,8 @@ async fn instancePolicyFollowsItsInstanceToNewerRevisions() {
             .code,
         "gateway.instanceConflict"
     );
-    let other = json!({"id":"second","revision":1,"instance":{"id":"local","revision":2},"enabled":true});
+    let other =
+        json!({"id":"second","revision":1,"instance":{"id":"local","revision":2},"enabled":true});
     assert_eq!(
         store
             .publishGatewayConfiguration(&request("second", "instancePolicies", other))

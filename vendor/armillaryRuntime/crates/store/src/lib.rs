@@ -1,5 +1,5 @@
 use armillaryCore::{
-    EventSink, Fault, Journal, Result, ToolAttributeRules, digest, id, textMessage,
+    EventSink, Fault, Journal, ParkedToolTurn, Result, ToolAttributeRules, digest, id, textMessage,
 };
 use armillaryProtocol::*;
 use async_trait::async_trait;
@@ -25,6 +25,7 @@ macro_rules! sessionColumns {
     () => {
         "id,state,workspaceId,createdAt,seq,lifetime,model,controls,archived,anonymous,name,tags,\
 (SELECT json_object('id',w.id,'name',w.name,'branch',w.branch) FROM worktrees w WHERE w.id=sessions.worktreeId) AS worktree,\
+(SELECT json_object('folder',json_object('id',f.id,'computerId',f.computerId,'computer',c.name,'platform',c.platform,'path',f.path),'online',json('false')) FROM folders f JOIN computers c ON c.id=f.computerId WHERE f.id=sessions.workspaceId) AS folder,\
 (SELECT json_object('mode',m.mode,'setBy',m.setBy,'setAtUnixMs',m.setAt) FROM sessionApprovalModes m WHERE m.sessionId=sessions.id) AS approvalMode,json_extract(snapshot,'$.recipe.id') AS recipeId,json_extract(snapshot,'$.recipe.revision') AS recipeRevision,\
 CASE WHEN EXISTS (SELECT 1 FROM attentionItems a WHERE a.sessionId=sessions.id AND a.kind IN ('approval','decision','reconcile')) THEN 'waiting' \
 WHEN EXISTS (SELECT 1 FROM runs r WHERE r.sessionId=sessions.id AND r.state IN ('queued','running','awaitingPermission')) \
@@ -35,7 +36,7 @@ OR EXISTS (SELECT 1 FROM jobs j WHERE j.sessionId=sessions.id AND j.state IN ('q
 /// Columns read by `run_row`; a Run's frozen snapshot is read only by name.
 macro_rules! runColumns {
     () => {
-        "id,sessionId,state,request,settings,error,createdAt,actor,CASE WHEN state='reconcileRequired' THEN (SELECT json_group_array(json(c.intent)) FROM calls c WHERE c.runId=runs.id AND c.effect='reconcile' AND c.result IS NULL) END AS unresolved"
+        "id,sessionId,state,request,settings,error,createdAt,actor,CASE WHEN state='reconcileRequired' THEN (SELECT json_group_array(json(c.request)) FROM unresolvedToolAttempts c WHERE c.ownerKind='run' AND c.ownerId=runs.id) END AS unresolved"
     };
 }
 
@@ -43,6 +44,7 @@ mod activities;
 mod artifacts;
 mod attention;
 pub use attention::{AttentionChange, AttentionEntry, AttentionPlace};
+mod computers;
 mod configDeletion;
 mod configs;
 mod promptSelections;
@@ -337,6 +339,16 @@ const MIGRATIONS: &[(i64, &str, storedJson::Rewrite)] = &[
         include_str!("../migrations/delegatedAuthority.sql"),
         storedJson::Rewrite::None,
     ),
+    (
+        28,
+        include_str!("../migrations/approvalContinuations.sql"),
+        storedJson::Rewrite::None,
+    ),
+    (
+        29,
+        include_str!("../migrations/folderWorkspaces.sql"),
+        storedJson::Rewrite::None,
+    ),
 ];
 pub const SCHEMA_VERSION: u64 = MIGRATIONS[MIGRATIONS.len() - 1].0 as u64;
 
@@ -410,6 +422,8 @@ pub struct ScanRow<T> {
 pub struct Store {
     pool: SqlitePool,
     write: Arc<notify::WriteLock>,
+    /// The computers connected to this Host.
+    connected: Arc<std::sync::RwLock<std::collections::BTreeSet<String>>>,
     pub dataDir: PathBuf,
 }
 impl Store {
@@ -469,6 +483,7 @@ impl Store {
         let store = Self {
             pool,
             write,
+            connected: Arc::default(),
             dataDir: dataDir.into(),
         };
         tokio::fs::create_dir_all(store.dataDir.join("artifacts"))

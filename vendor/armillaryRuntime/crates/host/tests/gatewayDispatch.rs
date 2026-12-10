@@ -520,12 +520,7 @@ async fn nativeRenderIsSharedByMeasurementAndGenerationAndJournalCommitsOnce() {
 async fn everyCandidateChecksNativeParametersProfilesAndContext() {
     let (_dir, _store, context, drivers, _native) = fixture().await;
     let mut targets = vec![];
-    for (id, change) in [
-        ("good", 0),
-        ("profile", 2),
-        ("small", 3),
-        ("identity", 4),
-    ] {
+    for (id, change) in [("good", 0), ("profile", 2), ("small", 3), ("identity", 4)] {
         let mut target = target(id, "brain");
         match change {
             2 => target.model.binding.recipe.as_mut().unwrap().profile = "other".into(),

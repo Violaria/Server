@@ -54,14 +54,7 @@ impl Host {
         self.capabilities.pin(&mut resolved).await?;
         self.research.pin(&mut resolved)?;
         self.restoreModelRoutes(&snapshot, &mut resolved).await?;
-        resolved.toolDefinitions = self.pinnedTools(&resolved);
-        resolved.workspaceFingerprint = Some(
-            self.tools
-                .workspaces
-                .get(&view.workspaceId)
-                .ok_or_else(|| Fault::new("agent.workspace", "Pinned workspace is unavailable"))?
-                .fingerprint()?,
-        );
+        self.pinPlace(&mut resolved, &view.workspaceId).await?;
         if resolved != snapshot {
             return Err(Fault::new(
                 "agent.binding",
@@ -400,7 +393,9 @@ impl Host {
             return Ok(());
         }
         let session = self.store.session(&view.sessionId).await?;
-        if matches!(session.state, SessionState::Paused | SessionState::Pausing) {
+        if matches!(session.state, SessionState::Paused | SessionState::Pausing)
+            && !self.store.hasParkedAgentTurn(&view.id).await?
+        {
             return Ok(());
         }
         let mut controls = self.agentControls.lock().await;
@@ -467,10 +462,11 @@ impl Host {
                 control.cancel.clone(),
             )
             .await?;
-        let snapshot = self
+        let mut snapshot = self
             .store
             .agentExecutionSnapshot(&view.sessionId, &view.agentId, &view.id)
             .await?;
+        self.describePlace(&mut snapshot).await?;
         let owner = self.store.session(&view.sessionId).await?;
         let context = SessionContext {
             worktreeId: owner.worktree.as_ref().map(|worktree| worktree.id.clone()),

@@ -408,3 +408,43 @@ async fn memoryIsFrozenForCompactionMeasurementButExcludedFromSummarySampling() 
             .is_some()
     );
 }
+#[tokio::test]
+async fn theTaskMemoFollowsTheSummaryWithOpenTasksOnly() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(&dir.path().join("data")).await.unwrap();
+    let snapshot = seed(&store).await;
+    let request: RunRequest = serde_json::from_value(json!({"input":"note the tasks"})).unwrap();
+    let (run, _) = store.acceptRun("s", "memo", &request).await.unwrap();
+    let input: TaskMemoInput = serde_json::from_value(json!({
+        "operation":"update",
+        "summary":"Ship the release",
+        "tasks":[{"id":"t1","title":"Build","state":"done"},{"id":"t2","title":"Deploy","state":"pending"}]
+    }))
+    .unwrap();
+    store
+        .updateTaskMemo("s", &run.id, "call", &input)
+        .await
+        .unwrap();
+    let journal = store.journal("s", &run.id);
+    journal
+        .appendMessage(&textMessage("assistant", "noted"))
+        .await
+        .unwrap();
+    journal.transition(RunState::Completed, None).await.unwrap();
+    let (compacted, result) = compact(&store, snapshot, "c1", "ok", None).await;
+    result.unwrap();
+    let projected = store.journal("s", &compacted.id).messages().await.unwrap();
+    let checkpoint = store.snapshot("s").await.unwrap()["compaction"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(projected[1].id, format!("compaction:{checkpoint}:taskMemo"));
+    let text = projected[1].blocks[0].text.as_deref().unwrap();
+    let memo: serde_json::Value = serde_json::from_str(text).unwrap();
+    assert_eq!(memo["taskMemo"]["summary"], "Ship the release");
+    assert_eq!(
+        memo["taskMemo"]["tasks"],
+        json!([{"id":"t2","title":"Deploy","state":"pending"}])
+    );
+    assert_eq!(memo["taskMemo"]["finished"], 1);
+}

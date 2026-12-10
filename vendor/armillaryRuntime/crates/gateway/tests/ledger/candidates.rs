@@ -11,6 +11,17 @@ async fn fixture(
     ModelOutcome,
 ) {
     let (dir, store, mut route) = setup("priority", false).await;
+    // A binding names only published prompts.
+    if let Some(prompt) = policy.get("prompt") {
+        store
+            .publishConfig(
+                "prompts",
+                0,
+                json!({"id":prompt["id"],"revision":prompt["revision"],"content":"Choose a candidate."}),
+            )
+            .await
+            .unwrap();
+    }
     for target in &mut route.targets {
         let GatewayFrozenTarget::Model(target) = target else {
             unreachable!()

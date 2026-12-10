@@ -358,7 +358,7 @@ mod tests {
         // every prepared row differ from its deterministic source plan.
         assert_eq!(
             Chunking::default().fingerprint(&StructureChunker.identity()),
-            "3ab47cd62d7fdd8beca12a857780c65cc969ccec3897b858eb09512a216e4447"
+            "1199c96e7dc68832f8b8e7b05c6db826d7a56b64b2f7a99cf48bc6f1898c733a"
         );
     }
     #[test]

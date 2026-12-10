@@ -107,6 +107,16 @@ pub fn within(inner: &PrincipalAccess, outer: &PrincipalAccess) -> bool {
 /// principal can take it.
 pub const LOCAL_OWNER: &str = "localOwner";
 
+/// The workspace ID of a folder starts with this.
+pub const FOLDER: &str = "folder-";
+/// Whether a workspace is a folder of a computer. Memory that a Recipe binds
+/// is open to a folder; the Host checks that its principal may reach it.
+pub fn isFolder(workspace: &str) -> bool {
+    workspace
+        .strip_prefix(FOLDER)
+        .is_some_and(|rest| rest.len() == 32 && rest.bytes().all(|byte| byte.is_ascii_hexdigit()))
+}
+
 impl Caller {
     pub fn actor(&self) -> armillaryProtocol::ExecutionActor {
         use armillaryProtocol::{ExecutionActor, LocalOwnerActor, OperatorActor};

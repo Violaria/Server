@@ -199,7 +199,7 @@ impl CapabilityDriver for GeminiTranscribe {
         describe(self.artifacts.as_ref(), context, input).await
     }
     fn nativeUsage(&self, usage: &Value) -> GatewayUsage {
-        crate::usage::gemini(usage)
+        crate::usage::geminiWithoutTools(usage)
     }
     fn quotaBounds(&self, resolved: &ResolvedCapability, input: &Value) -> Result<Vec<QuotaBound>> {
         let bound = self
@@ -410,7 +410,8 @@ mod tests {
 
     #[test]
     fn waveLengthRoundsUp() {
-        let wave = crate::media::wave(&vec![0; 48_001], 24_000, 1, 16);
+        // One frame past a second of 16-bit mono at 24 kHz.
+        let wave = crate::media::wave(&vec![0; 48_002], 24_000, 1, 16);
         assert_eq!(waveSeconds(&wave), Some(2));
     }
 }

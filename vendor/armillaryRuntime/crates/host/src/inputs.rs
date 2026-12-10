@@ -157,7 +157,10 @@ impl Host {
         outcome
     }
     async fn dispatchSessionInputs(self: &Arc<Self>, session: &str) -> Result<()> {
-        let items = self.store.inputs(session).await?.pending;
+        let mut items = self.store.inputs(session).await?.pending;
+        if self.store.computerAway(session).await? {
+            items.retain(|input| input.request.whenOnline != Some(true));
+        }
         if items.is_empty() {
             return Ok(());
         }

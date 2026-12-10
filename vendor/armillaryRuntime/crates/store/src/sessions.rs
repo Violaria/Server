@@ -45,7 +45,14 @@ impl Store {
         .await
         .map_err(database)?
         .ok_or_else(|| Fault::new("session.notFound", "Session does not exist"))?;
-        sessionRow(&row)
+        self.sessionView(&row)
+    }
+    fn sessionView(&self, row: &SqliteRow) -> Result<SessionView> {
+        let mut view = sessionRow(row)?;
+        if let Some(place) = &mut view.folder {
+            place.online = self.online(&place.folder.computerId);
+        }
+        Ok(view)
     }
     pub async fn sessions(&self) -> Result<Vec<SessionView>> {
         sqlx::query(concat!(
@@ -57,7 +64,7 @@ impl Store {
         .await
         .map_err(database)?
         .iter()
-        .map(sessionRow)
+        .map(|row| self.sessionView(row))
         .collect()
     }
     pub async fn sessionSnapshot(&self, key: &str) -> Result<SessionSnapshot> {
@@ -81,7 +88,7 @@ impl Store {
         .await
         .map_err(database)?
         .ok_or_else(|| Fault::new("session.notFound", "Session does not exist"))?;
-        let session = sessionRow(&row)?;
+        let session = self.sessionView(&row)?;
         let runs = sqlx::query(concat!(
             "SELECT ",
             runColumns!(),
@@ -316,6 +323,10 @@ pub(crate) fn sessionRow(row: &SqliteRow) -> Result<SessionView> {
         name: row.get("name"),
         tags: row
             .get::<Option<String>, _>("tags")
+            .map(|text| decode(&text))
+            .transpose()?,
+        folder: row
+            .get::<Option<String>, _>("folder")
             .map(|text| decode(&text))
             .transpose()?,
         worktree: row
