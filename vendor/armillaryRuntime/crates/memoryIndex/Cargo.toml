@@ -1,0 +1,22 @@
+[package]
+name = "armillaryMemoryIndex"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+[dependencies]
+armillaryCore.workspace = true
+armillaryProtocol.workspace = true
+async-trait.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+futures-util.workspace = true
+lancedb = { version = "=0.41.0", default-features = false }
+lance-index = { version = "=14.0.2", default-features = false }
+arrow-array = "58"
+arrow-schema = "58"
+pulldown-cmark = { version = "=0.13.6", default-features = false }
+[dev-dependencies]
+tempfile.workspace = true
+[lints]
+workspace = true

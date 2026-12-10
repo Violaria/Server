@@ -1,0 +1,31 @@
+[package]
+name = "armillarium"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+[dependencies]
+armillaryCore.workspace = true
+armillaryHost.workspace = true
+armillaryProtocol.workspace = true
+armillaryStore.workspace = true
+armillaryTools.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+futures-util.workspace = true
+sha2.workspace = true
+hmac.workspace = true
+axum = { version = "0.8", features = ["json"] }
+tower-http = { version = "0.6", features = ["fs", "compression-gzip"] }
+tokio-stream = "0.1"
+clap = { version = "4", features = ["derive"] }
+subtle = "2"
+[dev-dependencies]
+tempfile.workspace = true
+reqwest.workspace = true
+async-trait.workspace = true
+flate2 = "1"
+[lints]
+workspace = true

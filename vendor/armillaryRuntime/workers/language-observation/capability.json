@@ -1,0 +1,33 @@
+{
+  "id": "workspace.language.observe",
+  "revision": 1,
+  "version": "1.0.0",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {"type":"string","minLength":1,"maxLength":4096},
+      "kind": {"enum":["hover","definition","documentSymbols"]},
+      "line": {"type":"integer","minimum":0,"maximum":2147483647},
+      "character": {"type":"integer","minimum":0,"maximum":2147483647}
+    },
+    "required": ["path","kind"],
+    "additionalProperties": false,
+    "oneOf": [
+      {"properties":{"kind":{"enum":["hover","definition"]}},"required":["line","character"]},
+      {"properties":{"kind":{"const":"documentSymbols"}},"not":{"anyOf":[{"required":["line"]},{"required":["character"]}]}}
+    ]
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {"type":"string"},
+      "kind": {"enum":["hover","definition","documentSymbols"]},
+      "result": {}
+    },
+    "required": ["path","kind","result"],
+    "additionalProperties": false
+  },
+  "parametersSchema": {"type":"object","additionalProperties":false},
+  "streaming": false,
+  "sideEffect": "none"
+}

@@ -1,0 +1,36 @@
+[package]
+name = "armillaryDrivers"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+[dependencies]
+armillaryCore.workspace = true
+armillaryProtocol.workspace = true
+async-trait.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+serde_json.workspace = true
+serde.workspace = true
+reqwest.workspace = true
+chrono.workspace = true
+futures-util.workspace = true
+base64 = "0.22"
+uuid.workspace = true
+tokio-tungstenite.workspace = true
+image.workspace = true
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+webpki-roots = "1"
+flate2 = "1"
+url = "2"
+scraper = { version = "=0.24.0", default-features = false }
+html5ever = "=0.35.0"
+encoding_rs = "0.8"
+hickory-proto = { version = "=0.24.4", default-features = false }
+[dev-dependencies]
+tempfile.workspace = true
+axum = "0.8"
+[lints]
+workspace = true

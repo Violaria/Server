@@ -1,0 +1,20 @@
+[package]
+name = "armillaryProtocol"
+version = "0.1.0"
+edition = "2024"
+license-file = "LICENSE.md"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+jsonschema = { version = "0.33", default-features = false }
+
+# Declared on the package: consumers build this crate as an exported artifact outside this workspace.
+[lints.rust]
+non_snake_case = "allow"
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+# Wire unions hold their members by value.
+large_enum_variant = "allow"

@@ -1,0 +1,1293 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "project": "Tabularium",
+    "commit": "884da7f4f8ea6ac38232f2a5308ecbd4fafbee51",
+    "serverCommit": "bf1caa2598f2bf2984b30c79cf5dec625cacb3be",
+    "files": {
+      "src/tabularius/params.ts": "e625b22b1b86d62c08f76f03ae8ea23e736233e63a09bd8312c10874103b3409",
+      "LICENSE": "1a2cfb26026e7bfa4e82360b50fe987da3e7710357a9e6c58d740dbfbca60347"
+    },
+    "license": "MIT",
+    "notice": "Tabularium.LICENSE"
+  },
+  "apis": {
+    "vLLM": {
+      "provider": "vllm",
+      "parameters": {
+        "temperature": {
+          "kind": "number",
+          "min": 0,
+          "max": 2,
+          "step": 0.05,
+          "integer": false,
+          "initial": 0.7
+        },
+        "top_p": {
+          "kind": "number",
+          "min": 0.01,
+          "max": 1,
+          "step": 0.01,
+          "integer": false,
+          "initial": 0.8
+        },
+        "top_k": {
+          "kind": "number",
+          "min": -1,
+          "max": 1000,
+          "step": 1,
+          "integer": true,
+          "initial": 20
+        },
+        "min_p": {
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "step": 0.01,
+          "integer": false,
+          "initial": 0
+        },
+        "presence_penalty": {
+          "kind": "number",
+          "min": -2,
+          "max": 2,
+          "step": 0.05,
+          "integer": false,
+          "initial": 0
+        },
+        "frequency_penalty": {
+          "kind": "number",
+          "min": -2,
+          "max": 2,
+          "step": 0.05,
+          "integer": false,
+          "initial": 0
+        },
+        "repetition_penalty": {
+          "kind": "number",
+          "min": 0.01,
+          "max": 5,
+          "step": 0.01,
+          "integer": false,
+          "initial": 1
+        },
+        "max_tokens": {
+          "kind": "number",
+          "min": 1,
+          "max": 1048576,
+          "step": 256,
+          "integer": true,
+          "initial": 8192
+        },
+        "min_tokens": {
+          "kind": "number",
+          "min": 0,
+          "max": 131072,
+          "step": 1,
+          "integer": true,
+          "initial": 0
+        },
+        "seed": {
+          "kind": "number",
+          "min": -1,
+          "max": 2147483647,
+          "step": 1,
+          "integer": true,
+          "initial": 0
+        },
+        "stop": {
+          "kind": "list",
+          "max": 4,
+          "initial": []
+        },
+        "stop_token_ids": {
+          "kind": "ints",
+          "max": 64,
+          "initial": []
+        },
+        "include_stop_str_in_output": {
+          "kind": "boolean",
+          "initial": true
+        },
+        "ignore_eos": {
+          "kind": "boolean",
+          "initial": false
+        },
+        "bad_words": {
+          "kind": "list",
+          "max": 64,
+          "initial": []
+        },
+        "allowed_token_ids": {
+          "kind": "ints",
+          "max": 64,
+          "initial": []
+        },
+        "logit_bias": {
+          "kind": "bias",
+          "initial": {}
+        },
+        "length_penalty": {
+          "kind": "number",
+          "min": 0,
+          "max": 2,
+          "step": 0.05,
+          "integer": false,
+          "initial": 1
+        },
+        "logprobs": {
+          "kind": "boolean",
+          "initial": true
+        },
+        "top_logprobs": {
+          "kind": "number",
+          "min": -1,
+          "max": 20,
+          "step": 1,
+          "integer": true,
+          "initial": 5
+        },
+        "logprob_token_ids": {
+          "kind": "ints",
+          "max": 64,
+          "initial": []
+        },
+        "enable_thinking": {
+          "kind": "boolean",
+          "initial": true,
+          "at": "chat_template_kwargs.enable_thinking"
+        },
+        "reasoning_effort": {
+          "kind": "enum",
+          "values": [
+            "none",
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "initial": "medium"
+        },
+        "thinking_token_budget": {
+          "kind": "number",
+          "min": -1,
+          "max": 1048576,
+          "step": 256,
+          "integer": true,
+          "initial": 4096
+        },
+        "include_reasoning": {
+          "kind": "boolean",
+          "initial": true
+        },
+        "repetition_detection_max": {
+          "kind": "number",
+          "min": 0,
+          "max": 1000,
+          "step": 1,
+          "integer": true,
+          "initial": 32,
+          "at": "repetition_detection.max_pattern_size"
+        },
+        "repetition_detection_min": {
+          "kind": "number",
+          "min": 0,
+          "max": 1000,
+          "step": 1,
+          "integer": true,
+          "initial": 1,
+          "at": "repetition_detection.min_pattern_size"
+        },
+        "repetition_detection_count": {
+          "kind": "number",
+          "min": 2,
+          "max": 1000,
+          "step": 1,
+          "integer": true,
+          "initial": 4,
+          "at": "repetition_detection.min_count"
+        },
+        "skip_special_tokens": {
+          "kind": "boolean",
+          "initial": true
+        },
+        "spaces_between_special_tokens": {
+          "kind": "boolean",
+          "initial": true
+        },
+        "add_special_tokens": {
+          "kind": "boolean",
+          "initial": false
+        },
+        "truncate_prompt_tokens": {
+          "kind": "number",
+          "min": -1,
+          "max": 1048576,
+          "step": 256,
+          "integer": true,
+          "initial": 32768
+        },
+        "truncation_side": {
+          "kind": "enum",
+          "values": [
+            "left",
+            "right"
+          ],
+          "initial": "left"
+        },
+        "watermarking": {
+          "kind": "boolean",
+          "initial": true
+        },
+        "parallel_tool_calls": {
+          "kind": "boolean",
+          "initial": true
+        },
+        "priority": {
+          "kind": "number",
+          "min": -1000000,
+          "max": 1000000,
+          "step": 1,
+          "integer": true,
+          "initial": 0
+        },
+        "cache_salt": {
+          "kind": "text",
+          "max": 128,
+          "initial": ""
+        },
+        "session_id": {
+          "kind": "text",
+          "max": 256,
+          "initial": ""
+        },
+        "stream_interval": {
+          "kind": "number",
+          "min": 1,
+          "max": 1000,
+          "step": 1,
+          "integer": true,
+          "initial": 1
+        }
+      }
+    },
+    "OpenAI": {
+      "provider": "openai",
+      "parameters": {
+        "reasoning_effort": {
+          "kind": "enum",
+          "values": [
+            "none",
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "initial": "medium",
+          "at": "reasoning.effort"
+        },
+        "reasoning_summary": {
+          "kind": "enum",
+          "values": [
+            "auto",
+            "concise",
+            "detailed"
+          ],
+          "initial": "auto",
+          "at": "reasoning.summary"
+        },
+        "reasoning_mode": {
+          "kind": "enum",
+          "values": [
+            "standard",
+            "pro"
+          ],
+          "initial": "standard",
+          "at": "reasoning.mode"
+        },
+        "reasoning_context": {
+          "kind": "enum",
+          "values": [
+            "auto",
+            "current_turn",
+            "all_turns"
+          ],
+          "initial": "auto",
+          "at": "reasoning.context"
+        },
+        "verbosity": {
+          "kind": "enum",
+          "values": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "initial": "medium",
+          "at": "text.verbosity"
+        },
+        "max_output_tokens": {
+          "kind": "number",
+          "min": 16,
+          "max": 1048576,
+          "step": 256,
+          "integer": true,
+          "initial": 16000
+        },
+        "temperature": {
+          "kind": "number",
+          "min": 0,
+          "max": 2,
+          "step": 0.05,
+          "integer": false,
+          "initial": 1
+        },
+        "top_p": {
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "step": 0.05,
+          "integer": false,
+          "initial": 1
+        },
+        "top_logprobs": {
+          "kind": "number",
+          "min": 0,
+          "max": 20,
+          "step": 1,
+          "integer": true,
+          "initial": 5
+        },
+        "max_tool_calls": {
+          "kind": "number",
+          "min": 1,
+          "max": 1000,
+          "step": 1,
+          "integer": true,
+          "initial": 20
+        },
+        "parallel_tool_calls": {
+          "kind": "boolean",
+          "initial": true
+        },
+        "service_tier": {
+          "kind": "enum",
+          "values": [
+            "auto",
+            "default",
+            "flex",
+            "scale",
+            "priority",
+            "fast",
+            "ultrafast"
+          ],
+          "initial": "auto"
+        },
+        "truncation": {
+          "kind": "enum",
+          "values": [
+            "auto",
+            "disabled"
+          ],
+          "initial": "auto"
+        },
+        "compact_threshold": {
+          "kind": "number",
+          "min": 1000,
+          "max": 10000000,
+          "step": 1000,
+          "integer": true,
+          "initial": 200000,
+          "at": false
+        },
+        "store": {
+          "kind": "boolean",
+          "initial": false
+        },
+        "include": {
+          "kind": "set",
+          "values": [
+            "web_search_call.action.sources",
+            "web_search_call.results",
+            "message.output_text.logprobs",
+            "message.input_image.image_url",
+            "file_search_call.results",
+            "code_interpreter_call.outputs",
+            "computer_call_output.output.image_url"
+          ],
+          "initial": [],
+          "at": false
+        },
+        "prompt_cache_key": {
+          "kind": "text",
+          "max": 256,
+          "initial": ""
+        },
+        "prompt_cache_mode": {
+          "kind": "enum",
+          "values": [
+            "implicit",
+            "explicit"
+          ],
+          "initial": "implicit",
+          "at": "prompt_cache_options.mode"
+        },
+        "prompt_cache_ttl": {
+          "kind": "enum",
+          "values": [
+            "30m"
+          ],
+          "initial": "30m",
+          "at": "prompt_cache_options.ttl"
+        },
+        "prompt_cache_retention": {
+          "kind": "enum",
+          "values": [
+            "in_memory",
+            "24h"
+          ],
+          "initial": "24h"
+        },
+        "safety_identifier": {
+          "kind": "text",
+          "max": 128,
+          "initial": ""
+        },
+        "moderation_model": {
+          "kind": "text",
+          "max": 128,
+          "initial": "",
+          "at": "moderation.model"
+        },
+        "moderation_input": {
+          "kind": "enum",
+          "values": [
+            "score",
+            "block"
+          ],
+          "initial": "score",
+          "at": "moderation.policy.input.mode"
+        },
+        "moderation_output": {
+          "kind": "enum",
+          "values": [
+            "score",
+            "block"
+          ],
+          "initial": "score",
+          "at": "moderation.policy.output.mode"
+        },
+        "cyber_access": {
+          "kind": "enum",
+          "values": [
+            "standard",
+            "daybreak_blue",
+            "daybreak_red"
+          ],
+          "initial": "standard",
+          "at": "access_programs.cyber"
+        },
+        "include_obfuscation": {
+          "kind": "boolean",
+          "initial": true,
+          "at": "stream_options.include_obfuscation"
+        }
+      }
+    },
+    "Gemini": {
+      "provider": "gemini",
+      "parameters": {
+        "temperature": {
+          "kind": "number",
+          "min": 0,
+          "max": 2,
+          "step": 0.05,
+          "integer": false,
+          "initial": 1,
+          "at": "generationConfig.temperature"
+        },
+        "top_p": {
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "step": 0.05,
+          "integer": false,
+          "initial": 0.95,
+          "at": "generationConfig.topP"
+        },
+        "top_k": {
+          "kind": "number",
+          "min": 1,
+          "max": 1000,
+          "step": 1,
+          "integer": true,
+          "initial": 64,
+          "at": "generationConfig.topK"
+        },
+        "candidate_count": {
+          "kind": "number",
+          "min": 1,
+          "max": 8,
+          "step": 1,
+          "integer": true,
+          "initial": 1,
+          "at": "generationConfig.candidateCount"
+        },
+        "max_output_tokens": {
+          "kind": "number",
+          "min": 1,
+          "max": 1048576,
+          "step": 256,
+          "integer": true,
+          "initial": 8192,
+          "at": "generationConfig.maxOutputTokens"
+        },
+        "stop_sequences": {
+          "kind": "list",
+          "max": 5,
+          "initial": [],
+          "at": "generationConfig.stopSequences"
+        },
+        "seed": {
+          "kind": "number",
+          "min": 0,
+          "max": 2147483647,
+          "step": 1,
+          "integer": true,
+          "initial": 0,
+          "at": "generationConfig.seed"
+        },
+        "presence_penalty": {
+          "kind": "number",
+          "min": -2,
+          "max": 2,
+          "step": 0.05,
+          "integer": false,
+          "initial": 0,
+          "at": "generationConfig.presencePenalty"
+        },
+        "frequency_penalty": {
+          "kind": "number",
+          "min": -2,
+          "max": 2,
+          "step": 0.05,
+          "integer": false,
+          "initial": 0,
+          "at": "generationConfig.frequencyPenalty"
+        },
+        "response_logprobs": {
+          "kind": "boolean",
+          "initial": true,
+          "at": "generationConfig.responseLogprobs"
+        },
+        "logprobs": {
+          "kind": "number",
+          "min": 0,
+          "max": 20,
+          "step": 1,
+          "integer": true,
+          "initial": 5,
+          "at": "generationConfig.logprobs"
+        },
+        "thinking_level": {
+          "kind": "enum",
+          "values": [
+            "minimal",
+            "low",
+            "medium",
+            "high"
+          ],
+          "initial": "high",
+          "at": "generationConfig.thinkingConfig.thinkingLevel",
+          "map": {
+            "minimal": "MINIMAL",
+            "low": "LOW",
+            "medium": "MEDIUM",
+            "high": "HIGH"
+          }
+        },
+        "thinking_budget": {
+          "kind": "number",
+          "min": -1,
+          "max": 65536,
+          "step": 256,
+          "integer": true,
+          "initial": -1,
+          "at": "generationConfig.thinkingConfig.thinkingBudget"
+        },
+        "include_thoughts": {
+          "kind": "boolean",
+          "initial": true,
+          "at": "generationConfig.thinkingConfig.includeThoughts"
+        },
+        "media_resolution": {
+          "kind": "enum",
+          "values": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "initial": "medium",
+          "at": "generationConfig.mediaResolution",
+          "map": {
+            "low": "MEDIA_RESOLUTION_LOW",
+            "medium": "MEDIA_RESOLUTION_MEDIUM",
+            "high": "MEDIA_RESOLUTION_HIGH"
+          }
+        },
+        "enhanced_civic_answers": {
+          "kind": "boolean",
+          "initial": true,
+          "at": "generationConfig.enableEnhancedCivicAnswers"
+        },
+        "safety_harassment": {
+          "kind": "enum",
+          "values": [
+            "off",
+            "none",
+            "only_high",
+            "medium_and_above",
+            "low_and_above"
+          ],
+          "initial": "off",
+          "at": false
+        },
+        "safety_hate_speech": {
+          "kind": "enum",
+          "values": [
+            "off",
+            "none",
+            "only_high",
+            "medium_and_above",
+            "low_and_above"
+          ],
+          "initial": "off",
+          "at": false
+        },
+        "safety_sexually_explicit": {
+          "kind": "enum",
+          "values": [
+            "off",
+            "none",
+            "only_high",
+            "medium_and_above",
+            "low_and_above"
+          ],
+          "initial": "off",
+          "at": false
+        },
+        "safety_dangerous_content": {
+          "kind": "enum",
+          "values": [
+            "off",
+            "none",
+            "only_high",
+            "medium_and_above",
+            "low_and_above"
+          ],
+          "initial": "off",
+          "at": false
+        },
+        "safety_jailbreak": {
+          "kind": "enum",
+          "values": [
+            "off",
+            "none",
+            "only_high",
+            "medium_and_above",
+            "low_and_above"
+          ],
+          "initial": "off",
+          "at": false
+        },
+        "safety_civic_integrity": {
+          "kind": "enum",
+          "values": [
+            "off",
+            "none",
+            "only_high",
+            "medium_and_above",
+            "low_and_above"
+          ],
+          "initial": "off",
+          "at": false
+        },
+        "service_tier": {
+          "kind": "enum",
+          "values": [
+            "standard",
+            "flex",
+            "priority"
+          ],
+          "initial": "standard",
+          "at": "serviceTier"
+        },
+        "store": {
+          "kind": "boolean",
+          "initial": false
+        },
+        "cached_content": {
+          "kind": "text",
+          "max": 256,
+          "initial": "",
+          "at": "cachedContent"
+        }
+      }
+    },
+    "DeepSeek": {
+      "provider": "deepseek",
+      "parameters": {
+        "thinking": {
+          "kind": "boolean",
+          "initial": true,
+          "at": "thinking.type",
+          "map": {
+            "true": "enabled",
+            "false": "disabled"
+          }
+        },
+        "reasoning_effort": {
+          "kind": "enum",
+          "values": [
+            "none",
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "initial": "high"
+        },
+        "max_tokens": {
+          "kind": "number",
+          "min": 1,
+          "max": 393216,
+          "step": 256,
+          "integer": true,
+          "initial": 8192
+        },
+        "temperature": {
+          "kind": "number",
+          "min": 0,
+          "max": 2,
+          "step": 0.05,
+          "integer": false,
+          "initial": 1
+        },
+        "top_p": {
+          "kind": "number",
+          "min": 0.01,
+          "max": 1,
+          "step": 0.01,
+          "integer": false,
+          "initial": 1
+        },
+        "stop": {
+          "kind": "list",
+          "max": 16,
+          "initial": []
+        },
+        "logprobs": {
+          "kind": "boolean",
+          "initial": true
+        },
+        "top_logprobs": {
+          "kind": "number",
+          "min": 0,
+          "max": 20,
+          "step": 1,
+          "integer": true,
+          "initial": 5
+        },
+        "presence_penalty": {
+          "kind": "number",
+          "min": -2,
+          "max": 2,
+          "step": 0.05,
+          "integer": false,
+          "initial": 0
+        },
+        "frequency_penalty": {
+          "kind": "number",
+          "min": -2,
+          "max": 2,
+          "step": 0.05,
+          "integer": false,
+          "initial": 0
+        },
+        "user_id": {
+          "kind": "text",
+          "max": 128,
+          "initial": ""
+        }
+      }
+    },
+    "Ollama": {
+      "provider": "ollama",
+      "parameters": {
+        "think": {
+          "kind": "enum",
+          "values": [
+            "on",
+            "off",
+            "low",
+            "medium",
+            "high",
+            "max"
+          ],
+          "initial": "on",
+          "map": {
+            "on": true,
+            "off": false
+          }
+        },
+        "keep_alive": {
+          "kind": "text",
+          "max": 16,
+          "initial": ""
+        },
+        "logprobs": {
+          "kind": "boolean",
+          "initial": true
+        },
+        "top_logprobs": {
+          "kind": "number",
+          "min": 0,
+          "max": 20,
+          "step": 1,
+          "integer": true,
+          "initial": 5
+        },
+        "truncate": {
+          "kind": "boolean",
+          "initial": true
+        },
+        "shift": {
+          "kind": "boolean",
+          "initial": true
+        },
+        "num_ctx": {
+          "kind": "number",
+          "min": 256,
+          "max": 1048576,
+          "step": 1024,
+          "integer": true,
+          "initial": 32768,
+          "at": "options.num_ctx"
+        },
+        "num_predict": {
+          "kind": "number",
+          "min": -1,
+          "max": 1048576,
+          "step": 256,
+          "integer": true,
+          "initial": -1,
+          "at": "options.num_predict"
+        },
+        "temperature": {
+          "kind": "number",
+          "min": 0,
+          "max": 2,
+          "step": 0.05,
+          "integer": false,
+          "initial": 0.8,
+          "at": "options.temperature"
+        },
+        "top_p": {
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "step": 0.05,
+          "integer": false,
+          "initial": 0.9,
+          "at": "options.top_p"
+        },
+        "top_k": {
+          "kind": "number",
+          "min": 0,
+          "max": 1000,
+          "step": 1,
+          "integer": true,
+          "initial": 40,
+          "at": "options.top_k"
+        },
+        "min_p": {
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "step": 0.01,
+          "integer": false,
+          "initial": 0,
+          "at": "options.min_p"
+        },
+        "typical_p": {
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "step": 0.01,
+          "integer": false,
+          "initial": 1,
+          "at": "options.typical_p"
+        },
+        "seed": {
+          "kind": "number",
+          "min": -1,
+          "max": 2147483647,
+          "step": 1,
+          "integer": true,
+          "initial": 0,
+          "at": "options.seed"
+        },
+        "stop": {
+          "kind": "list",
+          "max": 16,
+          "initial": [],
+          "at": "options.stop"
+        },
+        "repeat_last_n": {
+          "kind": "number",
+          "min": -1,
+          "max": 1048576,
+          "step": 1,
+          "integer": true,
+          "initial": 64,
+          "at": "options.repeat_last_n"
+        },
+        "repeat_penalty": {
+          "kind": "number",
+          "min": 0,
+          "max": 5,
+          "step": 0.01,
+          "integer": false,
+          "initial": 1,
+          "at": "options.repeat_penalty"
+        },
+        "presence_penalty": {
+          "kind": "number",
+          "min": -2,
+          "max": 2,
+          "step": 0.05,
+          "integer": false,
+          "initial": 0,
+          "at": "options.presence_penalty"
+        },
+        "frequency_penalty": {
+          "kind": "number",
+          "min": -2,
+          "max": 2,
+          "step": 0.05,
+          "integer": false,
+          "initial": 0,
+          "at": "options.frequency_penalty"
+        },
+        "num_keep": {
+          "kind": "number",
+          "min": -1,
+          "max": 1048576,
+          "step": 1,
+          "integer": true,
+          "initial": 4,
+          "at": "options.num_keep"
+        },
+        "draft_num_predict": {
+          "kind": "number",
+          "min": 0,
+          "max": 64,
+          "step": 1,
+          "integer": true,
+          "initial": 4,
+          "at": "options.draft_num_predict"
+        },
+        "num_batch": {
+          "kind": "number",
+          "min": 1,
+          "max": 65536,
+          "step": 64,
+          "integer": true,
+          "initial": 512,
+          "at": "options.num_batch"
+        },
+        "num_gpu": {
+          "kind": "number",
+          "min": -1,
+          "max": 1000,
+          "step": 1,
+          "integer": true,
+          "initial": -1,
+          "at": "options.num_gpu"
+        },
+        "main_gpu": {
+          "kind": "number",
+          "min": 0,
+          "max": 64,
+          "step": 1,
+          "integer": true,
+          "initial": 0,
+          "at": "options.main_gpu"
+        },
+        "use_mmap": {
+          "kind": "boolean",
+          "initial": true,
+          "at": "options.use_mmap"
+        },
+        "num_thread": {
+          "kind": "number",
+          "min": 0,
+          "max": 1024,
+          "step": 1,
+          "integer": true,
+          "initial": 0,
+          "at": "options.num_thread"
+        }
+      }
+    },
+    "TensorRT-LLM": {
+      "provider": "tensorrt",
+      "parameters": {
+        "temperature": {
+          "kind": "number",
+          "min": 0,
+          "max": 2,
+          "step": 0.05,
+          "integer": false,
+          "initial": 1
+        },
+        "top_p": {
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "step": 0.01,
+          "integer": false,
+          "initial": 1
+        },
+        "top_k": {
+          "kind": "number",
+          "min": 0,
+          "max": 1000,
+          "step": 1,
+          "integer": true,
+          "initial": 0
+        },
+        "top_p_min": {
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "step": 0.01,
+          "integer": false,
+          "initial": 0
+        },
+        "min_p": {
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "step": 0.01,
+          "integer": false,
+          "initial": 0
+        },
+        "repetition_penalty": {
+          "kind": "number",
+          "min": 0.01,
+          "max": 5,
+          "step": 0.01,
+          "integer": false,
+          "initial": 1
+        },
+        "presence_penalty": {
+          "kind": "number",
+          "min": -2,
+          "max": 2,
+          "step": 0.05,
+          "integer": false,
+          "initial": 0
+        },
+        "frequency_penalty": {
+          "kind": "number",
+          "min": -2,
+          "max": 2,
+          "step": 0.05,
+          "integer": false,
+          "initial": 0
+        },
+        "max_tokens": {
+          "kind": "number",
+          "min": 1,
+          "max": 1048576,
+          "step": 256,
+          "integer": true,
+          "initial": 8192
+        },
+        "min_tokens": {
+          "kind": "number",
+          "min": 0,
+          "max": 131072,
+          "step": 1,
+          "integer": true,
+          "initial": 0
+        },
+        "seed": {
+          "kind": "number",
+          "min": 0,
+          "max": 2147483647,
+          "step": 1,
+          "integer": true,
+          "initial": 0
+        },
+        "stop": {
+          "kind": "list",
+          "max": 16,
+          "initial": []
+        },
+        "stop_token_ids": {
+          "kind": "ints",
+          "max": 64,
+          "initial": []
+        },
+        "include_stop_str_in_output": {
+          "kind": "boolean",
+          "initial": true
+        },
+        "ignore_eos": {
+          "kind": "boolean",
+          "initial": false
+        },
+        "use_beam_search": {
+          "kind": "boolean",
+          "initial": true
+        },
+        "best_of": {
+          "kind": "number",
+          "min": 1,
+          "max": 64,
+          "step": 1,
+          "integer": true,
+          "initial": 2
+        },
+        "length_penalty": {
+          "kind": "number",
+          "min": 0,
+          "max": 2,
+          "step": 0.05,
+          "integer": false,
+          "initial": 1
+        },
+        "early_stopping": {
+          "kind": "enum",
+          "values": [
+            "true",
+            "false",
+            "never"
+          ],
+          "initial": "true",
+          "map": {
+            "true": true,
+            "false": false
+          }
+        },
+        "logit_bias": {
+          "kind": "bias",
+          "initial": {}
+        },
+        "logprobs": {
+          "kind": "boolean",
+          "initial": true
+        },
+        "top_logprobs": {
+          "kind": "number",
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "integer": true,
+          "initial": 5
+        },
+        "skip_special_tokens": {
+          "kind": "boolean",
+          "initial": true
+        },
+        "spaces_between_special_tokens": {
+          "kind": "boolean",
+          "initial": true
+        },
+        "truncate_prompt_tokens": {
+          "kind": "number",
+          "min": 1,
+          "max": 1048576,
+          "step": 256,
+          "integer": true,
+          "initial": 32768
+        },
+        "prompt_ignore_length": {
+          "kind": "number",
+          "min": 0,
+          "max": 1048576,
+          "step": 1,
+          "integer": true,
+          "initial": 0
+        },
+        "enable_thinking": {
+          "kind": "boolean",
+          "initial": true,
+          "at": "chat_template_kwargs.enable_thinking"
+        },
+        "reasoning_effort": {
+          "kind": "enum",
+          "values": [
+            "none",
+            "low",
+            "medium",
+            "high",
+            "max"
+          ],
+          "initial": "medium"
+        },
+        "thinking_token_budget": {
+          "kind": "number",
+          "min": -1,
+          "max": 1048576,
+          "step": 256,
+          "integer": true,
+          "initial": 4096
+        },
+        "thinking": {
+          "kind": "enum",
+          "values": [
+            "enabled",
+            "disabled"
+          ],
+          "initial": "enabled",
+          "at": "thinking.type"
+        },
+        "thinking_effort": {
+          "kind": "enum",
+          "values": [
+            "low",
+            "high",
+            "max"
+          ],
+          "initial": "high",
+          "at": "thinking.effort"
+        },
+        "priority": {
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "step": 0.05,
+          "integer": false,
+          "initial": 0.5
+        },
+        "cache_salt": {
+          "kind": "text",
+          "max": 128,
+          "initial": ""
+        },
+        "parallel_tool_calls": {
+          "kind": "boolean",
+          "initial": true
+        }
+      }
+    }
+  }
+}

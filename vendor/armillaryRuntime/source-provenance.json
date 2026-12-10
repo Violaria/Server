@@ -1,0 +1,6 @@
+{
+  "sourceRepository": "Server",
+  "sourceRevision": "163427cc6f1a30c7af2ee758804327cb76a18614",
+  "migration": "core, drivers, tools, store and workers retained with tests; Host extracted from Service",
+  "date": "2026-11-05"
+}

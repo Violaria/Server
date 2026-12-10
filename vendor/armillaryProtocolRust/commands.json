@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "input": "/summarize",
+      "expected": {
+        "skill": "summarize",
+        "args": ""
+      }
+    },
+    {
+      "input": "/list_files-2 src a",
+      "expected": {
+        "skill": "list_files-2",
+        "args": "src a"
+      }
+    },
+    {
+      "input": "diagnostics",
+      "expected": null
+    },
+    {
+      "input": "/1st",
+      "expected": null
+    },
+    {
+      "input": "/path/child",
+      "expected": null
+    },
+    {
+      "input": "/sssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss",
+      "expected": null
+    }
+  ]
+}

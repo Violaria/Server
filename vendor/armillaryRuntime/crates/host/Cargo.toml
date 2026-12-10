@@ -1,0 +1,29 @@
+[package]
+name = "armillaryHost"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+[dependencies]
+armillaryCore.workspace = true
+armillaryProtocol.workspace = true
+armillaryStore.workspace = true
+armillaryDrivers.workspace = true
+armillaryGateway.workspace = true
+armillaryTools.workspace = true
+armillaryMemoryIndex.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+futures-util.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+async-trait.workspace = true
+chrono.workspace = true
+jsonschema = { version = "0.33", default-features = false }
+[dev-dependencies]
+rustix = { version = "1", features = ["process"] }
+sqlx.workspace = true
+tempfile.workspace = true
+axum = "0.8"
+[lints]
+workspace = true

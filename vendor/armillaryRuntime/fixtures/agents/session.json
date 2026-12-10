@@ -1,0 +1,173 @@
+{
+  "recipe": {
+    "id": "agent-fixture",
+    "revision": 1,
+    "modelBinding": {
+      "id": "model",
+      "revision": 1
+    },
+    "prompts": {
+      "system": {
+        "mode": "none"
+      }
+    },
+    "permissions": {
+      "allowedTools": [
+        "Read",
+        "Write"
+      ],
+      "requireApproval": [
+        "Read",
+        "Write"
+      ]
+    },
+    "budget": {
+      "maxTurns": 16,
+      "maxOutputTokens": 16384,
+      "timeoutSeconds": 600
+    },
+    "agents": {
+      "bindings": {
+        "research": {
+          "id": "researcher",
+          "revision": 1
+        }
+      },
+      "maxAgents": 4,
+      "maxActiveExecutions": 2,
+      "maxDepth": 2,
+      "maxExecutions": 8,
+      "maxInboxMessages": 4,
+      "maxInboxBytes": 4096,
+      "maxTranscriptBytes": 131072
+    }
+  },
+  "binding": {
+    "id": "model",
+    "revision": 1,
+    "instance": {
+      "id": "local",
+      "revision": 1
+    },
+    "providerModel": "fixture-model",
+    "contextTokens": 32768,
+    "maxOutputTokens": 2048,
+    "capabilities": [
+      "chat"
+    ],
+    "parameters": {},
+    "recipe": {
+      "version": "1",
+      "profile": "agent"
+    }
+  },
+  "instance": {
+    "id": "local",
+    "revision": 1,
+    "driver": "vLLM",
+    "endpoint": "http://127.0.0.1:1",
+    "resourceGroup": "fixture",
+    "maxConcurrency": 1,
+    "parameters": {
+      "contextMeter": "utf8Estimate"
+    }
+  },
+  "prompts": {},
+  "toolDefinitions": [
+    {
+      "name": "Read",
+      "description": "External fixture description",
+      "inputSchema": {
+        "type": "object"
+      },
+      "outputSchema": {},
+      "sideEffect": "none",
+      "implementationDigest": "fixture-Read",
+      "attributes": {
+        "displayKey": "Read",
+        "approval": {
+          "kind": "never"
+        },
+        "scope": "both",
+        "capture": true,
+        "selfRecorded": false
+      }
+    },
+    {
+      "name": "Write",
+      "description": "External fixture description",
+      "inputSchema": {
+        "type": "object"
+      },
+      "outputSchema": {},
+      "sideEffect": "idempotent",
+      "implementationDigest": "fixture-Write",
+      "attributes": {
+        "displayKey": "Write",
+        "approval": {
+          "kind": "effect"
+        },
+        "scope": "both",
+        "capture": true,
+        "selfRecorded": false
+      }
+    }
+  ],
+  "agentDefinitions": {
+    "research": {
+      "definition": {
+        "id": "researcher",
+        "revision": 1,
+        "modelBinding": {
+          "id": "model",
+          "revision": 1
+        },
+        "prompt": {
+          "mode": "none"
+        },
+        "tools": [
+          "Read"
+        ],
+        "delegates": [],
+        "budget": {
+          "maxTurns": 8,
+          "maxOutputTokens": 8192,
+          "timeoutSeconds": 300,
+          "maxTokensPerTurn": 2048
+        }
+      },
+      "model": {
+        "binding": {
+          "id": "model",
+          "revision": 1,
+          "instance": {
+            "id": "local",
+            "revision": 1
+          },
+          "providerModel": "fixture-model",
+          "contextTokens": 32768,
+          "maxOutputTokens": 2048,
+          "capabilities": [
+            "chat"
+          ],
+          "parameters": {},
+          "recipe": {
+            "version": "1",
+            "profile": "agent"
+          }
+        },
+        "instance": {
+          "id": "local",
+          "revision": 1,
+          "driver": "vLLM",
+          "endpoint": "http://127.0.0.1:1",
+          "resourceGroup": "fixture",
+          "maxConcurrency": 1,
+          "parameters": {
+            "contextMeter": "utf8Estimate"
+          }
+        }
+      }
+    }
+  }
+}

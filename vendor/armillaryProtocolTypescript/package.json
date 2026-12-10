@@ -1,0 +1,23 @@
+{
+  "name": "@armillary/protocol",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "types": "index.ts",
+  "files": [
+    "index.ts",
+    "protocol.json",
+    "LICENSE.md",
+    "provenance.json",
+    "index.js",
+    "commands.js",
+    "commands.d.ts"
+  ],
+  "main": "index.js",
+  "exports": {
+    ".": {
+      "types": "./index.ts",
+      "default": "./index.js"
+    }
+  }
+}

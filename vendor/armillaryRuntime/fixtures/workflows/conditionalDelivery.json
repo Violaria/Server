@@ -1,0 +1,59 @@
+{
+  "id": "ConditionalDelivery",
+  "revision": 1,
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "approved": { "type": "boolean" },
+      "title": { "type": "string" }
+    },
+    "required": ["approved", "title"]
+  },
+  "outputSchema": { "type": ["string", "null"] },
+  "maxConcurrent": 2,
+  "timeoutSeconds": 30,
+  "nodes": [
+    {
+      "id": "deliver",
+      "kind": "transform",
+      "config": {
+        "inputSchema": { "type": "string" },
+        "outputSchema": { "type": "string" },
+        "expression": { "kind": "input", "pointer": "" }
+      },
+      "input": { "$step": "content", "pointer": "/title" },
+      "when": { "$step": "approval", "pointer": "" },
+      "dependsOn": ["approval", "checkpoint", "content"],
+      "timeoutSeconds": 10,
+      "maxAttempts": 1
+    },
+    {
+      "id": "approval",
+      "kind": "validateResult",
+      "config": { "schema": { "type": "boolean" } },
+      "input": { "kind": "value", "value": { "$input": "/approved" } },
+      "dependsOn": [],
+      "timeoutSeconds": 10,
+      "maxAttempts": 1
+    },
+    {
+      "id": "content",
+      "kind": "validateResult",
+      "config": { "schema": { "type": "object", "properties": { "title": { "type": "string" } } } },
+      "input": { "kind": "value", "value": { "title": { "$input": "/title" } } },
+      "dependsOn": [],
+      "timeoutSeconds": 10,
+      "maxAttempts": 1
+    },
+    {
+      "id": "checkpoint",
+      "kind": "mergeState",
+      "config": {},
+      "input": { "patches": [{}] },
+      "dependsOn": [],
+      "timeoutSeconds": 10,
+      "maxAttempts": 1
+    }
+  ],
+  "output": { "$step": "deliver", "pointer": "" }
+}

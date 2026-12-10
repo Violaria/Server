@@ -1,0 +1,452 @@
+{
+  "description": "Cases of the attention notification rule in semantics/attention.md. Each case gives an attention event and the Session the person views (null for none); expected names whether to notify and the seen cursor to mark, if any.",
+  "cases": [
+    {
+      "name": "A pending approval notifies while another Session is viewed",
+      "event": {
+        "sequence": "12",
+        "kind": "attention.upserted",
+        "itemId": "i-approval",
+        "item": {
+          "id": "i-approval",
+          "sequence": "12",
+          "kind": "approval",
+          "subject": {
+            "kind": "approval",
+            "sessionId": "s1",
+            "approvalId": "a1",
+            "runId": "r1"
+          },
+          "workspaceId": "project",
+          "recipe": {
+            "id": "local",
+            "revision": 1
+          },
+          "reason": "approval.approval",
+          "sessionSequence": "7",
+          "createdAt": "2026-11-13T08:00:00Z"
+        }
+      },
+      "viewing": "s2",
+      "expected": {
+        "notify": true,
+        "markSeen": null
+      }
+    },
+    {
+      "name": "A pending approval notifies even while its Session is viewed",
+      "event": {
+        "sequence": "12",
+        "kind": "attention.upserted",
+        "itemId": "i-approval",
+        "item": {
+          "id": "i-approval",
+          "sequence": "12",
+          "kind": "approval",
+          "subject": {
+            "kind": "approval",
+            "sessionId": "s1",
+            "approvalId": "a1",
+            "runId": "r1"
+          },
+          "workspaceId": "project",
+          "recipe": {
+            "id": "local",
+            "revision": 1
+          },
+          "reason": "approval.approval",
+          "sessionSequence": "7",
+          "createdAt": "2026-11-13T08:00:00Z"
+        }
+      },
+      "viewing": "s1",
+      "expected": {
+        "notify": true,
+        "markSeen": null
+      }
+    },
+    {
+      "name": "A trigger fire waiting for a decision notifies",
+      "event": {
+        "sequence": "12",
+        "kind": "attention.upserted",
+        "itemId": "i-decision",
+        "item": {
+          "id": "i-decision",
+          "sequence": "12",
+          "kind": "decision",
+          "subject": {
+            "kind": "triggerFire",
+            "triggerId": "t1",
+            "fireId": "f1"
+          },
+          "reason": "triggerFire.decision",
+          "createdAt": "2026-11-13T08:00:00Z"
+        }
+      },
+      "viewing": null,
+      "expected": {
+        "notify": true,
+        "markSeen": null
+      }
+    },
+    {
+      "name": "A Session cron waiting for a decision notifies while viewed",
+      "event": {
+        "sequence": "12",
+        "kind": "attention.upserted",
+        "itemId": "i-decision",
+        "item": {
+          "id": "i-decision",
+          "sequence": "12",
+          "kind": "decision",
+          "subject": {
+            "kind": "sessionCron",
+            "sessionId": "s1",
+            "cronId": "c1"
+          },
+          "workspaceId": "project",
+          "recipe": {
+            "id": "local",
+            "revision": 1
+          },
+          "reason": "sessionCron.decision",
+          "sessionSequence": "7",
+          "createdAt": "2026-11-13T08:00:00Z"
+        }
+      },
+      "viewing": "s1",
+      "expected": {
+        "notify": true,
+        "markSeen": null
+      }
+    },
+    {
+      "name": "An unknown effect notifies while viewed",
+      "event": {
+        "sequence": "12",
+        "kind": "attention.upserted",
+        "itemId": "i-reconcile",
+        "item": {
+          "id": "i-reconcile",
+          "sequence": "12",
+          "kind": "reconcile",
+          "subject": {
+            "kind": "run",
+            "sessionId": "s1",
+            "runId": "r1"
+          },
+          "workspaceId": "project",
+          "recipe": {
+            "id": "local",
+            "revision": 1
+          },
+          "reason": "run.reconcile",
+          "sessionSequence": "7",
+          "createdAt": "2026-11-13T08:00:00Z"
+        }
+      },
+      "viewing": "s1",
+      "expected": {
+        "notify": true,
+        "markSeen": null
+      }
+    },
+    {
+      "name": "A completed Run notifies when nothing is viewed",
+      "event": {
+        "sequence": "12",
+        "kind": "attention.upserted",
+        "itemId": "i-completed",
+        "item": {
+          "id": "i-completed",
+          "sequence": "12",
+          "kind": "completed",
+          "subject": {
+            "kind": "run",
+            "sessionId": "s1",
+            "runId": "r1"
+          },
+          "workspaceId": "project",
+          "recipe": {
+            "id": "local",
+            "revision": 1
+          },
+          "reason": "run.completed",
+          "sessionSequence": "7",
+          "createdAt": "2026-11-13T08:00:00Z"
+        }
+      },
+      "viewing": null,
+      "expected": {
+        "notify": true,
+        "markSeen": null
+      }
+    },
+    {
+      "name": "A completed Run in the viewed Session is marked seen instead",
+      "event": {
+        "sequence": "12",
+        "kind": "attention.upserted",
+        "itemId": "i-completed",
+        "item": {
+          "id": "i-completed",
+          "sequence": "12",
+          "kind": "completed",
+          "subject": {
+            "kind": "run",
+            "sessionId": "s1",
+            "runId": "r1"
+          },
+          "workspaceId": "project",
+          "recipe": {
+            "id": "local",
+            "revision": 1
+          },
+          "reason": "run.completed",
+          "sessionSequence": "9",
+          "createdAt": "2026-11-13T08:00:00Z"
+        }
+      },
+      "viewing": "s1",
+      "expected": {
+        "notify": false,
+        "markSeen": "9"
+      }
+    },
+    {
+      "name": "A failed job notifies while another Session is viewed",
+      "event": {
+        "sequence": "12",
+        "kind": "attention.upserted",
+        "itemId": "i-failed",
+        "item": {
+          "id": "i-failed",
+          "sequence": "12",
+          "kind": "failed",
+          "subject": {
+            "kind": "job",
+            "sessionId": "s1",
+            "jobId": "j1"
+          },
+          "workspaceId": "project",
+          "recipe": {
+            "id": "local",
+            "revision": 1
+          },
+          "reason": "job.failed",
+          "sessionSequence": "7",
+          "createdAt": "2026-11-13T08:00:00Z"
+        }
+      },
+      "viewing": "s2",
+      "expected": {
+        "notify": true,
+        "markSeen": null
+      }
+    },
+    {
+      "name": "A failed Run in the viewed Session is marked seen instead",
+      "event": {
+        "sequence": "12",
+        "kind": "attention.upserted",
+        "itemId": "i-failed",
+        "item": {
+          "id": "i-failed",
+          "sequence": "12",
+          "kind": "failed",
+          "subject": {
+            "kind": "run",
+            "sessionId": "s1",
+            "runId": "r1"
+          },
+          "workspaceId": "project",
+          "recipe": {
+            "id": "local",
+            "revision": 1
+          },
+          "reason": "run.failed",
+          "sessionSequence": "11",
+          "createdAt": "2026-11-13T08:00:00Z"
+        }
+      },
+      "viewing": "s1",
+      "expected": {
+        "notify": false,
+        "markSeen": "11"
+      }
+    },
+    {
+      "name": "An interrupted Run notifies when its Session is not viewed",
+      "event": {
+        "sequence": "12",
+        "kind": "attention.upserted",
+        "itemId": "i-interrupted",
+        "item": {
+          "id": "i-interrupted",
+          "sequence": "12",
+          "kind": "interrupted",
+          "subject": {
+            "kind": "run",
+            "sessionId": "s1",
+            "runId": "r1"
+          },
+          "workspaceId": "project",
+          "recipe": {
+            "id": "local",
+            "revision": 1
+          },
+          "reason": "run.interrupted",
+          "sessionSequence": "7",
+          "createdAt": "2026-11-13T08:00:00Z"
+        }
+      },
+      "viewing": "s2",
+      "expected": {
+        "notify": true,
+        "markSeen": null
+      }
+    },
+    {
+      "name": "An interrupted Run in the viewed Session neither notifies nor is marked seen",
+      "event": {
+        "sequence": "12",
+        "kind": "attention.upserted",
+        "itemId": "i-interrupted",
+        "item": {
+          "id": "i-interrupted",
+          "sequence": "12",
+          "kind": "interrupted",
+          "subject": {
+            "kind": "run",
+            "sessionId": "s1",
+            "runId": "r1"
+          },
+          "workspaceId": "project",
+          "recipe": {
+            "id": "local",
+            "revision": 1
+          },
+          "reason": "run.interrupted",
+          "sessionSequence": "7",
+          "createdAt": "2026-11-13T08:00:00Z"
+        }
+      },
+      "viewing": "s1",
+      "expected": {
+        "notify": false,
+        "markSeen": null
+      }
+    },
+    {
+      "name": "A completed sub-agent execution rolls up into its parent",
+      "event": {
+        "sequence": "12",
+        "kind": "attention.upserted",
+        "itemId": "i-completed",
+        "item": {
+          "id": "i-completed",
+          "sequence": "12",
+          "kind": "completed",
+          "subject": {
+            "kind": "agentExecution",
+            "sessionId": "s1",
+            "agentId": "g1",
+            "executionId": "e1"
+          },
+          "workspaceId": "project",
+          "recipe": {
+            "id": "local",
+            "revision": 1
+          },
+          "reason": "agentExecution.completed",
+          "sessionSequence": "7",
+          "createdAt": "2026-11-13T08:00:00Z"
+        }
+      },
+      "viewing": null,
+      "expected": {
+        "notify": false,
+        "markSeen": null
+      }
+    },
+    {
+      "name": "A failed sub-agent execution rolls up into its parent",
+      "event": {
+        "sequence": "12",
+        "kind": "attention.upserted",
+        "itemId": "i-failed",
+        "item": {
+          "id": "i-failed",
+          "sequence": "12",
+          "kind": "failed",
+          "subject": {
+            "kind": "agentExecution",
+            "sessionId": "s1",
+            "agentId": "g1",
+            "executionId": "e1"
+          },
+          "workspaceId": "project",
+          "recipe": {
+            "id": "local",
+            "revision": 1
+          },
+          "reason": "agentExecution.failed",
+          "sessionSequence": "7",
+          "createdAt": "2026-11-13T08:00:00Z"
+        }
+      },
+      "viewing": "s2",
+      "expected": {
+        "notify": false,
+        "markSeen": null
+      }
+    },
+    {
+      "name": "A sub-agent approval still notifies",
+      "event": {
+        "sequence": "12",
+        "kind": "attention.upserted",
+        "itemId": "i-approval",
+        "item": {
+          "id": "i-approval",
+          "sequence": "12",
+          "kind": "approval",
+          "subject": {
+            "kind": "approval",
+            "sessionId": "s1",
+            "approvalId": "a2",
+            "agentId": "g1",
+            "executionId": "e1"
+          },
+          "workspaceId": "project",
+          "recipe": {
+            "id": "local",
+            "revision": 1
+          },
+          "reason": "approval.approval",
+          "sessionSequence": "7",
+          "createdAt": "2026-11-13T08:00:00Z"
+        }
+      },
+      "viewing": "s1",
+      "expected": {
+        "notify": true,
+        "markSeen": null
+      }
+    },
+    {
+      "name": "A removed item never notifies",
+      "event": {
+        "sequence": "12",
+        "kind": "attention.removed",
+        "itemId": "i-gone"
+      },
+      "viewing": null,
+      "expected": {
+        "notify": false,
+        "markSeen": null
+      }
+    }
+  ]
+}

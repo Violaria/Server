@@ -1,0 +1,27 @@
+[package]
+name = "armillaryTools"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+[dependencies]
+sha2.workspace = true
+armillaryCore.workspace = true
+armillaryProtocol.workspace = true
+async-trait.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+rustix = { version = "1", features = ["fs", "process", "pty", "termios", "event"] }
+uuid.workspace = true
+regex = "1"
+globset = "0.4"
+reqwest.workspace = true
+futures-util.workspace = true
+base64 = "0.22"
+jsonschema = { version = "0.33", default-features = false }
+ignore = "0.4"
+[dev-dependencies]
+tempfile.workspace = true
+[lints]
+workspace = true

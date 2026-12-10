@@ -1,0 +1,22 @@
+[package]
+name = "armillaryStore"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+[dependencies]
+chrono.workspace = true
+armillaryCore.workspace = true
+armillaryProtocol.workspace = true
+async-trait.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+uuid.workspace = true
+tempfile.workspace = true
+[dev-dependencies]
+armillaryMemoryIndex.workspace = true
+tempfile.workspace = true
+[lints]
+workspace = true
