@@ -1,12 +1,12 @@
 [package]
-name = "armillaryStore"
+name = "ArmillaryStore"
 version.workspace = true
 edition.workspace = true
 license-file.workspace = true
 [dependencies]
 chrono.workspace = true
-armillaryCore.workspace = true
-armillaryProtocol.workspace = true
+ArmillaryCore.workspace = true
+ArmillaryProtocol.workspace = true
 async-trait.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
@@ -16,7 +16,7 @@ sqlx.workspace = true
 uuid.workspace = true
 tempfile.workspace = true
 [dev-dependencies]
-armillaryMemoryIndex.workspace = true
+ArmillaryMemoryIndex.workspace = true
 tempfile.workspace = true
 [lints]
 workspace = true

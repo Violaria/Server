@@ -11687,11 +11687,19 @@
     }
   },
   {
-    "name": "an approval mode is ask or approveAll",
+    "name": "an approval mode is one the Host knows",
     "type": "ApprovalModeUpdate",
     "valid": false,
     "value": {
       "mode": "always"
+    }
+  },
+  {
+    "name": "automatic mode is an approval mode",
+    "type": "ApprovalModeUpdate",
+    "valid": true,
+    "value": {
+      "mode": "auto"
     }
   },
   {

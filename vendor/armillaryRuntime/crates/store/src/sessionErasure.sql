@@ -10,4 +10,5 @@ DELETE FROM gatewayOperationContexts WHERE attemptId IN (SELECT a.id FROM gatewa
 DELETE FROM gatewayOperationCleanup WHERE attemptId IN (SELECT a.id FROM gatewayAttempts a JOIN gatewayCalls c ON c.id=a.callId WHERE json_extract(c.body,'$.spec.intent.owner.sessionId')=?1);
 DELETE FROM gatewayRemoteOperations WHERE attemptId IN (SELECT a.id FROM gatewayAttempts a JOIN gatewayCalls c ON c.id=a.callId WHERE json_extract(c.body,'$.spec.intent.owner.sessionId')=?1);
 DELETE FROM gatewayModelSelections WHERE json_extract(body,'$.intent.owner.sessionId')=?1;
-UPDATE gatewayCalls SET request=json_set(request,'$.intent.owner',json('{"kind":"anonymous"}')), body=json_set(body,'$.spec.intent.owner',json('{"kind":"anonymous"}')) WHERE json_extract(body,'$.spec.intent.owner.sessionId')=?1;
+DELETE FROM gatewayAccountingOwners WHERE callId IN (SELECT id FROM gatewayCalls WHERE json_extract(body,'$.spec.intent.owner.sessionId')=?1);
+UPDATE gatewayCalls SET accountingPrincipal=NULL,request=json_set(request,'$.intent.owner',json('{"kind":"anonymous"}')), body=json_set(body,'$.spec.intent.owner',json('{"kind":"anonymous"}')) WHERE json_extract(body,'$.spec.intent.owner.sessionId')=?1;

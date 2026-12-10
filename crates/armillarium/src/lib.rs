@@ -1,5 +1,5 @@
-use armillaryCore::{Fault, Result, digest, id};
-use armillaryProtocol::*;
+use ArmillaryCore::{Fault, Result, digest, id};
+use ArmillaryProtocol::*;
 use axum::{
     Json, Router,
     extract::{
@@ -25,21 +25,21 @@ use subtle::ConstantTimeEq;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
-mod config;
-mod login;
-mod session;
-use config::privateSecret;
-pub use config::{Config, initialize};
-pub use login::{Login, Logins, hashPassword, loginFile, readLogins, validAccount, writeLogins};
-use login::{LoginThrottle, UNKNOWN_ACCOUNT_HASH, verifyPassword};
-use session::{
+mod ServerConfiguration;
+mod PasswordAuthentication;
+mod Session;
+use ServerConfiguration::privateSecret;
+pub use ServerConfiguration::{Config, initialize};
+pub use PasswordAuthentication::{Login, Logins, hashPassword, loginFile, readLogins, validAccount, writeLogins};
+use PasswordAuthentication::{LoginThrottle, UNKNOWN_ACCOUNT_HASH, verifyPassword};
+use Session::{
     BROWSER_SESSION_COOKIE, BROWSER_SESSION_LIFETIME, BrowserSessions, REMEMBERED_SESSION_LIFETIME,
     sessionCookie, wallSeconds,
 };
 
 pub struct Service {
     pub config: Config,
-    pub host: Arc<armillaryHost::Host>,
+    pub host: Arc<ArmillaryHost::Host>,
     browserSessions: BrowserSessions,
     /// The account file read at each password login.
     loginFile: PathBuf,
@@ -50,18 +50,18 @@ pub struct Service {
     shutdown: CancellationToken,
 }
 impl std::ops::Deref for Service {
-    type Target = Arc<armillaryHost::Host>;
+    type Target = Arc<ArmillaryHost::Host>;
     fn deref(&self) -> &Self::Target {
         &self.host
     }
 }
 impl Service {
     pub async fn new(config: Config) -> Result<Arc<Self>> {
-        Self::newWithExtensions(config, armillaryHost::HostExtensions::default()).await
+        Self::newWithExtensions(config, ArmillaryHost::HostExtensions::default()).await
     }
     pub async fn newWithExtensions(
         config: Config,
-        extensions: armillaryHost::HostExtensions,
+        extensions: ArmillaryHost::HostExtensions,
     ) -> Result<Arc<Self>> {
         config.validateDashboardOrigins()?;
         if !config.bind.ip().is_loopback() && !config.allowLan {
@@ -82,7 +82,7 @@ impl Service {
             config.host.dataDir.join("browser-sessions.json"),
         )
         .await?;
-        let host = armillaryHost::Host::open(config.host.clone(), extensions).await?;
+        let host = ArmillaryHost::Host::open(config.host.clone(), extensions).await?;
         if let Some(triggers) = &config.triggers {
             host.startServiceTriggers(triggers.clone())?;
         }
@@ -103,7 +103,7 @@ impl Service {
     /// Protocol routes behind authentication; every other path is a web
     /// asset when a web directory is served, and a structured fault otherwise.
     pub fn router(self: &Arc<Self>) -> Result<Router> {
-        let api = apiRouter(ROUTES, operations())?
+        let api = apiRouter(HttpRoutes, operations())?
             .layer(middleware::from_fn_with_state(self.clone(), authenticate))
             .with_state(self.clone())
             .merge(compatRouter(self.clone()));
@@ -181,7 +181,7 @@ async fn verifyWeb(directory: &Path) -> Result<()> {
         .map_err(|_| Fault::new("web.manifest", "Web artifact has no manifest"))?;
     let manifest: Value = serde_json::from_slice(&bytes)
         .map_err(|_| Fault::new("web.manifest", "Web manifest is invalid"))?;
-    if manifest["protocolVersion"] != PROTOCOL_VERSION {
+    if manifest["protocolVersion"] != CurrentProtocolVersion {
         return Err(Fault::new(
             "web.protocol",
             "Web artifact has incompatible protocol",
@@ -220,5 +220,5 @@ async fn verifyWeb(directory: &Path) -> Result<()> {
     Ok(())
 }
 
-mod http;
-use http::*;
+mod Http;
+use Http::*;

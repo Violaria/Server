@@ -1,5 +1,5 @@
 [package]
-name = "armillaryProtocol"
+name = "ArmillaryProtocol"
 version = "0.1.0"
 edition = "2024"
 license-file = "LICENSE.md"
@@ -12,6 +12,7 @@ jsonschema = { version = "0.33", default-features = false }
 # Declared on the package: consumers build this crate as an exported artifact outside this workspace.
 [lints.rust]
 non_snake_case = "allow"
+non_upper_case_globals = "allow"
 unsafe_code = "forbid"
 
 [lints.clippy]

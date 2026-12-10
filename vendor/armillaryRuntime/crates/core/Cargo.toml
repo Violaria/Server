@@ -1,10 +1,11 @@
 [package]
-name = "armillaryCore"
+name = "ArmillaryCore"
 version.workspace = true
 edition.workspace = true
 license-file.workspace = true
 [dependencies]
-armillaryProtocol.workspace = true
+ArmillaryKernel.workspace = true
+ArmillaryProtocol.workspace = true
 async-trait.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
@@ -15,7 +16,6 @@ regex = "1"
 language-tags = "0.3.2"
 jsonschema = { version = "0.33", default-features = false }
 uuid.workspace = true
-sha2.workspace = true
 ring = "=0.17.14"
 subtle = "2.6"
 futures-util.workspace = true

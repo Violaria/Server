@@ -3,8 +3,8 @@
 compile_error!(
     "The embedded index requires panic=unwind to isolate corrupt-index decoder failures"
 );
-use armillaryCore::{Fault, Result, digest, memoryIndex::*};
-use armillaryProtocol::MemoryChunkRef;
+use ArmillaryCore::{Fault, Result, digest, MemoryIndexContracts::*};
+use ArmillaryProtocol::MemoryChunkRef;
 use arrow_array::{
     Array, FixedSizeListArray, Float32Array, RecordBatch, RecordBatchIterator, StringArray,
     types::Float32Type,
@@ -27,8 +27,8 @@ use std::{
 };
 use tokio::sync::Mutex;
 
-mod chunker;
-pub use chunker::StructureChunker;
+mod Chunker;
+pub use Chunker::StructureChunker;
 
 /// The embedded storage engine and format this crate is built against.
 pub const ENGINE: &str = "lancedb@0.41.0/lance@14.0.2";
@@ -155,7 +155,7 @@ fn schema(target: &IndexTarget) -> Arc<Schema> {
             ("armillary.generation".into(), target.lineage().to_owned()),
             (
                 "armillary.space".into(),
-                armillaryCore::stableJson::toString(&target.space).expect("space identity"),
+                ArmillaryCore::StableJson::toString(&target.space).expect("space identity"),
             ),
         ]),
     ))
@@ -218,20 +218,20 @@ impl EmbeddedIndex {
     }
     async fn upsertInner(&self, target: &IndexTarget, rows: &[IndexRow]) -> Result<()> {
         target.validate()?;
-        if rows.is_empty() || rows.len() > armillaryCore::limits::MEMORY_INDEX_BATCH_ROWS {
+        if rows.is_empty() || rows.len() > ArmillaryCore::Limits::MEMORY_INDEX_BATCH_ROWS {
             return Err(invalid(format!(
                 "Index batch must contain 1 to {} chunks",
-                armillaryCore::limits::MEMORY_INDEX_BATCH_ROWS
+                ArmillaryCore::Limits::MEMORY_INDEX_BATCH_ROWS
             )));
         }
         let mut ids = HashSet::new();
         let mut bytes = 0;
         for row in rows {
             row.validate(target)?;
-            bytes += armillaryCore::stableJson::toVec(row)
+            bytes += ArmillaryCore::StableJson::toVec(row)
                 .map_err(invalid)?
                 .len();
-            if bytes > armillaryCore::limits::MEMORY_INDEX_BATCH_BYTES || !ids.insert(&row.chunk.id)
+            if bytes > ArmillaryCore::Limits::MEMORY_INDEX_BATCH_BYTES || !ids.insert(&row.chunk.id)
             {
                 return Err(invalid(
                     "Index batch exceeds byte bound or contains duplicate chunk identities",
@@ -248,7 +248,7 @@ impl EmbeddedIndex {
             rows.iter().map(|row| enumName(&row.kind)).collect(),
             rows.iter().map(|row| enumName(&row.actor)).collect(),
             rows.iter()
-                .map(|row| armillaryCore::stableJson::toString(&row.chunk).expect("reference"))
+                .map(|row| ArmillaryCore::StableJson::toString(&row.chunk).expect("reference"))
                 .collect(),
             rows.iter().map(IndexRow::searchText).collect(),
         ];
@@ -322,7 +322,7 @@ impl EmbeddedIndex {
             }
             let table = self.table(target, None).await?;
             Ok(
-                Self::rows(&table, 2 * armillaryCore::limits::MEMORY_INDEX_ROWS)
+                Self::rows(&table, 2 * ArmillaryCore::Limits::MEMORY_INDEX_ROWS)
                     .await?
                     .into_iter()
                     .collect(),
@@ -375,7 +375,7 @@ impl EmbeddedIndex {
             .collect();
         // A crash can leave rows of an unfinished generation beside the
         // published ones, so the table may hold more than one generation may.
-        let stored = Self::rows(&table, 2 * armillaryCore::limits::MEMORY_INDEX_ROWS).await?;
+        let stored = Self::rows(&table, 2 * ArmillaryCore::Limits::MEMORY_INDEX_ROWS).await?;
         let (kept, stale): (Vec<_>, Vec<_>) = stored
             .into_iter()
             .partition(|(id, hash)| expected.get(id.as_str()) == Some(&hash.as_str()));
@@ -397,7 +397,7 @@ impl EmbeddedIndex {
         target: &IndexTarget,
         expected: &[(String, String)],
     ) -> Result<IndexSnapshot> {
-        if expected.len() > armillaryCore::limits::MEMORY_INDEX_ROWS
+        if expected.len() > ArmillaryCore::Limits::MEMORY_INDEX_ROWS
             || expected
                 .iter()
                 .any(|(id, hash)| !isDigest(id) || !isDigest(hash))
@@ -479,11 +479,11 @@ impl EmbeddedIndex {
             target: target.clone(),
             version,
             rows: expected.len() as u64,
-            manifestDigest: digest(&armillaryCore::stableJson::toVec(&actual).expect("manifest")),
+            manifestDigest: digest(&ArmillaryCore::StableJson::toVec(&actual).expect("manifest")),
         })
     }
     async fn verifyInner(&self, snapshot: &IndexSnapshot) -> Result<()> {
-        if snapshot.rows > armillaryCore::limits::MEMORY_INDEX_ROWS as u64
+        if snapshot.rows > ArmillaryCore::Limits::MEMORY_INDEX_ROWS as u64
             || snapshot.version == 0
             || !isDigest(&snapshot.manifestDigest)
         {
@@ -494,7 +494,7 @@ impl EmbeddedIndex {
             return Err(invalid("Frozen index row count changed"));
         }
         let actual = Self::rows(&table, snapshot.rows as usize).await?;
-        if digest(&armillaryCore::stableJson::toVec(&actual).map_err(invalid)?)
+        if digest(&ArmillaryCore::StableJson::toVec(&actual).map_err(invalid)?)
             != snapshot.manifestDigest
         {
             return Err(invalid("Frozen index manifest digest changed"));
@@ -532,10 +532,10 @@ impl EmbeddedIndex {
         limit: usize,
     ) -> Result<Vec<IndexCandidate>> {
         filter.validate()?;
-        if !(1..=armillaryCore::limits::MEMORY_CANDIDATES).contains(&limit) {
+        if !(1..=ArmillaryCore::Limits::MEMORY_CANDIDATES).contains(&limit) {
             return Err(invalid(format!(
                 "Candidate count must be between 1 and {}",
-                armillaryCore::limits::MEMORY_CANDIDATES
+                ArmillaryCore::Limits::MEMORY_CANDIDATES
             )));
         }
         let table = self.frozen(snapshot).await?;

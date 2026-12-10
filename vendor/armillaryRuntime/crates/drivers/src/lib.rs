@@ -1,23 +1,23 @@
 //! Model, capability and research drivers. Each provider API is its own adapter.
 #[cfg(test)]
-extern crate self as armillaryDrivers;
-pub mod capabilities;
-pub mod comfyUi;
-pub mod configuration;
-pub mod executionTransport;
-mod limits;
-pub mod media;
-pub mod native;
-pub mod parameters;
-pub mod recipes;
-mod registry;
-pub mod research;
-mod transport;
-mod usage;
-use armillaryCore::{Fault, Result};
+extern crate self as ArmillaryDrivers;
+pub mod Capabilities;
+pub mod ComfyUi;
+pub mod Configuration;
+pub mod ExecutionTransport;
+mod Limits;
+pub mod Media;
+pub mod Native;
+pub mod Parameters;
+pub mod Recipes;
+mod Registry;
+pub mod Research;
+mod Transport;
+mod Usage;
+use ArmillaryCore::{Fault, Result};
 use futures_util::StreamExt;
-pub use registry::{ModelDriver, ModelDrivers};
-pub use transport::HttpTransport;
+pub use Registry::{ModelDriver, ModelDrivers};
+pub use Transport::HttpTransport;
 
 fn apiUrl(endpoint: &str, suffix: &str) -> String {
     let base = endpoint.trim_end_matches('/');

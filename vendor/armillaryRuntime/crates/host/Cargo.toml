@@ -1,16 +1,16 @@
 [package]
-name = "armillaryHost"
+name = "ArmillaryHost"
 version.workspace = true
 edition.workspace = true
 license-file.workspace = true
 [dependencies]
-armillaryCore.workspace = true
-armillaryProtocol.workspace = true
-armillaryStore.workspace = true
-armillaryDrivers.workspace = true
-armillaryGateway.workspace = true
-armillaryTools.workspace = true
-armillaryMemoryIndex.workspace = true
+ArmillaryCore.workspace = true
+ArmillaryProtocol.workspace = true
+ArmillaryStore.workspace = true
+ArmillaryDrivers.workspace = true
+ArmillaryGateway.workspace = true
+ArmillaryTools.workspace = true
+ArmillaryMemoryIndex.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 futures-util.workspace = true

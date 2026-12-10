@@ -1,2 +1,2 @@
 import type {SkillInvocation} from './index.ts';
-export declare function parseSkillCommand(input:string):SkillInvocation|undefined;
+export declare function ParseSkillCommand(input:string):SkillInvocation|undefined;

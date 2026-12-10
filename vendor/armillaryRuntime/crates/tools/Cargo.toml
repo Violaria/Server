@@ -1,12 +1,17 @@
 [package]
-name = "armillaryTools"
+name = "ArmillaryTools"
 version.workspace = true
 edition.workspace = true
 license-file.workspace = true
+
+[[bin]]
+name = "armillaryPty"
+path = "src/bin/ArmillaryPty.rs"
+
 [dependencies]
 sha2.workspace = true
-armillaryCore.workspace = true
-armillaryProtocol.workspace = true
+ArmillaryCore.workspace = true
+ArmillaryProtocol.workspace = true
 async-trait.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true

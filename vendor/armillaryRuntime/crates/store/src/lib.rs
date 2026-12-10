@@ -1,7 +1,7 @@
-use armillaryCore::{
+use ArmillaryCore::{
     EventSink, Fault, Journal, ParkedToolTurn, Result, ToolAttributeRules, digest, id, textMessage,
 };
-use armillaryProtocol::*;
+use ArmillaryProtocol::*;
 use async_trait::async_trait;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -23,113 +23,113 @@ use tokio_util::sync::CancellationToken;
 /// listing never materializes a frozen snapshot.
 macro_rules! sessionColumns {
     () => {
-        "id,state,workspaceId,createdAt,seq,lifetime,model,controls,archived,anonymous,name,tags,\
-(SELECT json_object('id',w.id,'name',w.name,'branch',w.branch) FROM worktrees w WHERE w.id=sessions.worktreeId) AS worktree,\
-(SELECT json_object('folder',json_object('id',f.id,'computerId',f.computerId,'computer',c.name,'platform',c.platform,'path',f.path),'online',json('false')) FROM folders f JOIN computers c ON c.id=f.computerId WHERE f.id=sessions.workspaceId) AS folder,\
-(SELECT json_object('mode',m.mode,'setBy',m.setBy,'setAtUnixMs',m.setAt) FROM sessionApprovalModes m WHERE m.sessionId=sessions.id) AS approvalMode,json_extract(snapshot,'$.recipe.id') AS recipeId,json_extract(snapshot,'$.recipe.revision') AS recipeRevision,\
-CASE WHEN EXISTS (SELECT 1 FROM attentionItems a WHERE a.sessionId=sessions.id AND a.kind IN ('approval','decision','reconcile')) THEN 'waiting' \
-WHEN EXISTS (SELECT 1 FROM runs r WHERE r.sessionId=sessions.id AND r.state IN ('queued','running','awaitingPermission')) \
-OR EXISTS (SELECT 1 FROM agentExecutions e WHERE e.sessionId=sessions.id AND e.state IN ('queued','running','waitingApproval','paused')) \
-OR EXISTS (SELECT 1 FROM jobs j WHERE j.sessionId=sessions.id AND j.state IN ('queued','running','waiting')) THEN 'working' ELSE 'idle' END AS activity"
+        "Id,State,WorkspaceId,CreatedAt,Seq,Lifetime,Model,Controls,Archived,Anonymous,Name,Tags,\
+(SELECT json_object('id',w.Id,'name',w.Name,'branch',w.Branch) FROM Worktrees w WHERE w.Id=Sessions.WorktreeId) AS Worktree,\
+(SELECT json_object('folder',json_object('id',f.Id,'computerId',f.ComputerId,'computer',c.Name,'platform',c.Platform,'path',f.Path),'online',json('false')) FROM Folders f JOIN Computers c ON c.Id=f.ComputerId WHERE f.Id=Sessions.WorkspaceId) AS Folder,\
+(SELECT json_object('mode',m.Mode,'setBy',m.SetBy,'setAtUnixMs',m.SetAt) FROM SessionApprovalModes m WHERE m.SessionId=Sessions.Id) AS ApprovalMode,json_extract(Snapshot,'$.recipe.id') AS RecipeId,json_extract(Snapshot,'$.recipe.revision') AS RecipeRevision,\
+CASE WHEN EXISTS (SELECT 1 FROM AttentionItems a WHERE a.SessionId=Sessions.Id AND a.Kind IN ('approval','decision','reconcile')) THEN 'waiting' \
+WHEN EXISTS (SELECT 1 FROM Runs r WHERE r.SessionId=Sessions.Id AND r.State IN ('queued','running','awaitingPermission')) \
+OR EXISTS (SELECT 1 FROM AgentExecutions e WHERE e.SessionId=Sessions.Id AND e.State IN ('queued','running','waitingApproval','paused')) \
+OR EXISTS (SELECT 1 FROM Jobs j WHERE j.SessionId=Sessions.Id AND j.State IN ('queued','running','waiting')) THEN 'working' ELSE 'idle' END AS Activity"
     };
 }
 /// Columns read by `run_row`; a Run's frozen snapshot is read only by name.
 macro_rules! runColumns {
     () => {
-        "id,sessionId,state,request,settings,error,createdAt,actor,CASE WHEN state='reconcileRequired' THEN (SELECT json_group_array(json(c.request)) FROM unresolvedToolAttempts c WHERE c.ownerKind='run' AND c.ownerId=runs.id) END AS unresolved"
+        "Id,SessionId,State,Request,Settings,Error,CreatedAt,Actor,CASE WHEN State='reconcileRequired' THEN (SELECT json_group_array(json(c.Request)) FROM UnresolvedToolAttempts c WHERE c.OwnerKind='run' AND c.OwnerId=Runs.Id) END AS Unresolved"
     };
 }
 
-mod activities;
-mod artifacts;
-mod attention;
-pub use attention::{AttentionChange, AttentionEntry, AttentionPlace};
-mod computers;
-mod configDeletion;
-mod configs;
-mod promptSelections;
-mod recipeFamilies;
-pub use recipeFamilies::{RecipeRenaming, familyRecipes};
+mod Activities;
+mod Artifacts;
+mod Attention;
+pub use Attention::{AttentionChange, AttentionEntry, AttentionPlace};
+mod Computers;
+mod Configs;
+mod ConfigurationRemoval;
+mod PromptSelections;
+mod RecipeFamilies;
+pub use RecipeFamilies::{RecipeRenaming, familyRecipes};
 /// The gateway consumer of probes an operator requests.
 pub const MANUAL_PROBE_CONSUMER: &str = "host.probe.manual";
 /// The least time between two manual probes of one instance.
 pub const MANUAL_PROBE_GAP_SECONDS: u64 = 10;
-mod journal;
-mod limits;
-pub use journal::StoreJournal;
-pub use modelCalls::{AcceptedModelCall, CallTurn, ModelCallSettlement};
-pub use principals::StoredKey;
-pub use sessions::SessionTerms;
-mod approvalModes;
-mod permissionRules;
-pub use permissionRules::RuleGrant;
-mod hooks;
-mod modelCalls;
-mod principals;
-mod runEffects;
-use runEffects::commandActor;
-pub use runEffects::withCommandActor;
-mod runs;
-mod sessionBranches;
-mod sessionHistory;
-mod sessionLabels;
-mod sessionRemoval;
-mod sessionSettings;
-pub use sessionSettings::initialSettings;
-mod sessions;
-mod storedJson;
-mod transaction;
-pub use runs::RunAdmission;
-use runs::*;
-use transaction::*;
-mod activityLog;
-mod agents;
-pub use agents::TeamMember;
-mod automaticCompaction;
-mod budgets;
-mod compaction;
-mod credentials;
-mod crons;
-mod gateway;
-mod research;
-mod researchCollection;
-mod researchLedger;
-mod summaryProgram;
-mod taskMemo;
-pub use credentials::CredentialVault;
-mod executionReceipts;
-mod gatewayCatalog;
-mod gatewayLedger;
-mod inputs;
-mod jobBindings;
-mod jobs;
-mod memory;
-mod memoryArchive;
-mod memoryBackfill;
-mod memoryCapture;
-mod memoryEvidence;
-mod memoryFederation;
-mod memoryGeneration;
-mod memoryIndexMaintenance;
-mod memoryInventory;
-mod memoryQuery;
-mod privateMemory;
-mod sourceContext;
-pub use memoryCapture::CaptureLease;
-mod modelSelectors;
-mod native;
-mod notify;
-pub use notify::{Subscription, Topic};
-mod triggers;
-mod waits;
-pub use triggers::{PendingTriggerFire, TriggerAdmission, TriggerPublisher};
-mod workflowBudgets;
-mod workflowIterations;
-mod workflowRetries;
-mod workflowSubmission;
-mod workflows;
-mod worktrees;
-pub use worktrees::{NewWorktree, WorktreeRecord};
+mod Limits;
+mod RunJournal;
+pub use ModelCalls::{AcceptedModelCall, CallTurn, ModelCallSettlement};
+pub use Principals::StoredKey;
+pub use RunJournal::StoreJournal;
+pub use Sessions::SessionTerms;
+mod ApprovalModes;
+mod PermissionRules;
+pub use PermissionRules::RuleGrant;
+mod Hooks;
+mod ModelCalls;
+mod Principals;
+mod RunEffects;
+use RunEffects::commandActor;
+pub use RunEffects::withCommandActor;
+mod Runs;
+mod SessionBranches;
+mod SessionHistory;
+mod SessionMetadata;
+mod SessionRemoval;
+mod StoredSessionSettings;
+pub use StoredSessionSettings::initialSettings;
+mod Sessions;
+mod StoredJson;
+mod TransactionSteps;
+pub use Runs::RunAdmission;
+use Runs::*;
+use TransactionSteps::*;
+mod ActivityLog;
+mod Agents;
+pub use Agents::TeamMember;
+mod AutomaticCompaction;
+mod Budgets;
+mod Compaction;
+mod Credentials;
+mod Crons;
+mod Gateway;
+mod Research;
+mod ResearchCollection;
+mod ResearchLedger;
+mod StoredTaskMemos;
+mod SummaryJournal;
+pub use Credentials::CredentialVault;
+mod ExecutionReceipts;
+mod GatewayAccounting;
+mod GatewayCatalog;
+mod Inputs;
+mod JobBindings;
+mod Jobs;
+mod Memory;
+mod MemoryArchive;
+mod MemoryBackfill;
+mod MemoryCapture;
+mod MemoryEvidence;
+mod MemoryFederation;
+mod MemoryGeneration;
+mod MemoryIndexMaintenance;
+mod MemoryInventory;
+mod MemoryQuery;
+mod PrivateMemory;
+mod SourceContext;
+pub use MemoryCapture::CaptureLease;
+mod ModelSelectors;
+mod Native;
+mod Notify;
+pub use Notify::{Subscription, Topic};
+mod Triggers;
+mod Waits;
+pub use Triggers::{PendingTriggerFire, TriggerAdmission, TriggerPublisher};
+mod WorkflowBudgets;
+mod WorkflowIterations;
+mod WorkflowRetries;
+mod WorkflowSubmission;
+mod Workflows;
+mod Worktrees;
+pub use Worktrees::{NewWorktree, WorktreeRecord};
 
 fn database(error: impl std::fmt::Display) -> Fault {
     Fault::new("storage.failure", error.to_string())
@@ -142,7 +142,7 @@ fn database(error: impl std::fmt::Display) -> Fault {
 /// open.
 async fn beginImmediate(pool: &SqlitePool) -> sqlx::Result<Transaction<'static, Sqlite>> {
     let pool = pool.clone();
-    notify::completed(tokio::spawn(async move {
+    Notify::completed(tokio::spawn(async move {
         pool.begin_with("BEGIN IMMEDIATE").await
     }))
     .await?
@@ -168,7 +168,7 @@ fn headRevision(current: Option<i64>) -> u64 {
     current.unwrap_or(0) as u64
 }
 fn encode<T: serde::Serialize>(value: &T) -> Result<String> {
-    armillaryCore::stableJson::toString(value).map_err(database)
+    ArmillaryCore::StableJson::toString(value).map_err(database)
 }
 fn decode<T: DeserializeOwned>(value: &str) -> Result<T> {
     serde_json::from_str(value).map_err(database)
@@ -183,7 +183,7 @@ fn wire<T: serde::Serialize>(value: &T) -> Result<String> {
 
 /// Admits the idempotency key of a write: present and within its bound.
 pub(crate) fn requireIdempotencyKey(key: &str) -> Result<()> {
-    if key.is_empty() || key.len() > limits::IDEMPOTENCY_KEY_BYTES {
+    if key.is_empty() || key.len() > Limits::IDEMPOTENCY_KEY_BYTES {
         return Err(idempotencyRequired());
     }
     Ok(())
@@ -194,7 +194,7 @@ pub(crate) fn idempotencyRequired() -> Fault {
         "idempotency.required",
         format!(
             "A bounded {} is required",
-            armillaryProtocol::HEADER_IDEMPOTENCY_KEY
+            ArmillaryProtocol::HeaderIdempotencyKey
         ),
     )
 }
@@ -203,154 +203,209 @@ pub(crate) fn idempotencyRequired() -> Fault {
 /// step changes the schema left by the step before it. A script holds
 /// definitions only: the transaction and the version belong to `migrate`.
 /// A step's stored-JSON rewrite runs after its script in the same transaction.
-const MIGRATIONS: &[(i64, &str, storedJson::Rewrite)] = &[
+const MIGRATIONS: &[(i64, &str, StoredJson::Rewrite)] = &[
     (
         1,
         include_str!("../migrations/baseline.sql"),
-        storedJson::Rewrite::None,
+        StoredJson::Rewrite::None,
     ),
     (
         2,
         include_str!("../migrations/workflowOrchestration.sql"),
-        storedJson::Rewrite::None,
+        StoredJson::Rewrite::None,
     ),
     (
         3,
         include_str!("../migrations/gatewayInstancePolicies.sql"),
-        storedJson::Rewrite::None,
+        StoredJson::Rewrite::None,
     ),
     (
         4,
         include_str!("../migrations/clientApi.sql"),
-        storedJson::Rewrite::ClientApi,
+        StoredJson::Rewrite::ClientApi,
     ),
     (
         5,
         include_str!("../migrations/attention.sql"),
-        storedJson::Rewrite::None,
+        StoredJson::Rewrite::None,
     ),
     (
         6,
         include_str!("../migrations/jobBindings.sql"),
-        storedJson::Rewrite::None,
+        StoredJson::Rewrite::None,
     ),
     (
         7,
         include_str!("../migrations/jobAdmission.sql"),
-        storedJson::Rewrite::None,
+        StoredJson::Rewrite::None,
     ),
     (
         8,
         include_str!("../migrations/sessionWorktrees.sql"),
-        storedJson::Rewrite::None,
+        StoredJson::Rewrite::None,
     ),
     (
         9,
         include_str!("../migrations/remoteExecutions.sql"),
-        storedJson::Rewrite::None,
+        StoredJson::Rewrite::None,
     ),
     (
         10,
         include_str!("../migrations/sessionArchive.sql"),
-        storedJson::Rewrite::None,
+        StoredJson::Rewrite::None,
     ),
     (
         11,
         include_str!("../migrations/recipeFamilies.sql"),
-        storedJson::Rewrite::None,
+        StoredJson::Rewrite::None,
     ),
     (
         12,
         include_str!("../migrations/configDeletions.sql"),
-        storedJson::Rewrite::None,
+        StoredJson::Rewrite::None,
     ),
     (
         13,
         include_str!("../migrations/agentCompactions.sql"),
-        storedJson::Rewrite::None,
+        StoredJson::Rewrite::None,
     ),
     (
         14,
         include_str!("../migrations/sessionSettings.sql"),
-        storedJson::Rewrite::None,
+        StoredJson::Rewrite::None,
     ),
     (
         15,
         include_str!("../migrations/approvalModes.sql"),
-        storedJson::Rewrite::None,
+        StoredJson::Rewrite::None,
     ),
     (
         16,
         include_str!("../migrations/hookNotices.sql"),
-        storedJson::Rewrite::None,
+        StoredJson::Rewrite::None,
     ),
     (
         17,
         include_str!("../migrations/anonymousSessions.sql"),
-        storedJson::Rewrite::None,
+        StoredJson::Rewrite::None,
     ),
     (
         18,
         include_str!("../migrations/permissionRules.sql"),
-        storedJson::Rewrite::None,
+        StoredJson::Rewrite::None,
     ),
     (
         19,
         include_str!("../migrations/memoryIndexReuse.sql"),
-        storedJson::Rewrite::None,
+        StoredJson::Rewrite::None,
     ),
     (
         20,
         include_str!("../migrations/sessionLabels.sql"),
-        storedJson::Rewrite::None,
+        StoredJson::Rewrite::None,
     ),
     (
         21,
         include_str!("../migrations/agentTeams.sql"),
-        storedJson::Rewrite::None,
+        StoredJson::Rewrite::None,
     ),
     (
         22,
         include_str!("../migrations/gatewayLocality.sql"),
-        storedJson::Rewrite::GatewayLocality,
+        StoredJson::Rewrite::GatewayLocality,
     ),
     (
         23,
         include_str!("../migrations/taskMemos.sql"),
-        storedJson::Rewrite::None,
+        StoredJson::Rewrite::None,
     ),
     (
         24,
         include_str!("../migrations/executionApprovals.sql"),
-        storedJson::Rewrite::None,
+        StoredJson::Rewrite::None,
     ),
     (
         25,
         include_str!("../migrations/triggerPublishers.sql"),
-        storedJson::Rewrite::None,
+        StoredJson::Rewrite::None,
     ),
     (
         26,
         include_str!("../migrations/executionActors.sql"),
-        storedJson::Rewrite::None,
+        StoredJson::Rewrite::None,
     ),
     (
         27,
         include_str!("../migrations/delegatedAuthority.sql"),
-        storedJson::Rewrite::None,
+        StoredJson::Rewrite::None,
     ),
     (
         28,
         include_str!("../migrations/approvalContinuations.sql"),
-        storedJson::Rewrite::None,
+        StoredJson::Rewrite::None,
     ),
     (
         29,
         include_str!("../migrations/folderWorkspaces.sql"),
-        storedJson::Rewrite::None,
+        StoredJson::Rewrite::None,
+    ),
+    (
+        30,
+        include_str!("../migrations/executionAccounting.sql"),
+        StoredJson::Rewrite::None,
+    ),
+    (
+        31,
+        include_str!("../migrations/attentionReplacement.sql"),
+        StoredJson::Rewrite::None,
+    ),
+    (
+        32,
+        include_str!("../migrations/PascalCaseIdentifiers.sql"),
+        StoredJson::Rewrite::None,
+    ),
+    (
+        33,
+        include_str!("../migrations/JobExecutionClass.sql"),
+        StoredJson::Rewrite::None,
     ),
 ];
 pub const SCHEMA_VERSION: u64 = MIGRATIONS[MIGRATIONS.len() - 1].0 as u64;
+
+/// Install the schema of a new store without renaming hundreds of empty columns.
+async fn InitializeEmpty(Pool: &SqlitePool) -> Result<i64> {
+    let Version: i64 = 32;
+    let mut Transaction = beginImmediate(Pool).await.map_err(database)?;
+    let Observed: i64 = sqlx::query_scalar("PRAGMA user_version")
+        .fetch_one(&mut *Transaction)
+        .await
+        .map_err(database)?;
+    if Observed != 0 {
+        Transaction.rollback().await.map_err(database)?;
+        return Ok(Observed);
+    }
+    let Objects: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sqlite_schema")
+        .fetch_one(&mut *Transaction)
+        .await
+        .map_err(database)?;
+    if Objects != 0 {
+        return Err(Fault::new(
+            "storage.incompatible",
+            "Database predates the baseline schema",
+        )
+        .param("version", Observed));
+    }
+    sqlx::raw_sql(include_str!("../schema/Empty32.sql"))
+        .execute(&mut *Transaction)
+        .await
+        .map_err(database)?;
+    sqlx::raw_sql(&format!("PRAGMA user_version={Version}"))
+        .execute(&mut *Transaction)
+        .await
+        .map_err(database)?;
+    Transaction.commit().await.map_err(database)?;
+    Ok(Version)
+}
 
 /// Brings an empty or known database to `SCHEMA_VERSION`. Each step reads the
 /// version inside the write transaction that applies it, so concurrent
@@ -364,6 +419,11 @@ async fn migrate(pool: &SqlitePool) -> Result<()> {
         .fetch_one(pool)
         .await
         .map_err(|error| database(error).param("initialization", "version"))?;
+    let observed = if observed == 0 {
+        InitializeEmpty(pool).await?
+    } else {
+        observed
+    };
     if observed > SCHEMA_VERSION as i64 {
         return Err(incompatible(
             "Database schema is newer than this binary",
@@ -382,18 +442,6 @@ async fn migrate(pool: &SqlitePool) -> Result<()> {
         if version >= step {
             transaction.rollback().await.map_err(fail)?;
             continue;
-        }
-        // Version 0 means no schema at all; anything else in an unversioned
-        // database was not created by a known step.
-        let objects: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sqlite_master")
-            .fetch_one(&mut *transaction)
-            .await
-            .map_err(fail)?;
-        if version == 0 && objects != 0 {
-            return Err(incompatible(
-                "Database predates the baseline schema",
-                version,
-            ));
         }
         sqlx::raw_sql(script)
             .execute(&mut *transaction)
@@ -421,7 +469,7 @@ pub struct ScanRow<T> {
 #[derive(Clone)]
 pub struct Store {
     pool: SqlitePool,
-    write: Arc<notify::WriteLock>,
+    write: Arc<Notify::WriteLock>,
     /// The computers connected to this Host.
     connected: Arc<std::sync::RwLock<std::collections::BTreeSet<String>>>,
     pub dataDir: PathBuf,
@@ -436,6 +484,22 @@ impl Store {
                 .await
                 .map_err(database)?;
         }
+        // Serialize WAL setup and migrations across processes. An upgrade can
+        // legitimately outlive the busy timeout used by ordinary writers.
+        let LockPath = dataDir.join("SchemaMigration.lock");
+        let MigrationLock = tokio::task::spawn_blocking(move || -> std::io::Result<_> {
+            let Lock = std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .create(true)
+                .truncate(false)
+                .open(LockPath)?;
+            Lock.lock()?;
+            Ok(Lock)
+        })
+        .await
+        .map_err(database)?
+        .map_err(database)?;
         let path = dataDir.join("armillarium.sqlite3");
         let options = SqliteConnectOptions::from_str("sqlite:")
             .map_err(|error| database(error).param("initialization", "options"))?
@@ -466,7 +530,7 @@ impl Store {
             .close()
             .await
             .map_err(|error| database(error).param("initialization", "journalClose"))?;
-        let write = Arc::new(notify::WriteLock::default());
+        let write = Arc::new(Notify::WriteLock::default());
         let pool = SqlitePoolOptions::new()
             .max_connections(5)
             .after_connect({
@@ -480,6 +544,7 @@ impl Store {
             pool.close().await;
             return Err(fault);
         }
+        drop(MigrationLock);
         let store = Self {
             pool,
             write,
@@ -513,8 +578,150 @@ impl Store {
 }
 
 #[cfg(test)]
-mod migrationTests {
+mod MigrationTests {
     use super::*;
+
+    #[tokio::test]
+    async fn FreshSchemaMatchesAllHistoricalSteps() {
+        let Options = SqliteConnectOptions::new()
+            .in_memory(true)
+            .foreign_keys(true);
+        let mut Fresh = SqliteConnection::connect_with(&Options).await.unwrap();
+        let mut Upgraded = SqliteConnection::connect_with(&Options).await.unwrap();
+        sqlx::raw_sql(include_str!("../schema/Empty32.sql"))
+            .execute(&mut Fresh)
+            .await
+            .unwrap();
+        for &(_, Script, _) in MIGRATIONS.iter().take_while(|Step| Step.0 <= 32) {
+            sqlx::raw_sql(Script).execute(&mut Upgraded).await.unwrap();
+        }
+        // Trigger creation order can affect the order in which SQLite runs them.
+        for Query in [
+            "SELECT name, coalesce(sql,'') FROM sqlite_schema ORDER BY type, name",
+            "SELECT name, sql FROM sqlite_schema WHERE type='trigger' ORDER BY rowid",
+        ] {
+            let Read = || sqlx::query_as::<_, (String, String)>(Query);
+            assert_eq!(
+                Read().fetch_all(&mut Fresh).await.unwrap(),
+                Read().fetch_all(&mut Upgraded).await.unwrap()
+            );
+        }
+        let Tables: Vec<String> =
+            sqlx::query_scalar("SELECT name FROM sqlite_schema WHERE type='table'")
+                .fetch_all(&mut Upgraded)
+                .await
+                .unwrap();
+        for Table in Tables {
+            let Query = format!(r#"SELECT * FROM "{Table}" ORDER BY rowid"#);
+            let Rows = sqlx::query(&Query).fetch_all(&mut Fresh).await.unwrap();
+            let Originals = sqlx::query(&Query).fetch_all(&mut Upgraded).await.unwrap();
+            assert_eq!(Rows.len(), Originals.len(), "{Table}");
+            // The one nonempty seed table contains the initial attention cursor.
+            if !Rows.is_empty() {
+                assert_eq!(Table, "AttentionCounter");
+                assert_eq!(Rows[0].get::<i64, _>(0), Originals[0].get::<i64, _>(0));
+                assert_eq!(Rows[0].get::<i64, _>(1), Originals[0].get::<i64, _>(1));
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn PascalCaseUpgradePreservesAuthorityAndUncertainAttempts() {
+        let Directory = tempfile::tempdir().unwrap();
+        let Options = SqliteConnectOptions::new()
+            .filename(Directory.path().join("armillarium.sqlite3"))
+            .create_if_missing(true);
+        let mut Database = SqliteConnection::connect_with(&Options).await.unwrap();
+        for &(_, Script, _) in MIGRATIONS.iter().take_while(|Step| Step.0 <= 31) {
+            sqlx::raw_sql(Script).execute(&mut Database).await.unwrap();
+        }
+        sqlx::raw_sql(r#"
+            INSERT INTO sessions(id,state,workspaceId,snapshot) VALUES ('MySession','active','MyFolder','{}');
+            INSERT INTO runs(id,sessionId,state,request,snapshot,idemKey,requestHash)
+                VALUES ('MyRun','MySession','queued','{}','{}','UserKey','V2-Hash');
+            INSERT INTO executionApprovals(id,ownerKind,sessionId,runId,callId,body,state)
+                VALUES ('A1','run','MySession','MyRun','Tool1','{"previewDigest":"V2-Digest"}','pending');
+            INSERT INTO gatewayCalls(id,request,body,consumer,createdMs) VALUES ('C1','V2-Signed','{}','MyRoute',0);
+            INSERT INTO gatewayAttempts(id,callId,number,state,instanceId,consumer,createdMs,admission,body)
+                VALUES ('T1','C1',1,'uncertain','MyModel','MyRoute',0,'{}','{"provider_field":"MyValue"}');
+            PRAGMA user_version=31;
+        "#).execute(&mut Database).await.unwrap();
+        // A name collision halfway through the upgrade must roll back earlier renames.
+        sqlx::query("CREATE TABLE Migration32_runs (fixture INTEGER)")
+            .execute(&mut Database)
+            .await
+            .unwrap();
+        Database.close().await.unwrap();
+        assert!(Store::open(Directory.path()).await.is_err());
+        let mut Database = SqliteConnection::connect_with(&Options).await.unwrap();
+        let Version: i64 = sqlx::query_scalar("PRAGMA user_version")
+            .fetch_one(&mut Database)
+            .await
+            .unwrap();
+        assert_eq!(Version, 31);
+        let OldTable: String =
+            sqlx::query_scalar("SELECT name FROM sqlite_schema WHERE name='sessions'")
+                .fetch_one(&mut Database)
+                .await
+                .unwrap();
+        assert_eq!(OldTable, "sessions");
+        sqlx::query("DROP TABLE Migration32_runs")
+            .execute(&mut Database)
+            .await
+            .unwrap();
+        Database.close().await.unwrap();
+        for _ in 0..2 {
+            let Storage = Store::open(Directory.path()).await.unwrap();
+            let OldNames: Vec<String> = sqlx::query_scalar(
+                "SELECT name FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' AND name GLOB '[a-z]*'
+                 UNION ALL SELECT s.name || '.' || c.name FROM sqlite_schema s, pragma_table_xinfo(s.name) c
+                 WHERE s.type IN ('table','view') AND s.name NOT GLOB 'sqlite_*' AND c.name GLOB '[a-z]*'",
+            )
+            .fetch_all(&Storage.pool)
+            .await
+            .unwrap();
+            assert!(OldNames.is_empty(), "{OldNames:?}");
+            let Approval = sqlx::query("SELECT State,Body,RunId FROM Approvals WHERE Id='A1'")
+                .fetch_one(&Storage.pool)
+                .await
+                .unwrap();
+            assert_eq!(Approval.get::<String, _>("State"), "pending");
+            assert_eq!(
+                Approval.get::<String, _>("Body"),
+                r#"{"previewDigest":"V2-Digest"}"#
+            );
+            assert_eq!(Approval.get::<String, _>("RunId"), "MyRun");
+            let Attempt =
+                sqlx::query("SELECT State,Body,InstanceId FROM GatewayAttempts WHERE Id='T1'")
+                    .fetch_one(&Storage.pool)
+                    .await
+                    .unwrap();
+            assert_eq!(Attempt.get::<String, _>("State"), "uncertain");
+            assert_eq!(
+                Attempt.get::<String, _>("Body"),
+                r#"{"provider_field":"MyValue"}"#
+            );
+            assert_eq!(Attempt.get::<String, _>("InstanceId"), "MyModel");
+            let Hash: String = sqlx::query_scalar("SELECT RequestHash FROM Runs WHERE Id='MyRun'")
+                .fetch_one(&Storage.pool)
+                .await
+                .unwrap();
+            assert_eq!(Hash, "V2-Hash");
+            assert!(
+                sqlx::query("PRAGMA foreign_key_check")
+                    .fetch_optional(&Storage.pool)
+                    .await
+                    .unwrap()
+                    .is_none()
+            );
+            let Integrity: String = sqlx::query_scalar("PRAGMA integrity_check")
+                .fetch_one(&Storage.pool)
+                .await
+                .unwrap();
+            assert_eq!(Integrity, "ok");
+            Storage.close().await;
+        }
+    }
 
     #[tokio::test]
     async fn releasedTaskMemoDatabaseUpgradesWithItsPendingApproval() {
@@ -530,12 +737,12 @@ mod migrationTests {
                 .await
                 .unwrap();
         }
-        sqlx::raw_sql("INSERT INTO taskMemos VALUES ('ws',7,'memo');
-          INSERT INTO triggers(id,revision,version,state) VALUES ('legacy',1,1,'paused');
-          INSERT INTO triggerDefinitions(triggerId,revision,body,dependencyDigest,tzdbVersion) VALUES ('legacy',1,'{}','hash','tz');
-          INSERT INTO sessions(id,state,workspaceId,snapshot) VALUES ('s','active','ws','{}');
-          INSERT INTO runs(id,sessionId,state,request,snapshot,idemKey,requestHash) VALUES ('r','s','awaitingPermission','{}','{}','i','h');
-          INSERT INTO approvals(id,sessionId,runId,callId,body,state) VALUES ('a','s','r','c','{}','pending');")
+        sqlx::raw_sql("INSERT INTO TaskMemos VALUES ('ws',7,'memo');
+          INSERT INTO Triggers(Id,Revision,Version,State) VALUES ('legacy',1,1,'paused');
+          INSERT INTO TriggerDefinitions(TriggerId,Revision,Body,DependencyDigest,TzdbVersion) VALUES ('legacy',1,'{}','hash','tz');
+          INSERT INTO Sessions(Id,State,WorkspaceId,Snapshot) VALUES ('s','active','ws','{}');
+          INSERT INTO Runs(Id,SessionId,State,Request,Snapshot,IdemKey,RequestHash) VALUES ('r','s','awaitingPermission','{}','{}','i','h');
+          INSERT INTO Approvals(Id,SessionId,RunId,CallId,Body,State) VALUES ('a','s','r','c','{}','pending');")
             .execute(&mut db).await.unwrap();
         assert_eq!(MIGRATIONS[23].0, 24);
         // Step 24 must convert the released approval before any subsequent step runs.
@@ -544,7 +751,7 @@ mod migrationTests {
             .await
             .unwrap();
         let owner: String =
-            sqlx::query_scalar("SELECT ownerKind FROM executionApprovals WHERE id='a'")
+            sqlx::query_scalar("SELECT OwnerKind FROM ExecutionApprovals WHERE Id='a'")
                 .fetch_one(&mut db)
                 .await
                 .unwrap();
@@ -557,20 +764,20 @@ mod migrationTests {
         for _ in 0..2 {
             let store = Store::open(dir.path()).await.unwrap();
             let memo: (i64, String) =
-                sqlx::query_as("SELECT revision,body FROM taskMemos WHERE workspaceId='ws'")
+                sqlx::query_as("SELECT Revision,Body FROM TaskMemos WHERE WorkspaceId='ws'")
                     .fetch_one(&store.pool)
                     .await
                     .unwrap();
             assert_eq!(memo, (7, "memo".to_owned()));
             let state: String = sqlx::query_scalar(
-                "SELECT state FROM approvals WHERE id='a' AND runId='r' AND callId='c'",
+                "SELECT State FROM Approvals WHERE Id='a' AND RunId='r' AND CallId='c'",
             )
             .fetch_one(&store.pool)
             .await
             .unwrap();
             assert_eq!(state, "pending");
             let publisher: Option<String> = sqlx::query_scalar(
-                "SELECT publisher FROM triggerDefinitions WHERE triggerId='legacy' AND revision=1",
+                "SELECT Publisher FROM TriggerDefinitions WHERE TriggerId='legacy' AND Revision=1",
             )
             .fetch_one(&store.pool)
             .await

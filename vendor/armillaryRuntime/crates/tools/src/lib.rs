@@ -1,6 +1,6 @@
 //! Explicit server workspaces and effect-aware resource locks.
-use armillaryCore::{Fault, Result, SessionContext, ToolHost, ToolSpec, schemas::SchemaCache};
-use armillaryProtocol::{SideEffect, ToolCall, ToolPreview, ToolResult};
+use ArmillaryCore::{Fault, Result, SessionContext, ToolHost, ToolSpec, Schemas::SchemaCache};
+use ArmillaryProtocol::{SideEffect, ToolCall, ToolPreview, ToolResult};
 use async_trait::async_trait;
 use serde_json::{Value, json};
 use std::{
@@ -12,33 +12,33 @@ use std::{
 };
 use tokio::sync::RwLock;
 
-pub mod execution;
-mod files;
-pub mod folders;
-mod inventory;
-mod jobs;
-mod limits;
-pub mod mcp;
-mod nodeCommands;
-mod process;
-pub mod pty;
-pub use jobs::CommandJobExecutor;
-pub use nodeCommands::NodeCommands;
-mod search;
-pub mod worktree;
-pub use execution::{Executable, ExecutionConfig};
-pub use worktree::{GitDirectory, WorktreeChanges, WorktreeGit};
-mod platform;
-pub mod worker;
+pub mod Execution;
+mod Files;
+pub mod Folders;
+mod Inventory;
+mod Jobs;
+mod Limits;
+pub mod Mcp;
+mod NodeCommandExecution;
+mod Process;
+pub mod Pty;
+pub use Jobs::CommandJobExecutor;
+pub use NodeCommandExecution::NodeCommands;
+mod Search;
+pub mod Worktree;
+pub use Execution::{Executable, ExecutionConfig};
+pub use Worktree::{GitDirectory, WorktreeChanges, WorktreeGit};
+mod Platform;
+pub mod Worker;
 /// System runtime directories every sandbox binds read-only, when present.
 pub(crate) const SANDBOX_SYSTEM: [&str; 5] = ["/usr", "/bin", "/lib", "/lib64", "/etc/ld.so.cache"];
-pub use worker::{
+pub use Worker::{
     HookProgram, HookPrograms, WorkerConfig, WorkerIsolation, WorkerSandbox, Workers,
     WorkspaceAccess,
 };
 
 #[cfg(test)]
-mod tests {
+mod Tests {
     use super::*;
     #[test]
     fn readIsBoundedAndCannotEscapePinnedWorkspace() {
@@ -123,19 +123,19 @@ pub struct Workspace {
     /// The base repository's git directory that a worktree's sandboxes bind.
     pub git: Option<Arc<GitDirectory>>,
 }
-impl armillaryCore::WorkspaceGate for Workspace {
+impl ArmillaryCore::WorkspaceGate for Workspace {
     fn key(&self) -> String {
         self.path.display().to_string()
     }
     fn tryHold(
         &self,
         recovering: bool,
-    ) -> Result<std::result::Result<armillaryCore::WorkspaceHold, armillaryCore::WorkspaceBusy>>
+    ) -> Result<std::result::Result<ArmillaryCore::WorkspaceHold, ArmillaryCore::WorkspaceBusy>>
     {
         // Shared: reads continue, effects wait for the Job. A waiting effect
         // also makes this fail, so effects are not overtaken by Jobs.
         let Ok(guard) = self.access.clone().try_read_owned() else {
-            return Ok(Err(armillaryCore::WorkspaceBusy::Run));
+            return Ok(Err(ArmillaryCore::WorkspaceBusy::Run));
         };
         if !recovering {
             // The Job's own effect takes the lease when it starts; this only
@@ -143,7 +143,7 @@ impl armillaryCore::WorkspaceGate for Workspace {
             match self.mutationLease() {
                 Ok(lease) => drop(lease),
                 Err(error) if error.code == "file.busy" => {
-                    return Ok(Err(armillaryCore::WorkspaceBusy::External));
+                    return Ok(Err(ArmillaryCore::WorkspaceBusy::External));
                 }
                 Err(error) => return Err(error),
             }
@@ -228,7 +228,7 @@ impl Workspace {
             .metadata()
             .map_err(|error| Fault::new("workspace.missing", error.to_string()))?;
         use std::os::unix::fs::MetadataExt;
-        Ok(armillaryCore::digest(
+        Ok(ArmillaryCore::digest(
             format!(
                 "{}:{}:{}",
                 self.path.display(),
@@ -261,7 +261,7 @@ impl Workspace {
         // Every file tool resolves paths with openat2: a kernel or policy that
         // refuses it stops the Host here, not each call.
         if let Err(errno) = workspace.openChecked(".", true)? {
-            return Err(platform::workspaceUnopened(errno));
+            return Err(Platform::workspaceUnopened(errno));
         }
         Ok(workspace)
     }
@@ -328,6 +328,13 @@ impl Workspace {
             .map_err(|error| Fault::new("tool.readFailed", error.to_string()))?;
         let truncated = bytes.len() > limit;
         bytes.truncate(limit);
+        // A page that ends inside a character ends before it.
+        if let Err(error) = std::str::from_utf8(&bytes)
+            && error.error_len().is_none()
+            && truncated
+        {
+            bytes.truncate(error.valid_up_to());
+        }
         let text = String::from_utf8(bytes).map_err(|_| {
             Fault::new(
                 "tool.notText",
@@ -391,17 +398,17 @@ pub struct Tools {
     schemas: SchemaCache,
     validator: Arc<jsonschema::Validator>,
     spec: ToolSpec,
-    fileTools: files::FileTools,
-    searchTools: search::SearchTools,
-    execution: Option<Arc<execution::Execution>>,
+    fileTools: Files::FileTools,
+    searchTools: Search::SearchTools,
+    execution: Option<Arc<Execution::Execution>>,
     /// One lock per effectful worker capability. A worker runs in its own
     /// directory, outside every workspace, so its effects are serialized per
     /// worker rather than per workspace.
     workerEffects: BTreeMap<String, Arc<tokio::sync::Mutex<()>>>,
-    mcp: Option<Arc<mcp::Mcp>>,
-    folderExec: folders::Exec,
-    desk: folders::Desk,
-    computers: std::sync::OnceLock<Arc<dyn folders::Computers>>,
+    mcp: Option<Arc<Mcp::Mcp>>,
+    folderExec: Folders::Exec,
+    desk: Folders::Desk,
+    computers: std::sync::OnceLock<Arc<dyn Folders::Computers>>,
 }
 impl Tools {
     pub fn new(
@@ -409,7 +416,7 @@ impl Tools {
         workers: Workers,
         description: String,
     ) -> Result<Self> {
-        let schema = json!({"type":"object","properties":{"path":{"type":"string","minLength":1,"maxLength":4096},"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":limits::READ_BYTES}},"required":["path"],"additionalProperties":false});
+        let schema = json!({"type":"object","properties":{"path":{"type":"string","minLength":1,"maxLength":4096},"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":Limits::READ_BYTES}},"required":["path"],"additionalProperties":false});
         let schemas = SchemaCache::default();
         let validator = schemas
             .compiled(&schema)
@@ -421,16 +428,16 @@ impl Tools {
             sideEffect: SideEffect::None,
             outputSchema: json!({"type":"object","required":["path","offset","text","truncated"]}),
             implementationDigest: "armillaryRead".into(),
-            attributes: armillaryCore::toolAttributes::declared(
+            attributes: ArmillaryCore::ToolAttributePolicy::declared(
                 "file.read",
-                armillaryProtocol::ToolApprovalKind::Never,
-                armillaryProtocol::ToolScope::Both,
+                ArmillaryProtocol::ToolApprovalKind::Never,
+                ArmillaryProtocol::ToolScope::Both,
             ),
         };
         if workers
             .describe()
             .iter()
-            .any(|spec| [inventory::NAME, inventory::SEARCH].contains(&spec.name.as_str()))
+            .any(|spec| [Inventory::NAME, Inventory::SEARCH].contains(&spec.name.as_str()))
         {
             return Err(Fault::new(
                 "tool.duplicate",
@@ -443,8 +450,8 @@ impl Tools {
             .filter(|spec| spec.sideEffect != SideEffect::None)
             .map(|spec| (spec.name, Arc::default()))
             .collect();
-        let folderExec = folders::Exec::new(&schemas)?;
-        let desk = folders::Desk::new(&schemas)?;
+        let folderExec = Folders::Exec::new(&schemas)?;
+        let desk = Folders::Desk::new(&schemas)?;
         Ok(Self {
             workspaces,
             worktrees: Default::default(),
@@ -453,8 +460,8 @@ impl Tools {
             schemas,
             validator,
             spec,
-            fileTools: files::FileTools::default(),
-            searchTools: search::SearchTools::default(),
+            fileTools: Files::FileTools::default(),
+            searchTools: Search::SearchTools::default(),
             execution: None,
             mcp: None,
             folderExec,
@@ -466,8 +473,8 @@ impl Tools {
         let (search, files) = descriptions
             .into_iter()
             .partition(|(name, _)| ["Glob", "Grep"].contains(&name.as_str()));
-        self.fileTools = files::FileTools::new(files, &self.schemas)?;
-        self.searchTools = search::SearchTools::new(search, &self.schemas)?;
+        self.fileTools = Files::FileTools::new(files, &self.schemas)?;
+        self.searchTools = Search::SearchTools::new(search, &self.schemas)?;
         if self.workers.describe().iter().any(|spec| {
             spec.name == "Read"
                 || self.fileTools.contains(&spec.name)
@@ -490,11 +497,11 @@ impl Tools {
             {
                 return Err(Fault::new("tool.duplicate", "Worker duplicates Exec"));
             }
-            self.execution = Some(Arc::new(execution::Execution::new(config, &self.schemas)?));
+            self.execution = Some(Arc::new(Execution::Execution::new(config, &self.schemas)?));
         }
         Ok(self)
     }
-    pub fn withMcp(mut self, mcp: Arc<mcp::Mcp>) -> Result<Self> {
+    pub fn withMcp(mut self, mcp: Arc<Mcp::Mcp>) -> Result<Self> {
         let existing = self.describe();
         if mcp
             .describe()
@@ -511,7 +518,7 @@ impl Tools {
     }
     async fn invokeMcp(
         &self,
-        mcp: &mcp::Mcp,
+        mcp: &Mcp::Mcp,
         context: &SessionContext,
         call: &ToolCall,
         preview: Option<&ToolPreview>,
@@ -542,13 +549,13 @@ impl Tools {
         if let Some(preview) = expected
             && result.content.get("content").is_some()
         {
-            result.receipt = Some(armillaryProtocol::EffectReceipt::Mcp(
-                armillaryProtocol::McpEffectReceipt {
+            result.receipt = Some(ArmillaryProtocol::EffectReceipt::Mcp(
+                ArmillaryProtocol::McpEffectReceipt {
                     kind: "mcp".into(),
-                    mcp: armillaryProtocol::McpCallReceipt {
+                    mcp: ArmillaryProtocol::McpCallReceipt {
                         preview,
-                        resultDigest: armillaryCore::digest(
-                            &armillaryCore::stableJson::toVec(&result.content)
+                        resultDigest: ArmillaryCore::digest(
+                            &ArmillaryCore::StableJson::toVec(&result.content)
                                 .expect("JSON result"),
                         ),
                         outcome: "confirmed".into(),
@@ -562,13 +569,13 @@ impl Tools {
     pub fn jobWorkspace(
         &self,
         context: &SessionContext,
-    ) -> Result<Option<Arc<dyn armillaryCore::WorkspaceGate>>> {
+    ) -> Result<Option<Arc<dyn ArmillaryCore::WorkspaceGate>>> {
         Ok(Some(Arc::new(self.workspace(context)?.clone())))
     }
     /// The directory of the Session: its worktree, or its workspace.
     pub fn workspace(&self, context: &SessionContext) -> Result<Workspace> {
         if context.snapshot.folder.is_some() {
-            return Err(folders::unsupported());
+            return Err(Folders::unsupported());
         }
         let base = self.workspaces.get(&context.workspaceId).ok_or_else(|| {
             Fault::new(
@@ -624,8 +631,8 @@ impl ToolHost for Tools {
     fn describe(&self) -> Vec<ToolSpec> {
         let mut specs = vec![
             self.spec.clone(),
-            inventory::specification(),
-            inventory::searchSpecification(),
+            Inventory::specification(),
+            Inventory::searchSpecification(),
         ];
         specs.extend(self.fileTools.describe());
         specs.extend(self.searchTools.describe());
@@ -638,7 +645,7 @@ impl ToolHost for Tools {
         }
         specs
     }
-    fn describeFor(&self, snapshot: &armillaryProtocol::SessionSnapshot) -> Vec<ToolSpec> {
+    fn describeFor(&self, snapshot: &ArmillaryProtocol::SessionSnapshot) -> Vec<ToolSpec> {
         match &snapshot.folder {
             Some(folder) => self.describeFolder(folder),
             None => self.describe(),
@@ -674,11 +681,11 @@ impl ToolHost for Tools {
         if self.fileTools.contains(&call.name) {
             return self.fileTools.validate(call);
         }
-        if call.name == inventory::NAME {
-            return inventory::validate(call);
+        if call.name == Inventory::NAME {
+            return Inventory::validate(call);
         }
-        if call.name == inventory::SEARCH {
-            return inventory::validateSearch(call);
+        if call.name == Inventory::SEARCH {
+            return Inventory::validateSearch(call);
         }
         if call.name != "Read" {
             return self.workers.validate(call);
@@ -737,7 +744,7 @@ impl ToolHost for Tools {
         context: &SessionContext,
         call: &ToolCall,
         preview: Option<&ToolPreview>,
-        events: &dyn armillaryCore::EventSink,
+        events: &dyn ArmillaryCore::EventSink,
     ) -> Result<ToolResult> {
         if let Some(folder) = &context.snapshot.folder {
             return self.invokeFolder(context, folder, call, preview).await;
@@ -793,30 +800,30 @@ impl ToolHost for Tools {
                 skill: None,
                 callId: call.id.clone(),
                 name: call.name.clone(),
-                content: json!({"path":receipt.preview.fileChange().expect("File receipt").path,"version":receipt.afterVersion,"sha256":receipt.preview.fileChange().expect("File receipt").afterSha256,"size":receipt.preview.fileChange().expect("File receipt").afterSize,"outcome":receipt.outcome}),
+                content: json!({"path":receipt.preview.FileChangeDetails().expect("File receipt").path,"version":receipt.afterVersion,"sha256":receipt.preview.FileChangeDetails().expect("File receipt").afterSha256,"size":receipt.preview.FileChangeDetails().expect("File receipt").afterSize,"outcome":receipt.outcome}),
                 isError: false,
                 artifacts: vec![],
                 receipt: Some(receipt.into()),
             }),
-            Err(files::MutationError::Known(error)) => Ok(fileFailure(call, error)),
-            Err(files::MutationError::Unknown(error)) => Err(error),
+            Err(Files::MutationError::Known(error)) => Ok(fileFailure(call, error)),
+            Err(Files::MutationError::Unknown(error)) => Err(error),
         }
     }
     async fn invoke(
         &self,
         context: &SessionContext,
         call: &ToolCall,
-        events: &dyn armillaryCore::EventSink,
+        events: &dyn ArmillaryCore::EventSink,
     ) -> Result<ToolResult> {
         if let Some(folder) = &context.snapshot.folder {
             return self.invokeFolder(context, folder, call, None).await;
         }
-        if call.name == inventory::NAME {
-            inventory::validate(call)?;
-            return Ok(inventory::list(context, call));
+        if call.name == Inventory::NAME {
+            Inventory::validate(call)?;
+            return Ok(Inventory::list(context, call));
         }
-        if call.name == inventory::SEARCH {
-            return armillaryCore::deferredTools::search(&context.snapshot, call);
+        if call.name == Inventory::SEARCH {
+            return ArmillaryCore::DeferredTools::search(&context.snapshot, call);
         }
         let workspace = &self.workspace(context)?;
         let spec = self.validate(call)?;
@@ -915,9 +922,9 @@ fn fileFailure(call: &ToolCall, error: Fault) -> ToolResult {
 }
 
 #[cfg(test)]
-mod workspaceGateTests {
+mod WorkspaceGateTests {
     use super::*;
-    use armillaryCore::{WorkspaceBusy, WorkspaceGate};
+    use ArmillaryCore::{WorkspaceBusy, WorkspaceGate};
 
     #[tokio::test]
     async fn aJobHoldLetsReadsThroughAndMakesEffectsWait() {

@@ -1,12 +1,12 @@
 //! Shared application host for embedded clients and long-lived services.
 //! Owns execution and persistence; contains no HTTP listener or user interface.
-use armillaryCore::{Control, Runtime, SessionContext, ToolAttributeRules, ToolHost, id};
-pub use armillaryCore::{Fault, Result, principals::Caller};
-pub use armillaryDrivers::ModelDriver;
-use armillaryDrivers::{HttpTransport, ModelDrivers};
-use armillaryProtocol::*;
-use armillaryStore::Store;
-use armillaryTools::{HookPrograms, Tools, WorkerConfig, Workers, Workspace};
+use ArmillaryCore::{Control, Runtime, SessionContext, ToolAttributeRules, ToolHost, id};
+pub use ArmillaryCore::{Fault, Result, Principals::Caller};
+pub use ArmillaryDrivers::ModelDriver;
+use ArmillaryDrivers::{HttpTransport, ModelDrivers};
+use ArmillaryProtocol::*;
+use ArmillaryStore::Store;
+use ArmillaryTools::{HookPrograms, Tools, WorkerConfig, Workers, Workspace};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
@@ -17,115 +17,115 @@ use std::{
 use tokio::sync::Mutex;
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
 
-mod agents;
-mod anonymousSessions;
-pub use anonymousSessions::Attachment;
-mod api;
-mod attachments;
-mod attention;
-pub use attention::AttentionBatch;
-mod candidateApi;
-mod capabilities;
-mod capabilityJobs;
-mod configuration;
-mod gatewayManagement;
-pub use capabilities::Capabilities;
-mod config;
-mod crons;
-mod hooks;
-mod inference;
-mod inputs;
-mod intervals;
-mod languageObservation;
-pub mod limits;
-mod localPlugins;
-mod locks;
-mod memory;
-mod memoryApi;
-mod memoryCapture;
-mod memoryEmbedding;
-mod memoryFederation;
-mod memoryIndex;
-mod memoryMaintenance;
-mod memoryOperations;
-mod memoryQuery;
-mod modelCalls;
-mod notes;
-mod pages;
-mod principals;
-mod probes;
-mod recipeCatalog;
-mod remoteCleanup;
-mod remoteRecovery;
-mod renderJobs;
-mod research;
-mod researchTools;
-mod retrievalTools;
-pub use armillaryDrivers::research::network::{
+mod Agents;
+mod AnonymousSessions;
+pub use AnonymousSessions::Attachment;
+mod Api;
+mod Attachments;
+mod Attention;
+pub use Attention::AttentionBatch;
+mod CandidateApi;
+mod CapabilityRouting;
+mod CapabilityJobs;
+mod Configuration;
+mod GatewayManagement;
+pub use CapabilityRouting::Capabilities;
+mod Config;
+mod Crons;
+mod Hooks;
+mod Inference;
+mod Inputs;
+mod WakeTimers;
+mod LanguageObservation;
+pub mod Limits;
+mod LocalPlugins;
+mod Locks;
+mod Memory;
+mod MemoryApi;
+mod MemoryCapture;
+mod MemoryEmbedding;
+mod MemoryFederation;
+mod MemoryIndexMaintenance;
+mod MemoryMaintenance;
+mod MemoryOperations;
+mod MemoryQuery;
+mod ModelCalls;
+mod Notes;
+mod Pages;
+mod Principals;
+mod Probes;
+mod RecipeCatalog;
+mod RemoteCleanup;
+mod RemoteRecovery;
+mod RenderJobs;
+mod Research;
+mod ResearchTools;
+mod RetrievalTools;
+pub use ArmillaryDrivers::Research::Network::{
     Egress as ResearchEgress, EgressMode as ResearchEgressMode, Resolver as ResearchResolver,
 };
-mod dialogue;
-mod skills;
-mod sourceContext;
-mod taskMemo;
-pub use crons::SessionCronConfig;
-mod approvalModes;
-mod compactionSettings;
-mod executionEntry;
-mod executionNode;
-mod folders;
-pub use folders::ComputerStream;
-mod jobs;
-mod permissionRules;
-mod remoteJobs;
-mod session;
-mod sessionSettings;
-mod stage;
-mod supervision;
-mod triggers;
-mod workflowAgents;
-mod workflows;
-mod worktrees;
-pub use armillaryStore::{Subscription, Topic};
-pub use config::HostConfig;
-pub use config::WorktreesConfig;
-pub use executionNode::ExecutionNodeConfig;
-pub use intervals::Intervals;
-pub use jobs::{JobConfig, JobManager};
-pub use remoteJobs::ExecutionTargetConfig;
-pub use triggers::TriggerConfig;
+mod Dialogue;
+mod Skills;
+mod SourceContext;
+mod TaskMemoService;
+pub use Crons::SessionCronConfig;
+mod ApprovalModes;
+mod CompactionPreferences;
+mod ExecutionEntry;
+mod ExecutionNode;
+mod Folders;
+pub use Folders::ComputerStream;
+mod Jobs;
+mod PermissionRules;
+mod RemoteJobs;
+mod Session;
+mod SessionConfiguration;
+mod Stage;
+mod Supervision;
+mod Triggers;
+mod WorkflowAgents;
+mod Workflows;
+mod Worktrees;
+pub use ArmillaryStore::{Subscription, Topic};
+pub use Config::HostConfig;
+pub use Config::WorktreesConfig;
+pub use ExecutionNode::ExecutionNodeConfig;
+pub use WakeTimers::Intervals;
+pub use Jobs::{JobConfig, JobManager};
+pub use RemoteJobs::ExecutionTargetConfig;
+pub use Triggers::TriggerConfig;
 
 #[derive(Default)]
 pub struct HostExtensions {
-    pub searchProviders: Vec<Arc<dyn armillaryCore::research::WebSearchProvider>>,
+    pub searchProviders: Vec<Arc<dyn ArmillaryCore::Research::WebSearchProvider>>,
     pub modelDrivers: Vec<Arc<dyn ModelDriver>>,
-    pub capabilityDrivers: Vec<Arc<dyn armillaryCore::CapabilityDriver>>,
-    pub workflowNodes: Vec<Arc<dyn armillaryCore::workflow::NodeExecutor>>,
-    pub memoryStores: Vec<Arc<dyn armillaryCore::memory::MemoryStore>>,
-    pub memoryRetrievers: Vec<Arc<dyn armillaryCore::memory::MemoryRetriever>>,
+    pub capabilityDrivers: Vec<Arc<dyn ArmillaryCore::CapabilityDriver>>,
+    pub workflowNodes: Vec<Arc<dyn ArmillaryCore::Workflow::NodeExecutor>>,
+    pub memoryStores: Vec<Arc<dyn ArmillaryCore::Memory::MemoryStore>>,
+    pub memoryRetrievers: Vec<Arc<dyn ArmillaryCore::Memory::MemoryRetriever>>,
     /// The derived memory index. Without one, the Host opens the embedded
     /// index under its data directory at first use.
-    pub memoryIndex: Option<Arc<dyn armillaryCore::memoryIndex::MemoryIndexEngine>>,
+    pub memoryIndex: Option<Arc<dyn ArmillaryCore::MemoryIndexContracts::MemoryIndexEngine>>,
 }
 
 pub struct Host {
     pub config: HostConfig,
-    research: Arc<research::Research>,
+    research: Arc<Research::Research>,
     // Infrastructure access is for adapters and integration tests. UI uses api methods.
     pub store: Store,
-    credentials: Arc<armillaryStore::CredentialVault>,
+    credentials: Arc<ArmillaryStore::CredentialVault>,
     driver: Arc<ModelDrivers>,
-    inference: Arc<inference::GovernedModel>,
+    inference: Arc<Inference::GovernedModel>,
     pub capabilities: Arc<Capabilities>,
     /// The one cache of compiled schemas of this Host, shared with `capabilities`.
-    schemas: Arc<armillaryCore::schemas::SchemaCache>,
-    pub mcp: Arc<armillaryTools::mcp::Mcp>,
-    tools: Arc<agents::AgentTools>,
-    worktrees: Option<Arc<worktrees::Worktrees>>,
-    folders: folders::Computers,
-    executionNode: Option<Arc<executionNode::ExecutionNode>>,
+    schemas: Arc<ArmillaryCore::Schemas::SchemaCache>,
+    pub mcp: Arc<ArmillaryTools::Mcp::Mcp>,
+    tools: Arc<Agents::AgentTools>,
+    worktrees: Option<Arc<Worktrees::Worktrees>>,
+    folders: Folders::Computers,
+    executionNode: Option<Arc<ExecutionNode::ExecutionNode>>,
     runtime: Runtime,
-    workflows: Arc<workflows::Workflows>,
+    workflows: Arc<Workflows::Workflows>,
     pub hostId: String,
     // Lock order. A command takes its Session's lock first and holds it to its
     // end. Under it, `controls`, `agent_controls` and `memory_contributions` are
@@ -133,11 +133,11 @@ pub struct Host {
     // server; the one nesting is `controls` then `agent_controls`, to read both
     // owner tables at once. The Store's write lock is innermost. No path takes a
     // Session lock while holding any of these, nor a second Session's lock.
-    sessions: locks::SessionLocks,
+    sessions: Locks::SessionLocks,
     controls: Mutex<BTreeMap<String, (String, Arc<Control>)>>,
     /// Model calls running in this Host, by call ID.
-    callControls: Mutex<BTreeMap<String, modelCalls::RunningCall>>,
-    agentControls: Mutex<BTreeMap<String, agents::OwnedAgent>>,
+    callControls: Mutex<BTreeMap<String, ModelCalls::RunningCall>>,
+    agentControls: Mutex<BTreeMap<String, Agents::OwnedAgent>>,
     /// Host-side reasons to look at the queues again that no Store topic
     /// reports: a Run released its Session, or a Session resumed.
     inputWake: Arc<tokio::sync::Notify>,
@@ -145,27 +145,27 @@ pub struct Host {
     recoveryWake: Arc<tokio::sync::Notify>,
     tasks: TaskTracker,
     shutdown: CancellationToken,
-    triggers: std::sync::OnceLock<Arc<triggers::TriggerManager>>,
+    triggers: std::sync::OnceLock<Arc<Triggers::TriggerManager>>,
     /// One reader or writer of the stage settings at a time.
     stageGate: Mutex<()>,
     /// One reader or writer of the compaction settings at a time.
     compactionGate: Mutex<()>,
     /// The configured hooks, asked by Runs, Agents, workflows and Session events.
-    hooks: Arc<hooks::Hooks>,
+    hooks: Arc<Hooks::Hooks>,
     _dataLock: std::fs::File,
-    memoryContributions: Mutex<BTreeMap<String, memoryFederation::ContributionBuffer>>,
-    notes: Arc<notes::Notes>,
-    memoryIndex: tokio::sync::OnceCell<Arc<dyn armillaryCore::memoryIndex::MemoryIndexEngine>>,
-    providedMemoryIndex: Option<Arc<dyn armillaryCore::memoryIndex::MemoryIndexEngine>>,
+    memoryContributions: Mutex<BTreeMap<String, MemoryFederation::ContributionBuffer>>,
+    notes: Arc<Notes::Notes>,
+    memoryIndex: tokio::sync::OnceCell<Arc<dyn ArmillaryCore::MemoryIndexContracts::MemoryIndexEngine>>,
+    providedMemoryIndex: Option<Arc<dyn ArmillaryCore::MemoryIndexContracts::MemoryIndexEngine>>,
     /// The index generations read in full and found whole.
     memoryVerified: Mutex<std::collections::BTreeSet<String>>,
     /// The event streams open on Sessions, which keep anonymous ones attached.
-    anonymousLeases: anonymousSessions::Leases,
+    anonymousLeases: AnonymousSessions::Leases,
 }
 async fn terminalExecutor(
     config: &HostConfig,
     tools: Arc<Tools>,
-) -> Result<Option<armillaryTools::pty::TerminalJobExecutor>> {
+) -> Result<Option<ArmillaryTools::Pty::TerminalJobExecutor>> {
     let Some(terminal) = config.jobs.as_ref().and_then(|jobs| jobs.terminal.clone()) else {
         return Ok(None);
     };
@@ -178,7 +178,7 @@ async fn terminalExecutor(
     let root = config.dataDir.join("terminals");
     Ok(Some(
         tokio::task::spawn_blocking(move || {
-            armillaryTools::pty::TerminalJobExecutor::new(tools, execution, &terminal, root)
+            ArmillaryTools::Pty::TerminalJobExecutor::new(tools, execution, &terminal, root)
         })
         .await
         .map_err(|error| Fault::new("pty.config", error.to_string()))??,
@@ -198,7 +198,7 @@ impl Host {
             memoryIndex: providedMemoryIndex,
         } = extensions;
         config.validate()?;
-        let research = Arc::new(research::Research::new(&config, searchProviders)?);
+        let research = Arc::new(Research::Research::new(&config, searchProviders)?);
         tokio::fs::create_dir_all(&config.dataDir)
             .await
             .map_err(|error| Fault::new("storage.directory", error.to_string()))?;
@@ -208,38 +208,38 @@ impl Host {
             .map_err(|error| error.param("startupPhase", "store"))?;
         let hostId = persistentId(&config.dataDir).await?;
         let credentials =
-            armillaryStore::CredentialVault::open(&config.dataDir.join("credentials")).await?;
+            ArmillaryStore::CredentialVault::open(&config.dataDir.join("credentials")).await?;
         let transport = Arc::new(
             HttpTransport::new(config.secrets.clone())?.withCredentials(credentials.clone()),
         );
-        let responses = Arc::new(armillaryCore::native::NativeResponses::new(Arc::new(
+        let responses = Arc::new(ArmillaryCore::Native::NativeResponses::new(Arc::new(
             store.clone(),
         )));
-        let mut models = armillaryDrivers::native::builtIn(&transport, &responses);
+        let mut models = ArmillaryDrivers::Native::builtIn(&transport, &responses);
         models.extend(modelDrivers);
         let driver = Arc::new(ModelDrivers::new(transport, models)?);
-        let notes = notes::Notes::new(&config.dataDir);
-        additional.push(Arc::new(armillaryDrivers::capabilities::NoteDriver {
-            source: armillaryDrivers::capabilities::Markdown,
+        let notes = Notes::Notes::new(&config.dataDir);
+        additional.push(Arc::new(ArmillaryDrivers::Capabilities::NoteDriver {
+            source: ArmillaryDrivers::Capabilities::Markdown,
             folders: notes.clone(),
         }));
-        additional.push(Arc::new(armillaryDrivers::capabilities::NoteDriver {
-            source: armillaryDrivers::capabilities::Notion {
+        additional.push(Arc::new(ArmillaryDrivers::Capabilities::NoteDriver {
+            source: ArmillaryDrivers::Capabilities::Notion {
                 transport: driver.transport.clone(),
             },
             folders: notes.clone(),
         }));
-        let (capabilities, comfy) = capabilities::assemble(&driver, &store, additional)?;
+        let (capabilities, comfy) = CapabilityRouting::assemble(&driver, &store, additional)?;
         let workspaces = config
             .workspaces
             .iter()
             .map(|(id, path)| Ok((id.clone(), Workspace::open(path)?)))
             .collect::<Result<BTreeMap<_, _>>>()?;
-        let mcp = Arc::new(armillaryTools::mcp::Mcp::new(
+        let mcp = Arc::new(ArmillaryTools::Mcp::Mcp::new(
             config.mcpServers.clone(),
             config.secrets.clone(),
         )?);
-        let (workerConfigs, pluginGrants) = localPlugins::contributions(&config)?;
+        let (workerConfigs, pluginGrants) = LocalPlugins::contributions(&config)?;
         let tools = Arc::new(
             Tools::new(
                 workspaces,
@@ -253,11 +253,11 @@ impl Host {
                     .toolDescriptions
                     .iter()
                     .filter(|(name, _)| {
-                        !(skills::owns(name)
-                            || researchTools::owns(name)
-                            || memory::owns(name)
-                            || retrievalTools::owns(name)
-                            || agents::owns(name))
+                        !(Skills::owns(name)
+                            || ResearchTools::owns(name)
+                            || Memory::owns(name)
+                            || RetrievalTools::owns(name)
+                            || Agents::owns(name))
                     })
                     .map(|(key, value)| (key.clone(), value.clone()))
                     .collect(),
@@ -265,18 +265,18 @@ impl Host {
             .withExecution(config.execution.clone())?
             .withMcp(mcp.clone())?,
         );
-        let (views, programs) = localPlugins::hooks(&config)?;
-        let hooks = Arc::new(hooks::Hooks {
+        let (views, programs) = LocalPlugins::hooks(&config)?;
+        let hooks = Arc::new(Hooks::Hooks {
             views,
             programs: HookPrograms::new(programs, config.workerSandbox())?,
             tools: tools.clone(),
             store: store.clone(),
         });
-        let folders = folders::Computers::new(store.clone());
+        let folders = Folders::Computers::new(store.clone());
         tools.useComputers(Arc::new(folders.clone()));
-        let worktrees = worktrees::Worktrees::open(&config, tools.clone())?;
-        let capabilityTools = Arc::new(capabilities::CapabilityTools {
-            inner: Arc::new(researchTools::ResearchTools::new(
+        let worktrees = Worktrees::Worktrees::open(&config, tools.clone())?;
+        let capabilityTools = Arc::new(CapabilityRouting::CapabilityTools {
+            inner: Arc::new(ResearchTools::ResearchTools::new(
                 tools.clone(),
                 research.clone(),
                 store.clone(),
@@ -284,21 +284,21 @@ impl Host {
             capabilities: capabilities.clone(),
             description: config.capabilityDescription.clone(),
         });
-        let inference = inference::GovernedModel::new(store.clone(), driver.clone());
-        let workflowHost = workflowAgents::SourceHost::default();
-        nodes.extend(workflowAgents::nodes(
+        let inference = Inference::GovernedModel::new(store.clone(), driver.clone());
+        let workflowHost = WorkflowAgents::SourceHost::default();
+        nodes.extend(WorkflowAgents::nodes(
             store.clone(),
             driver.clone(),
             inference.clone(),
             capabilityTools.clone(),
             hooks.clone(),
             workflowHost.clone(),
-            workflows::sandboxWorkers(&tools.workers),
+            Workflows::sandboxWorkers(&tools.workers),
         ));
         let workflows =
-            workflows::Workflows::new(store.clone(), capabilities.clone(), workflowHost, nodes)?;
-        let executionNode = executionNode::assemble(&config, tools.clone(), &store).await?;
-        let jobs = jobs::assemble(
+            Workflows::Workflows::new(store.clone(), capabilities.clone(), workflowHost, nodes)?;
+        let executionNode = ExecutionNode::assemble(&config, tools.clone(), &store).await?;
+        let jobs = Jobs::assemble(
             &config,
             &tools,
             &store,
@@ -309,33 +309,33 @@ impl Host {
         )
         .await?;
         let tools = capabilityTools;
-        let tools = Arc::new(jobs::JobTools { inner: tools, jobs });
-        let tools = Arc::new(crons::CronTools {
+        let tools = Arc::new(Jobs::JobTools { inner: tools, jobs });
+        let tools = Arc::new(Crons::CronTools {
             inner: tools,
             store: store.clone(),
             config: config.sessionCron.clone(),
         });
-        let tools = Arc::new(skills::SkillTools::new(tools, &config.toolDescriptions)?);
-        let tools = Arc::new(retrievalTools::RetrievalTools::new(
+        let tools = Arc::new(Skills::SkillTools::new(tools, &config.toolDescriptions)?);
+        let tools = Arc::new(RetrievalTools::RetrievalTools::new(
             tools,
             &config.toolDescriptions,
         )?);
         let history = tools.host.clone();
-        let tools = Arc::new(memory::MemoryTools::new(
+        let tools = Arc::new(Memory::MemoryTools::new(
             tools,
             config.toolDescriptions.clone(),
             store.clone(),
             memoryStores,
             memoryRetrievers,
         )?);
-        let tools = Arc::new(agents::AgentTools::new(
+        let tools = Arc::new(Agents::AgentTools::new(
             tools,
             config.toolDescriptions.clone(),
         )?);
         let runtime = Runtime {
             model: inference.clone(),
             tools: tools.clone(),
-            hooks: hooks::ScopedHooks::runs(hooks.clone()),
+            hooks: Hooks::ScopedHooks::runs(hooks.clone()),
         };
         let host = Arc::new(Self {
             research,
@@ -356,7 +356,7 @@ impl Host {
             hostId,
             controls: Mutex::new(BTreeMap::new()),
             callControls: Mutex::new(BTreeMap::new()),
-            sessions: locks::SessionLocks::default(),
+            sessions: Locks::SessionLocks::default(),
             inputWake: Arc::default(),
             agentWake: Arc::default(),
             recoveryWake: Arc::default(),
@@ -400,7 +400,7 @@ impl Host {
     /// Starts the wakeups and dispatch loops of an opened and recovered Host.
     fn startBackgroundWork(self: &Arc<Self>) {
         if let Some(jobs) = &self.tools.jobs {
-            jobs.startWakeups(intervals::period(self.config.intervals.workflowWakeMs));
+            jobs.startWakeups(WakeTimers::period(self.config.intervals.workflowWakeMs));
         }
         self.startAgentDispatch();
         self.startRemoteRecovery();
@@ -465,7 +465,7 @@ async fn persistentId(data: &Path) -> Result<String> {
 }
 
 #[cfg(test)]
-mod identityTests {
+mod IdentityTests {
     use super::persistentId;
 
     #[tokio::test]

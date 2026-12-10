@@ -4,25 +4,27 @@
 //! Astra Server 6c82522c45011c1e817093811c3298722a3a8fe7,
 //! AstraServerCore/Core/Llm/LlmGateway.cpp, resolveIn/resolveRoute/admissible.
 //! Rust owns snapshots; no C++ pointer-retention pool or in-memory billing queue.
-use armillaryCore::gateway::ledger::{
+use ArmillaryCore::Gateway::Ledger::{
     Admission, CallSpec, ExecutionReservation, GatewayLedger, QuotaEstimate,
 };
-use armillaryCore::gateway::snapshot::{instancePolicy, version};
-pub use armillaryCore::gateway::snapshot::{targetId, targetIdentity, validateSnapshot};
-use armillaryCore::{
+use ArmillaryCore::Gateway::Snapshot::{instancePolicy, version};
+pub use ArmillaryCore::Gateway::Snapshot::{targetId, targetIdentity, validateSnapshot};
+use ArmillaryCore::{
     Fault, Result,
-    gateway::{GatewayConfigurationStore, invalid, kinds, validateRoute},
+    Gateway::{GatewayConfigurationStore, invalid, Kinds, validateRoute},
 };
-use armillaryProtocol::*;
+use ArmillaryProtocol::*;
 use serde_json::json;
 use std::collections::BTreeMap;
-pub mod admission;
-pub mod dispatch;
+pub mod RouteAdmission;
+pub mod Dispatch;
 
 pub struct RoutedAdmission<'a> {
     pub attemptId: &'a str,
     pub candidates: &'a [CandidateAdmission],
     pub estimates: Vec<QuotaEstimate>,
+    /// The call's largest consumption, from which cost limits are reserved.
+    pub bound: Option<ArmillaryCore::Gateway::Ledger::CostBound>,
     pub execution: Option<ExecutionReservation>,
     pub nowUnixMs: u64,
     /// Adapter-rendered digests keyed by candidate ID. Selection happens only
@@ -180,7 +182,7 @@ async fn prepareSelected(
             decision,
             effectiveRequestDigest,
             estimates: request.estimates,
-            bound: None,
+            bound: request.bound,
             execution: request.execution,
         })
         .await
@@ -216,7 +218,7 @@ async fn versioned(
             "Route is currently disabled",
         ));
     }
-    match store.gatewayConfiguration(kinds::ROUTES, reference).await? {
+    match store.gatewayConfiguration(Kinds::ROUTES, reference).await? {
         GatewayConfiguration::Routes(config) => Ok(config.value),
         _ => Err(invalid("Expected route configuration")),
     }
@@ -383,6 +385,6 @@ pub fn selectTarget(
         candidates: decisions,
         decidedAtUnixMs: context.nowUnixMs,
     };
-    validate("GatewayRouteDecision", &json!(decision)).map_err(invalid)?;
+    ValidateDocument("GatewayRouteDecision", &json!(decision)).map_err(invalid)?;
     Ok(decision)
 }

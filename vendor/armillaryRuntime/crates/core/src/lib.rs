@@ -1,9 +1,7 @@
 //! Session-owned execution. No HTTP, database, vendor SDK or process-global context.
-use armillaryProtocol::*;
+use ArmillaryProtocol::*;
 use async_trait::async_trait;
-use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
     sync::{
@@ -14,132 +12,50 @@ use std::{
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
-pub mod agents;
-pub mod automaticCompaction;
-pub mod budget;
-pub use budget::{BudgetState, SamplingKind, SamplingReservation};
-pub mod chunkedCompaction;
-pub mod compaction;
-pub mod configuration;
-pub mod deferredTools;
-pub mod dialogue;
-pub mod summaryProgram;
-pub mod taskMemo;
-pub use summaryProgram::{SummaryProgram, SummaryStep};
-pub mod context;
-pub mod gateway;
-pub mod inference;
-pub mod inferenceContext;
-pub use inferenceContext::{CallContext, InferenceContext, InferenceOwner, InferenceScope};
-pub mod memory;
-pub mod memoryArchive;
-pub mod memoryCapture;
-pub mod memoryChunks;
-pub mod memoryFederation;
-pub mod memoryGeneration;
-pub mod memoryIndex;
-pub mod memoryQuery;
-pub mod memoryRetrieval;
-pub mod memoryScope;
-pub mod sourceContext;
-pub mod stableJson;
+pub mod Agents;
+pub mod AutomaticCompaction;
+pub use ArmillaryKernel::{JobAdmissionPolicy, JobRegistration::ExecutionClass, SamplingBudget};
+pub use SamplingBudget::{BudgetState, SamplingKind, SamplingReservation};
+pub mod ChunkedCompaction;
+pub mod Compaction;
+pub mod Configuration;
+pub mod DeferredTools;
+pub mod Dialogue;
+pub mod BackgroundSummarization;
+pub mod TaskMemoCommands;
+pub use BackgroundSummarization::{SummaryProgram, SummaryStep};
+pub mod Context;
+pub mod Gateway;
+pub mod Inference;
+pub mod InferenceOwnership;
+pub use InferenceOwnership::{CallContext, InferenceContext, InferenceOwner, InferenceScope};
+pub mod Memory;
+pub mod MemoryArchiveAccess;
+pub mod MemoryCapture;
+pub mod MemoryChunks;
+pub mod MemoryFederation;
+pub mod MemoryGeneration;
+pub mod MemoryIndexContracts;
+pub mod MemoryQuery;
+pub mod MemoryRetrieval;
+pub mod MemoryAccessRules;
+pub mod SourceContext;
+pub use ArmillaryKernel::{BuildCommandPreview as commandPreview, BuildFilePreview as filePreview, Fault,
+    HashBytes as digest, Result, StableJson, ValidatePreview as validatePreview};
+pub mod ModelControls;
+pub mod ModelResults;
+pub mod Native;
+pub mod NativeTools;
+pub mod PermissionRules;
+pub mod Principals;
+mod ReadOnlyCommands;
+mod ShellScript;
+pub use ModelResults::ModelOutcome;
+pub mod Research;
+pub mod Schemas;
 
-pub type Result<T> = std::result::Result<T, Fault>;
-pub mod modelControls;
-pub mod modelResults;
-pub mod native;
-pub mod nativeTools;
-pub mod permissionRules;
-pub mod principals;
-mod readOnlyCommands;
-mod shellScript;
-pub use modelResults::ModelOutcome;
-pub mod research;
-pub mod schemas;
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Fault {
-    pub code: String,
-    pub message: String,
-    pub params: Box<Value>,
-    /// Trusted, in-process adapter evidence. Wire errors cannot grant retry authority.
-    #[serde(skip)]
-    pub inference: Option<Box<gateway::health::DriverFailure>>,
-}
-impl Fault {
-    pub fn new(code: &str, message: impl Into<String>) -> Self {
-        Self {
-            code: code.into(),
-            message: message.into(),
-            params: Box::new(json!({})),
-            inference: None,
-        }
-    }
-    pub fn param(mut self, key: &str, value: impl Into<Value>) -> Self {
-        self.params[key] = value.into();
-        self
-    }
-    pub fn cancelled() -> Self {
-        Self::new("run.cancelled", "Run was cancelled")
-    }
-    /// The wire form of this fault for the request or record `requestId`
-    /// names. The protocol's fault registry alone answers for the class and
-    /// for whether repeating the request can succeed.
-    pub fn errorInfo(&self, requestId: impl Into<String>) -> armillaryProtocol::ErrorInfo {
-        armillaryProtocol::ErrorInfo {
-            code: self.code.clone(),
-            class: armillaryProtocol::faultClass(&self.code),
-            message: self.message.clone(),
-            params: self.params.as_ref().clone(),
-            requestId: requestId.into(),
-            retryable: armillaryProtocol::faultRetryable(&self.code),
-        }
-    }
-}
-impl std::fmt::Display for Fault {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "{}: {}", self.code, self.message)
-    }
-}
-impl std::error::Error for Fault {}
 pub fn id() -> String {
     uuid::Uuid::new_v4().to_string()
-}
-pub fn digest(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
-}
-pub fn validatePreview(preview: &ToolPreview) -> Result<()> {
-    armillaryProtocol::validate("ToolPreview", &json!(preview))
-        .map_err(|error| Fault::new("tool.invalidPreview", error))?;
-    let body = match preview {
-        ToolPreview::FileChange(preview) => json!(preview.fileChange),
-        ToolPreview::Command(preview) => json!(preview.command),
-        ToolPreview::Job(preview) => json!(preview.job),
-        ToolPreview::Mcp(preview) => json!(preview.mcp),
-        ToolPreview::Research(preview) => json!(preview.research),
-        ToolPreview::JobInteraction(preview) => json!(preview.jobInteraction),
-    };
-    if preview.digest() != digest(&crate::stableJson::toVec(&body).expect("JSON value")) {
-        return Err(Fault::new(
-            "tool.invalidPreview",
-            "Preview digest does not match its contents",
-        ));
-    }
-    Ok(())
-}
-pub fn filePreview(change: FileChangePreview) -> ToolPreview {
-    ToolPreview::FileChange(FileToolPreview {
-        kind: "fileChange".into(),
-        digest: digest(&crate::stableJson::toVec(&json!(change)).expect("JSON value")),
-        fileChange: change,
-    })
-}
-pub fn commandPreview(command: CommandPreview) -> ToolPreview {
-    ToolPreview::Command(CommandToolPreview {
-        kind: "command".into(),
-        digest: digest(&crate::stableJson::toVec(&json!(command)).expect("JSON value")),
-        command,
-    })
 }
 /// Whether a model Recipe profile yields one assistant message: the agent
 /// profile, and the one that also declares provider tools.
@@ -164,18 +80,18 @@ pub fn textMessage(role: &str, text: impl Into<String>) -> Message {
     }
 }
 
-pub use armillaryProtocol::ToolDefinition as ToolSpec;
+pub use ArmillaryProtocol::ToolDefinition as ToolSpec;
 
 /// The artifact owner of a Session.
-pub fn sessionArtifacts(session: &str) -> armillaryProtocol::ArtifactOwner {
-    armillaryProtocol::ArtifactOwner {
+pub fn sessionArtifacts(session: &str) -> ArmillaryProtocol::ArtifactOwner {
+    ArmillaryProtocol::ArtifactOwner {
         kind: "session".into(),
         id: session.into(),
     }
 }
 /// The artifact owner of a client's model call.
-pub fn callArtifacts(call: &str) -> armillaryProtocol::ArtifactOwner {
-    armillaryProtocol::ArtifactOwner {
+pub fn callArtifacts(call: &str) -> ArmillaryProtocol::ArtifactOwner {
+    ArmillaryProtocol::ArtifactOwner {
         kind: "call".into(),
         id: call.into(),
     }
@@ -185,7 +101,7 @@ pub fn callArtifacts(call: &str) -> armillaryProtocol::ArtifactOwner {
 pub trait ArtifactPublisher: Send + Sync {
     async fn publish(
         &self,
-        owner: &armillaryProtocol::ArtifactOwner,
+        owner: &ArmillaryProtocol::ArtifactOwner,
         bytes: &[u8],
         mediaType: &str,
         metadata: Value,
@@ -247,11 +163,11 @@ impl Control {
 #[derive(Clone)]
 pub struct SessionContext {
     /// Internal purpose restriction; auxiliary inference cannot invoke provider tools.
-    pub modelTools: nativeTools::ModelToolMode,
+    pub modelTools: NativeTools::ModelToolMode,
     /// Host-owned choice, never accepted from client/model JSON.
-    pub gatewaySelection: Option<Arc<gateway::selection::ModelSelection>>,
+    pub gatewaySelection: Option<Arc<Gateway::Selection::ModelSelection>>,
     /// Main-Run control values; auxiliary inference uses the Recipe defaults.
-    pub modelControls: Option<modelControls::ControlValues>,
+    pub modelControls: Option<ModelControls::ControlValues>,
     pub sessionId: String,
     pub runId: String,
     pub workspaceId: String,
@@ -271,7 +187,7 @@ pub struct ModelOutput {
 pub trait EventSink: Send + Sync {
     async fn remoteInitial(
         &self,
-        _initial: &gateway::operations::RemoteInitialResponse,
+        _initial: &Gateway::Operations::RemoteInitialResponse,
     ) -> Result<()> {
         Err(Fault::new(
             "model.operationUnsupported",
@@ -287,7 +203,7 @@ pub trait EventSink: Send + Sync {
     fn supportsRemoteStream(&self) -> bool {
         false
     }
-    async fn remoteFrame(&self, _frame: &gateway::operations::RemoteStreamFrame) -> Result<()> {
+    async fn remoteFrame(&self, _frame: &Gateway::Operations::RemoteStreamFrame) -> Result<()> {
         Err(Fault::new(
             "model.operationUnsupported",
             "This inference path has no native frame journal",
@@ -312,12 +228,12 @@ pub trait EventSink: Send + Sync {
         ))
     }
     /// Internal journal identity for inference tools; never obtained from event JSON.
-    fn executionAuthority(&self) -> Option<gateway::ledger::DispatchAuthority> {
+    fn executionAuthority(&self) -> Option<Gateway::Ledger::DispatchAuthority> {
         None
     }
     async fn emit(&self, kind: &str, payload: Value) -> Result<()>;
     /// Trusted adapter accounting; ordinary streamed JSON cannot invoke this port.
-    async fn usage(&self, _usage: &armillaryProtocol::GatewayUsage) -> Result<()> {
+    async fn usage(&self, _usage: &ArmillaryProtocol::GatewayUsage) -> Result<()> {
         Ok(())
     }
 }
@@ -325,7 +241,7 @@ pub trait EventSink: Send + Sync {
 pub trait LanguageModel: Send + Sync {
     async fn selectOwned(
         &self,
-        request: inference::ModelRequest<'_>,
+        request: Inference::ModelRequest<'_>,
         _journal: &dyn Journal,
         _slot: &str,
     ) -> Result<SessionContext> {
@@ -333,7 +249,7 @@ pub trait LanguageModel: Send + Sync {
     }
     async fn measureOwned(
         &self,
-        request: inference::ModelRequest<'_>,
+        request: Inference::ModelRequest<'_>,
         _journal: &dyn Journal,
     ) -> Result<ContextMeasurement> {
         self.measureContext(
@@ -346,7 +262,7 @@ pub trait LanguageModel: Send + Sync {
     }
     async fn generateResultOwned(
         &self,
-        request: inference::ModelRequest<'_>,
+        request: Inference::ModelRequest<'_>,
         journal: &dyn Journal,
         reservation: &SamplingReservation,
         kind: SamplingKind,
@@ -358,7 +274,7 @@ pub trait LanguageModel: Send + Sync {
     }
     async fn generateOwned(
         &self,
-        request: inference::ModelRequest<'_>,
+        request: Inference::ModelRequest<'_>,
         _journal: &dyn Journal,
         _reservation: &SamplingReservation,
         _kind: SamplingKind,
@@ -475,7 +391,7 @@ pub trait Journal: EventSink {
     async fn selectorSampling(
         &self,
         _parent: &SamplingReservation,
-    ) -> Result<modelResults::selectors::SelectorSampling> {
+    ) -> Result<ModelResults::Selectors::SelectorSampling> {
         Err(Fault::new(
             "model.selectorReservation",
             "This journal reserves no selector samples",
@@ -517,7 +433,7 @@ pub trait Journal: EventSink {
     async fn toolCallIds(&self) -> Result<Vec<String>> {
         Ok(vec![])
     }
-    fn inferenceAuthority(&self) -> Result<gateway::ledger::DispatchAuthority> {
+    fn inferenceAuthority(&self) -> Result<Gateway::Ledger::DispatchAuthority> {
         Err(Fault::new(
             "gateway.ownerUnsupported",
             "Journal has no inference authority",
@@ -526,7 +442,7 @@ pub trait Journal: EventSink {
     async fn inferenceReservation(
         &self,
         _reservation: &SamplingReservation,
-    ) -> Result<gateway::ledger::ExecutionReservation> {
+    ) -> Result<Gateway::Ledger::ExecutionReservation> {
         Err(Fault::new(
             "gateway.budgetUnsupported",
             "Journal has no inference reservation identity",
@@ -680,12 +596,20 @@ pub trait Journal: EventSink {
     async fn planning(&self) -> Result<bool> {
         Ok(false)
     }
-    /// Waits for the decision on `call`. `hook` is the notice of the hook that
-    /// asked for the approval, shown to the person who decides.
+    /// Whether automatic mode judges a request for `call` before it is raised.
+    async fn judges(
+        &self,
+        _call: &ToolCall,
+        _preview: Option<&ToolPreview>,
+        _hook: Option<&HookNotice>,
+    ) -> Result<bool> {
+        Ok(false)
+    }
     /// The committed tool turn that reached a durable approval before shutdown.
     async fn parkedToolTurn(&self) -> Result<Option<ParkedToolTurn>> {
         Ok(None)
     }
+    /// Waits for the decision on `call`.
     async fn approvalForTurn(
         &self,
         context: &SessionContext,
@@ -693,10 +617,16 @@ pub trait Journal: EventSink {
         call: &ToolCall,
         preview: Option<&ToolPreview>,
         attributes: &ToolAttributes,
-        hook: Option<&HookNotice>,
+        notes: ApprovalNotes<'_>,
     ) -> Result<bool> {
-        self.approval(call, preview, attributes, hook, &context.control.cancel)
-            .await
+        self.approval(
+            call,
+            preview,
+            attributes,
+            notes.hook,
+            &context.control.cancel,
+        )
+        .await
     }
     async fn approval(
         &self,
@@ -709,38 +639,40 @@ pub trait Journal: EventSink {
     async fn checkpoint(&self, label: &str) -> Result<()>;
 }
 
-mod agent;
-pub mod skills;
-pub use agent::{AgentJournal, AgentState};
-pub mod engine;
-pub mod inputs;
-pub mod limits;
-pub mod toolAttributes;
-pub use toolAttributes::ToolAttributeRules;
-mod jobs;
-pub use jobs::{
+mod Agent;
+mod LastTurn;
+pub mod Skills;
+pub use Agent::{AgentJournal, AgentState};
+pub mod Engine;
+pub mod Inputs;
+pub mod Limits;
+pub mod ToolAttributePolicy;
+pub use ToolAttributePolicy::ToolAttributeRules;
+mod Jobs;
+pub use Jobs::{
     JobContext, JobExecutor, JobExecutorSpec, JobOutput, WorkspaceBusy, WorkspaceGate,
     WorkspaceHold, jobInteractionResult, jobPreview, preparedJob,
 };
-pub mod hooks;
-mod toolBatch;
-pub use engine::{Runtime, TOOL_SETTLEMENT};
+pub mod Hooks;
+mod ToolBatch;
+pub use Engine::{Runtime, TOOL_SETTLEMENT};
 
-pub mod prompts;
+pub mod AutoMode;
+pub mod Prompts;
+pub use AutoMode::{ApprovalNotes, Judgment};
 /// Render an unlabelled prompt, as consumed by legacy configuration callers.
 pub fn renderPrompt(
     prompt: &PromptDefinition,
     values: &BTreeMap<String, String>,
 ) -> Result<PromptSnapshot> {
-    prompts::render(prompt, None, values)
+    Prompts::render(prompt, None, values)
 }
 
-mod capabilities;
-pub use capabilities::*;
-mod resources;
-pub use resources::{ResourcePermit, ResourceScheduler};
+mod Capabilities;
+pub use Capabilities::*;
+pub use ArmillaryKernel::{JobResource, JobResourceHold, ResourcePermit, ResourceScheduler};
 
-pub mod calendar;
-pub mod credentials;
-pub mod sessionCron;
-pub mod workflow;
+pub mod Calendar;
+pub mod Credentials;
+pub mod SessionCron;
+pub mod Workflow;

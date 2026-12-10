@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/core", "crates/store", "crates/drivers", "crates/tools", "crates/host", "crates/memoryIndex", "crates/gateway", "crates/project"]
+members = ["crates/kernel", "crates/core", "crates/store", "crates/drivers", "crates/tools", "crates/host", "crates/memoryIndex", "crates/gateway", "crates/project"]
 exclude = ["../armillaryProtocolRust"]
 resolver = "3"
 
@@ -9,14 +9,15 @@ edition = "2024"
 license-file = "LICENSE.md"
 
 [workspace.dependencies]
-armillaryProtocol = { path = "../armillaryProtocolRust", version = "=0.1.0" }
-armillaryCore = { path = "crates/core" }
-armillaryStore = { path = "crates/store" }
-armillaryDrivers = { path = "crates/drivers" }
-armillaryTools = { path = "crates/tools" }
-armillaryHost = { path = "crates/host" }
-armillaryMemoryIndex = { path = "crates/memoryIndex" }
-armillaryGateway = { path = "crates/gateway" }
+ArmillaryKernel = { path = "crates/kernel" }
+ArmillaryProtocol = { path = "../armillaryProtocolRust", version = "=0.1.0" }
+ArmillaryCore = { path = "crates/core" }
+ArmillaryStore = { path = "crates/store" }
+ArmillaryDrivers = { path = "crates/drivers" }
+ArmillaryTools = { path = "crates/tools" }
+ArmillaryHost = { path = "crates/host" }
+ArmillaryMemoryIndex = { path = "crates/memoryIndex" }
+ArmillaryGateway = { path = "crates/gateway" }
 async-trait = "0.1"
 tokio = { version = "1", features = ["full"] }
 tokio-util = { version = "0.7", features = ["rt"] }
@@ -35,6 +36,7 @@ image = { version = "0.25.10", default-features = false, features = ["jpeg", "pn
 
 [workspace.lints.rust]
 non_snake_case = "allow"
+non_upper_case_globals = "allow"
 unsafe_code = "forbid"
 
 [workspace.lints.clippy]

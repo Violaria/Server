@@ -1,19 +1,19 @@
 [package]
-name = "armillaryGateway"
+name = "ArmillaryGateway"
 version.workspace = true
 edition.workspace = true
 license-file.workspace = true
 [dependencies]
-armillaryCore.workspace = true
-armillaryProtocol.workspace = true
+ArmillaryCore.workspace = true
+ArmillaryProtocol.workspace = true
 serde_json.workspace = true
 async-trait.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 [dev-dependencies]
-armillaryMemoryIndex.workspace = true
+ArmillaryMemoryIndex.workspace = true
 sqlx.workspace = true
-armillaryStore.workspace = true
+ArmillaryStore.workspace = true
 tokio.workspace = true
 tempfile.workspace = true
 [lints]

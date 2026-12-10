@@ -1516,7 +1516,7 @@
         },
         "approvalMode": {
           "$ref": "#/$defs/ApprovalMode",
-          "description": "`approveAll` requires the scope `approvals:auto`."
+          "description": "`approveAll` and `auto` require the scope `approvals:auto`."
         },
         "anonymous": {
           "type": "boolean",
@@ -2394,6 +2394,11 @@
           "minItems": 1,
           "maxItems": 8,
           "description": "The rules that would cover this pending request; a decision can store them."
+        },
+        "judgment": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Why automatic mode leaves this pending request to a person."
         }
       },
       "required": [
@@ -6876,6 +6881,7 @@
       "type": "object",
       "properties": {
         "agent": {
+          "description": "The configured Agent to start, by its alias in this Session.",
           "type": "string",
           "minLength": 1,
           "maxLength": 64,
@@ -6902,6 +6908,7 @@
           "$ref": "#/$defs/AgentMode"
         },
         "name": {
+          "description": "A name of your own for the started Agent, to tell it from others.",
           "type": "string",
           "minLength": 1,
           "maxLength": 64,
@@ -7567,6 +7574,11 @@
           "minItems": 1,
           "maxItems": 8,
           "description": "The rules that would cover this pending request; a decision can store them."
+        },
+        "judgment": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Why automatic mode leaves this pending request to a person."
         }
       },
       "required": [
@@ -20343,9 +20355,10 @@
       "enum": [
         "ask",
         "approveAll",
-        "plan"
+        "plan",
+        "auto"
       ],
-      "description": "`ask` waits for a decision on each approval request; `approveAll` has the Host approve each request of the Session when it is raised; `plan` refuses tools that change something until a plan is approved."
+      "description": "`ask` waits for a decision on each approval request; `approveAll` has the Host approve each request of the Session when it is raised; `plan` refuses tools that change something until a plan is approved; `auto` has the Session's model judge each request and leaves the ones it does not approve to a person."
     },
     "AskUserQuestionInput": {
       "type": "object",
@@ -20471,8 +20484,14 @@
           "enum": [
             "approvalMode",
             "permissionRule",
-            "operator"
+            "operator",
+            "autoMode"
           ]
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Why automatic mode approved the request."
         },
         "setBy": {
           "type": "string",

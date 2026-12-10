@@ -1,4 +1,4 @@
-use armillarium::{Config, Service};
+use Armillarium::{Config, Service};
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use std::path::PathBuf;
 
@@ -163,9 +163,9 @@ fn rootHelp(command: &clap::Command) -> String {
     text
 }
 /// One line read from standard input, without echo on a terminal.
-fn readSecret(prompt: &str) -> armillaryCore::Result<String> {
+fn readSecret(prompt: &str) -> ArmillaryCore::Result<String> {
     use std::io::{BufRead, IsTerminal, Write};
-    let failed = || armillaryCore::Fault::new("login.input", "Could not read the password");
+    let failed = || ArmillaryCore::Fault::new("login.input", "Could not read the password");
     let terminal = std::io::stdin().is_terminal();
     let echo = |on: bool| {
         std::process::Command::new("stty")
@@ -189,17 +189,17 @@ fn readSecret(prompt: &str) -> armillaryCore::Result<String> {
     Ok(line.trim_end_matches(['\r', '\n']).to_owned())
 }
 /// The new password of an account: asked twice on a terminal, once from a pipe.
-fn newPassword() -> armillaryCore::Result<String> {
+fn newPassword() -> ArmillaryCore::Result<String> {
     use std::io::IsTerminal;
     let password = readSecret("Password: ")?;
     if password.chars().count() < 8 || password.len() > 1024 {
-        return Err(armillaryCore::Fault::new(
+        return Err(ArmillaryCore::Fault::new(
             "login.password",
             "A password has 8 to 1024 characters",
         ));
     }
     if std::io::stdin().is_terminal() && readSecret("Repeat the password: ")? != password {
-        return Err(armillaryCore::Fault::new(
+        return Err(ArmillaryCore::Fault::new(
             "login.password",
             "The passwords differ",
         ));
@@ -209,9 +209,9 @@ fn newPassword() -> armillaryCore::Result<String> {
 /// The Host of a configuration, opened as its local owner for one command.
 async fn ownerHost(
     config: Option<PathBuf>,
-) -> armillaryCore::Result<std::sync::Arc<armillaryHost::Host>> {
+) -> ArmillaryCore::Result<std::sync::Arc<ArmillaryHost::Host>> {
     let config = Config::read(&Config::path(config)?).await?;
-    armillaryHost::Host::open(config.host, armillaryHost::HostExtensions::default()).await
+    ArmillaryHost::Host::open(config.host, ArmillaryHost::HostExtensions::default()).await
 }
 #[tokio::main]
 async fn main() {
@@ -223,7 +223,7 @@ async fn main() {
 /// A fault for the operator: its code, its message, then each parameter on
 /// its own row. Parameters carry the reason when there is one (a refused
 /// sandbox's output, a field).
-fn failure(error: &armillaryCore::Fault) -> String {
+fn failure(error: &ArmillaryCore::Fault) -> String {
     let mut text = format!("error: {}\n  {}", error.code, error.message);
     let rows: Vec<_> = error
         .params
@@ -253,36 +253,36 @@ async fn interrupted() {
     }
 }
 /// The `login` commands: the accounts that sign in to the web console with a password.
-async fn login(action: LoginAction) -> armillaryCore::Result<()> {
+async fn login(action: LoginAction) -> ArmillaryCore::Result<()> {
     match action {
         LoginAction::Set {
             config,
             account,
             key,
         } => {
-            if !armillarium::validAccount(&account) {
-                return Err(armillaryCore::Fault::new(
+            if !Armillarium::validAccount(&account) {
+                return Err(ArmillaryCore::Fault::new(
                     "login.account",
                     "An account name has 1 to 64 characters without control characters or leading space",
                 ));
             }
             let config = Config::read(&Config::path(config)?).await?;
-            let file = armillarium::loginFile(&config);
-            let mut logins = armillarium::readLogins(&file).await?;
+            let file = Armillarium::loginFile(&config);
+            let mut logins = Armillarium::readLogins(&file).await?;
             let password = newPassword()?;
-            let hash = tokio::task::spawn_blocking(move || armillarium::hashPassword(&password))
+            let hash = tokio::task::spawn_blocking(move || Armillarium::hashPassword(&password))
                 .await
                 .map_err(|_| {
-                    armillaryCore::Fault::new("login.password", "Could not hash the password")
+                    ArmillaryCore::Fault::new("login.password", "Could not hash the password")
                 })?;
             logins.accounts.insert(
                 account.clone(),
-                armillarium::Login {
+                Armillarium::Login {
                     keyId: key.clone(),
                     hash,
                 },
             );
-            armillarium::writeLogins(&file, &logins)?;
+            Armillarium::writeLogins(&file, &logins)?;
             println!(
                 "{}\nThe key is checked at each login; a revoked or expired key refuses it.",
                 block(
@@ -297,20 +297,20 @@ async fn login(action: LoginAction) -> armillaryCore::Result<()> {
         }
         LoginAction::Remove { config, account } => {
             let config = Config::read(&Config::path(config)?).await?;
-            let file = armillarium::loginFile(&config);
-            let mut logins = armillarium::readLogins(&file).await?;
+            let file = Armillarium::loginFile(&config);
+            let mut logins = Armillarium::readLogins(&file).await?;
             if logins.accounts.remove(&account).is_none() {
-                return Err(armillaryCore::Fault::new(
+                return Err(ArmillaryCore::Fault::new(
                     "login.notFound",
                     "No such account",
                 ));
             }
-            armillarium::writeLogins(&file, &logins)?;
+            Armillarium::writeLogins(&file, &logins)?;
             println!("Removed account {account}");
         }
         LoginAction::List { config } => {
             let config = Config::read(&Config::path(config)?).await?;
-            let logins = armillarium::readLogins(&armillarium::loginFile(&config)).await?;
+            let logins = Armillarium::readLogins(&Armillarium::loginFile(&config)).await?;
             if logins.accounts.is_empty() {
                 println!("No accounts");
             }
@@ -327,7 +327,7 @@ async fn login(action: LoginAction) -> armillaryCore::Result<()> {
     Ok(())
 }
 
-async fn execute() -> armillaryCore::Result<()> {
+async fn execute() -> ArmillaryCore::Result<()> {
     let command = Cli::command();
     let command = command.clone().override_help(rootHelp(&command));
     let cli = match Cli::from_arg_matches(&command.get_matches()) {
@@ -339,13 +339,13 @@ async fn execute() -> armillaryCore::Result<()> {
             backup,
             destination,
         } => {
-            armillaryStore::Store::restore(&backup, &destination).await?;
+            ArmillaryStore::Store::restore(&backup, &destination).await?;
             println!("Backup restored into {}", destination.display());
         }
         Command::Login { action } => login(action).await?,
         Command::Init { config } => {
             let path = Config::path(config)?;
-            armillarium::initialize(&path).await?;
+            Armillarium::initialize(&path).await?;
             println!("Created {}", path.display());
         }
         Command::Serve { config } => {
@@ -354,18 +354,18 @@ async fn execute() -> armillaryCore::Result<()> {
             let service = Service::new(config).await?;
             let listener = tokio::net::TcpListener::bind(service.config.bind)
                 .await
-                .map_err(|error| armillaryCore::Fault::new("server.listen", error.to_string()))?;
+                .map_err(|error| ArmillaryCore::Fault::new("server.listen", error.to_string()))?;
             let address = listener
                 .local_addr()
-                .map_err(|error| armillaryCore::Fault::new("server.listen", error.to_string()))?;
+                .map_err(|error| ArmillaryCore::Fault::new("server.listen", error.to_string()))?;
             println!(
                 "Armillarium {}\n{}",
                 env!("CARGO_PKG_VERSION"),
                 block(
                     &[
                         ("Listening", format!("http://{address}")),
-                        ("Protocol", armillaryProtocol::PROTOCOL_VERSION.into()),
-                        ("Schema", armillaryStore::SCHEMA_VERSION.to_string()),
+                        ("Protocol", ArmillaryProtocol::CurrentProtocolVersion.into()),
+                        ("Schema", ArmillaryStore::SCHEMA_VERSION.to_string()),
                         ("Data", service.config.host.dataDir.display().to_string()),
                         (
                             "Web client",
@@ -379,7 +379,7 @@ async fn execute() -> armillaryCore::Result<()> {
                     0
                 )
             );
-            armillarium::serve(service, listener, async {
+            Armillarium::serve(service, listener, async {
                 #[cfg(unix)]
                 {
                     if let Ok(mut term) =
@@ -405,17 +405,17 @@ async fn execute() -> armillaryCore::Result<()> {
         } => {
             let host = ownerHost(config).await?;
             let access = serde_json::json!({
-                "scopes": armillaryProtocol::SCOPES,
+                "scopes": ArmillaryProtocol::Scopes,
                 "grants": {"models": {"kind": "all"}, "recipes": {"kind": "all"}, "workspaces": {"kind": "all"}}
             });
             let created = host
                 .createPrincipal(
-                    &armillaryHost::Caller::LocalOwner,
+                    &ArmillaryHost::Caller::LocalOwner,
                     serde_json::from_value(
                         serde_json::json!({"id": id, "name": name, "access": access}),
                     )
                     .map_err(|error| {
-                        armillaryCore::Fault::new("request.invalid", error.to_string())
+                        ArmillaryCore::Fault::new("request.invalid", error.to_string())
                     })?,
                 )
                 .await;
@@ -439,10 +439,10 @@ async fn execute() -> armillaryCore::Result<()> {
                     create["expiresAt"] = serde_json::json!(expiresAt);
                 }
                 host.createKey(
-                    &armillaryHost::Caller::LocalOwner,
+                    &ArmillaryHost::Caller::LocalOwner,
                     &principal,
                     serde_json::from_value(create).map_err(|error| {
-                        armillaryCore::Fault::new("request.invalid", error.to_string())
+                        ArmillaryCore::Fault::new("request.invalid", error.to_string())
                     })?,
                 )
                 .await
@@ -475,7 +475,7 @@ async fn execute() -> armillaryCore::Result<()> {
             destination,
         } => {
             let config = Config::read(&Config::path(config)?).await?;
-            let store = armillaryStore::Store::open(&config.host.dataDir).await?;
+            let store = ArmillaryStore::Store::open(&config.host.dataDir).await?;
             store.backup(&destination).await?;
             store.close().await;
             println!("Backup created at {}", destination.display());
@@ -485,9 +485,9 @@ async fn execute() -> armillaryCore::Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
+mod Tests {
     use super::{Cli, GROUPS, failure, rootHelp};
-    use armillaryCore::Fault;
+    use ArmillaryCore::Fault;
     use clap::CommandFactory;
 
     #[test]

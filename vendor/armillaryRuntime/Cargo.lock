@@ -3,6 +3,207 @@
 version = 4
 
 [[package]]
+name = "ArmillaryCore"
+version = "0.1.0"
+dependencies = [
+ "ArmillaryKernel",
+ "ArmillaryProtocol",
+ "async-trait",
+ "chrono",
+ "chrono-tz",
+ "fancy-regex",
+ "futures-util",
+ "jsonschema",
+ "language-tags",
+ "regex",
+ "ring",
+ "serde",
+ "serde_json",
+ "subtle",
+ "tokio",
+ "tokio-util",
+ "uuid",
+]
+
+[[package]]
+name = "ArmillaryDrivers"
+version = "0.1.0"
+dependencies = [
+ "ArmillaryCore",
+ "ArmillaryProtocol",
+ "async-trait",
+ "axum",
+ "base64 0.22.1",
+ "chrono",
+ "encoding_rs",
+ "flate2",
+ "futures-util",
+ "hickory-proto",
+ "html5ever",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "image",
+ "reqwest",
+ "scraper",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite",
+ "tokio-util",
+ "url",
+ "uuid",
+ "webpki-roots 1.0.11",
+]
+
+[[package]]
+name = "ArmillaryGateway"
+version = "0.1.0"
+dependencies = [
+ "ArmillaryCore",
+ "ArmillaryMemoryIndex",
+ "ArmillaryProtocol",
+ "ArmillaryStore",
+ "async-trait",
+ "serde_json",
+ "sqlx",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
+name = "ArmillaryHost"
+version = "0.1.0"
+dependencies = [
+ "ArmillaryCore",
+ "ArmillaryDrivers",
+ "ArmillaryGateway",
+ "ArmillaryMemoryIndex",
+ "ArmillaryProtocol",
+ "ArmillaryStore",
+ "ArmillaryTools",
+ "async-trait",
+ "axum",
+ "chrono",
+ "futures-util",
+ "jsonschema",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "uuid",
+]
+
+[[package]]
+name = "ArmillaryKernel"
+version = "0.1.0"
+dependencies = [
+ "ArmillaryProtocol",
+ "chrono",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
+name = "ArmillaryMemoryIndex"
+version = "0.1.0"
+dependencies = [
+ "ArmillaryCore",
+ "ArmillaryProtocol",
+ "arrow-array",
+ "arrow-schema",
+ "async-trait",
+ "futures-util",
+ "lance-index",
+ "lancedb",
+ "pulldown-cmark",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "ArmillaryProject"
+version = "0.1.0"
+dependencies = [
+ "ArmillaryKernel",
+ "ArmillaryProtocol",
+ "cap-std",
+ "globset",
+ "ignore",
+ "regex",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "url",
+ "uuid",
+]
+
+[[package]]
+name = "ArmillaryProtocol"
+version = "0.1.0"
+dependencies = [
+ "jsonschema",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "ArmillaryStore"
+version = "0.1.0"
+dependencies = [
+ "ArmillaryCore",
+ "ArmillaryMemoryIndex",
+ "ArmillaryProtocol",
+ "async-trait",
+ "chrono",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "uuid",
+]
+
+[[package]]
+name = "ArmillaryTools"
+version = "0.1.0"
+dependencies = [
+ "ArmillaryCore",
+ "ArmillaryProtocol",
+ "async-trait",
+ "base64 0.22.1",
+ "futures-util",
+ "globset",
+ "ignore",
+ "jsonschema",
+ "regex",
+ "reqwest",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "uuid",
+]
+
+[[package]]
 name = "adler2"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -75,193 +276,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "db4c94f57a570fce5d381be3289b3f79aef6332d72948fe82ab5772e423ccf92"
 dependencies = [
  "rustversion",
-]
-
-[[package]]
-name = "armillaryCore"
-version = "0.1.0"
-dependencies = [
- "armillaryProtocol",
- "async-trait",
- "chrono",
- "chrono-tz",
- "fancy-regex",
- "futures-util",
- "jsonschema",
- "language-tags",
- "regex",
- "ring",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "subtle",
- "tokio",
- "tokio-util",
- "uuid",
-]
-
-[[package]]
-name = "armillaryDrivers"
-version = "0.1.0"
-dependencies = [
- "armillaryCore",
- "armillaryProtocol",
- "async-trait",
- "axum",
- "base64 0.22.1",
- "chrono",
- "encoding_rs",
- "flate2",
- "futures-util",
- "hickory-proto",
- "html5ever",
- "http-body-util",
- "hyper",
- "hyper-util",
- "image",
- "reqwest",
- "scraper",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "tokio-rustls",
- "tokio-tungstenite",
- "tokio-util",
- "url",
- "uuid",
- "webpki-roots 1.0.11",
-]
-
-[[package]]
-name = "armillaryGateway"
-version = "0.1.0"
-dependencies = [
- "armillaryCore",
- "armillaryMemoryIndex",
- "armillaryProtocol",
- "armillaryStore",
- "async-trait",
- "serde_json",
- "sqlx",
- "tempfile",
- "tokio",
- "tokio-util",
-]
-
-[[package]]
-name = "armillaryHost"
-version = "0.1.0"
-dependencies = [
- "armillaryCore",
- "armillaryDrivers",
- "armillaryGateway",
- "armillaryMemoryIndex",
- "armillaryProtocol",
- "armillaryStore",
- "armillaryTools",
- "async-trait",
- "axum",
- "chrono",
- "futures-util",
- "jsonschema",
- "rustix",
- "serde",
- "serde_json",
- "sqlx",
- "tempfile",
- "tokio",
- "tokio-util",
- "uuid",
-]
-
-[[package]]
-name = "armillaryMemoryIndex"
-version = "0.1.0"
-dependencies = [
- "armillaryCore",
- "armillaryProtocol",
- "arrow-array",
- "arrow-schema",
- "async-trait",
- "futures-util",
- "lance-index",
- "lancedb",
- "pulldown-cmark",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
-]
-
-[[package]]
-name = "armillaryProject"
-version = "0.1.0"
-dependencies = [
- "armillaryProtocol",
- "cap-std",
- "globset",
- "ignore",
- "regex",
- "rustix",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "tokio",
- "url",
- "uuid",
-]
-
-[[package]]
-name = "armillaryProtocol"
-version = "0.1.0"
-dependencies = [
- "jsonschema",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "armillaryStore"
-version = "0.1.0"
-dependencies = [
- "armillaryCore",
- "armillaryMemoryIndex",
- "armillaryProtocol",
- "async-trait",
- "chrono",
- "serde",
- "serde_json",
- "sqlx",
- "tempfile",
- "tokio",
- "tokio-util",
- "uuid",
-]
-
-[[package]]
-name = "armillaryTools"
-version = "0.1.0"
-dependencies = [
- "armillaryCore",
- "armillaryProtocol",
- "async-trait",
- "base64 0.22.1",
- "futures-util",
- "globset",
- "ignore",
- "jsonschema",
- "regex",
- "reqwest",
- "rustix",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "tokio",
- "tokio-util",
- "uuid",
 ]
 
 [[package]]

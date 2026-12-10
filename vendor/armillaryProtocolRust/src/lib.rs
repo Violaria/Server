@@ -1,13 +1,13 @@
-mod commands;
-pub use commands::parseSkillCommand;
-mod generated;
-pub use generated::*;
+mod Commands;
+pub use Commands::ParseSkillCommand;
+mod Generated;
+pub use Generated::*;
 
 /// The bundled schema used for validation and tool descriptor composition.
-pub const SCHEMA: &str = include_str!("../protocol.json");
+pub const ProtocolSchema: &str = include_str!("../protocol.json");
 
 /// Validate wire data before decoding. No network references are resolved.
-pub fn validate(name: &str, value: &serde_json::Value) -> Result<(), String> {
+pub fn ValidateDocument(name: &str, value: &serde_json::Value) -> Result<(), String> {
     use std::sync::{Arc, LazyLock, RwLock};
     static CACHE: LazyLock<RwLock<std::collections::HashMap<String, Arc<jsonschema::Validator>>>> =
         LazyLock::new(|| RwLock::new(std::collections::HashMap::new()));
@@ -19,7 +19,7 @@ pub fn validate(name: &str, value: &serde_json::Value) -> Result<(), String> {
     {
         return validator.validate(value).map_err(|e| e.to_string());
     }
-    let mut schema: serde_json::Value = serde_json::from_str(SCHEMA).map_err(|e| e.to_string())?;
+    let mut schema: serde_json::Value = serde_json::from_str(ProtocolSchema).map_err(|e| e.to_string())?;
     if schema["$defs"].get(name).is_none() {
         return Err(format!("Unknown wire type: {name}"));
     }
@@ -42,7 +42,7 @@ impl From<VersionRef> for RecipeSelection {
 }
 
 impl ToolPreview {
-    pub fn digest(&self) -> &str {
+    pub fn Digest(&self) -> &str {
         match self {
             Self::FileChange(v) => &v.digest,
             Self::Command(v) => &v.digest,
@@ -52,13 +52,13 @@ impl ToolPreview {
             Self::JobInteraction(v) => &v.digest,
         }
     }
-    pub fn fileChange(&self) -> Option<&FileChangePreview> {
+    pub fn FileChangeDetails(&self) -> Option<&FileChangePreview> {
         match self {
             Self::FileChange(v) => Some(&v.fileChange),
             _ => None,
         }
     }
-    pub fn fileChangeMut(&mut self) -> Option<&mut FileChangePreview> {
+    pub fn FileChangeDetailsMut(&mut self) -> Option<&mut FileChangePreview> {
         match self {
             Self::FileChange(v) => Some(&mut v.fileChange),
             _ => None,
@@ -66,7 +66,7 @@ impl ToolPreview {
     }
 }
 impl EffectReceipt {
-    pub fn preview(&self) -> &ToolPreview {
+    pub fn Preview(&self) -> &ToolPreview {
         match self {
             Self::FileChange(v) => &v.fileChange.preview,
             Self::Command(v) => &v.command.preview,
@@ -104,7 +104,7 @@ impl From<JobSubmissionReceipt> for EffectReceipt {
 }
 
 #[cfg(test)]
-mod tests {
+mod Tests {
     use super::*;
     #[test]
     fn sharedWireFixtures() {
@@ -112,7 +112,7 @@ mod tests {
             serde_json::from_str(include_str!("../fixtures.json")).unwrap();
         for fixture in fixtures.as_array().unwrap() {
             assert_eq!(
-                validate(fixture["type"].as_str().unwrap(), &fixture["value"]).is_ok(),
+                ValidateDocument(fixture["type"].as_str().unwrap(), &fixture["value"]).is_ok(),
                 fixture["valid"].as_bool().unwrap(),
                 "{}",
                 fixture["name"]
@@ -121,10 +121,10 @@ mod tests {
     }
     #[test]
     fn promptAbsenceIsExplicit() {
-        assert!(validate("PromptBinding", &serde_json::json!({"mode":"reference"})).is_err());
-        assert!(validate("PromptBinding", &serde_json::json!({"mode":"none"})).is_ok());
+        assert!(ValidateDocument("PromptBinding", &serde_json::json!({"mode":"reference"})).is_err());
+        assert!(ValidateDocument("PromptBinding", &serde_json::json!({"mode":"none"})).is_ok());
         assert!(
-            validate(
+            ValidateDocument(
                 "PromptBinding",
                 &serde_json::json!({"mode":"none","reference":{"id":"p","revision":1}})
             )
@@ -134,7 +134,7 @@ mod tests {
     #[test]
     fn sequenceDoesNotLoseJsPrecision() {
         let event = serde_json::json!({"protocolVersion":"2.0","sessionId":"s","sequence":"9007199254740993","eventId":"s:9007199254740993","type":"run.stateChanged","payload":{}});
-        assert!(validate("Event", &event).is_ok());
+        assert!(ValidateDocument("Event", &event).is_ok());
         let parsed: Event = serde_json::from_value(event.clone()).unwrap();
         assert_eq!(serde_json::to_value(parsed).unwrap(), event);
     }

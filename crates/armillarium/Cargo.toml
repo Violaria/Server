@@ -1,14 +1,18 @@
 [package]
-name = "armillarium"
+name = "Armillarium"
 version.workspace = true
 edition.workspace = true
 license-file.workspace = true
+[[bin]]
+name = "armillarium"
+path = "src/main.rs"
+
 [dependencies]
-armillaryCore.workspace = true
-armillaryHost.workspace = true
-armillaryProtocol.workspace = true
-armillaryStore.workspace = true
-armillaryTools.workspace = true
+ArmillaryCore.workspace = true
+ArmillaryHost.workspace = true
+ArmillaryProtocol.workspace = true
+ArmillaryStore.workspace = true
+ArmillaryTools.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 serde.workspace = true

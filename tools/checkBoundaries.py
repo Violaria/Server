@@ -8,17 +8,17 @@ import tomllib
 
 root = Path(__file__).resolve().parents[1]
 allowed = {
-    'armillaryCore': {'armillaryProtocol'},
-    'armillaryStore': {'armillaryCore', 'armillaryProtocol'},
-    'armillaryDrivers': {'armillaryCore', 'armillaryProtocol'},
-    'armillaryTools': {'armillaryCore', 'armillaryProtocol'},
-    'armillarium': {
-        'armillaryHost',
-        'armillaryCore',
-        'armillaryStore',
-        'armillaryDrivers',
-        'armillaryTools',
-        'armillaryProtocol',
+    'ArmillaryCore': {'ArmillaryProtocol'},
+    'ArmillaryStore': {'ArmillaryCore', 'ArmillaryProtocol'},
+    'ArmillaryDrivers': {'ArmillaryCore', 'ArmillaryProtocol'},
+    'ArmillaryTools': {'ArmillaryCore', 'ArmillaryProtocol'},
+    'Armillarium': {
+        'ArmillaryHost',
+        'ArmillaryCore',
+        'ArmillaryStore',
+        'ArmillaryDrivers',
+        'ArmillaryTools',
+        'ArmillaryProtocol',
     },
 }
 workspace = tomllib.loads((root / 'Cargo.toml').read_text())['workspace']['dependencies']
@@ -26,7 +26,7 @@ for path in (root / 'crates').glob('*/Cargo.toml'):
     data = tomllib.loads(path.read_text())
     name = data['package']['name']
     for dependency, spec in data.get('dependencies', {}).items():
-        if dependency.startswith('armillary') and dependency not in allowed[name]:
+        if dependency.startswith('Armillary') and dependency not in allowed[name]:
             raise SystemExit(f'Forbidden dependency: {name} -> {dependency}')
         if isinstance(spec, dict) and spec.get('workspace'):
             spec = workspace[dependency]
@@ -47,7 +47,7 @@ for package in (root / 'vendor').iterdir():
         if hashlib.sha256((package / name).read_bytes()).hexdigest() != expected:
             raise SystemExit(f'Protocol artifact drift: {package.name}/{name}')
 for path in (root / 'crates').rglob('*.rs'):
-    if '../Client' in path.read_text() or 'armillaryCli' in path.read_text():
+    if '../Client' in path.read_text() or 'ArmillaryCli' in path.read_text():
         raise SystemExit(f'Client source dependency: {path}')
 runtime = json.loads((root / 'vendor/armillaryRuntime/provenance.json').read_text())
 protocol = json.loads((root / 'vendor/armillaryProtocolRust/provenance.json').read_text())
