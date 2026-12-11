@@ -53,9 +53,9 @@ async fn Setup(Stream: bool) -> (Support::Fixture, ResponsesDriver, EffectiveReq
     let mut Fixture = Support::Fixture::New().await;
     Fixture.Context.Snapshot.Instance.Driver = "OpenAI".into();
     Fixture.Context.Snapshot.Instance.Parameters["ContextMeter"] = json!("Utf8Estimate");
-    Fixture.Context.Snapshot.Binding.Parameters["Stream"] = json!(Stream);
-    Fixture.Context.Snapshot.Binding.Parameters["Store"] = json!(false);
-    Fixture.Context.Snapshot.Binding.Parameters["Future"] = json!([null, false, 0]);
+    Fixture.Context.Snapshot.Binding.Parameters["stream"] = json!(Stream);
+    Fixture.Context.Snapshot.Binding.Parameters["store"] = json!(false);
+    Fixture.Context.Snapshot.Binding.Parameters["future"] = json!([null, false, 0]);
     let Driver = ResponsesDriver {
         Transport: Fixture.Driver.Transport.clone(),
         Responses: Fixture.Driver.Responses.clone(),
@@ -67,7 +67,7 @@ async fn Setup(Stream: bool) -> (Support::Fixture, ResponsesDriver, EffectiveReq
         .Recipe
         .as_mut()
         .unwrap()
-        .Profile = "background".into();
+        .Profile = "Background".into();
     let Request = Driver
         .Prepare(
             &Fixture.Context.Snapshot.Instance,

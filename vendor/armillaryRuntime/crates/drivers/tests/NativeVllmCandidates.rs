@@ -7,9 +7,9 @@ use serde_json::{Value, json};
 
 fn Configure(Fixture: &mut Fixture, Streaming: bool) {
     let Binding = &mut Fixture.Context.Snapshot.Binding;
-    Binding.Recipe.as_mut().unwrap().Profile = "candidates".into();
+    Binding.Recipe.as_mut().unwrap().Profile = "Candidates".into();
     Binding.Recipe.as_mut().unwrap().CandidateSelection =
-        Some(serde_json::from_value(json!({"kind":"index","index":1})).unwrap());
+        Some(serde_json::from_value(json!({"Kind":"Index","Index":1})).unwrap());
     Binding.Parameters = json!({"n":2,"max_tokens":32,"stream":Streaming});
 }
 fn Choices() -> Vec<Value> {
@@ -85,13 +85,13 @@ async fn InterleavedNativeCandidatesPreserveCompleteRawDataAndIndividualContinua
                 .await
                 .unwrap()
                 .unwrap();
-            assert_eq!(Payload.Continuation["candidateIndex"], Candidate.Index);
+            assert_eq!(Payload.Continuation["CandidateIndex"], Candidate.Index);
             let Stored = Fixture.Artifacts.0.lock().await;
-            let Shared = &Stored[Payload.Continuation["stream"]["artifactId"]
+            let Shared = &Stored[Payload.Continuation["Stream"]["ArtifactId"]
                 .as_str()
                 .unwrap()];
             assert_eq!(
-                Payload.Continuation["stream"]["sha256"],
+                Payload.Continuation["Stream"]["Sha256"],
                 ArmillaryCore::Digest(Shared)
             );
             let Shared: ArmillaryProtocol::NativeResponsePayload =
@@ -188,7 +188,7 @@ async fn AggregateBudgetAndSequenceContextAreCheckedIndependentlyBeforeDispatch(
         .Recipe
         .as_mut()
         .unwrap()
-        .Profile = "agent".into();
+        .Profile = "Agent".into();
     Fixture
         .Context
         .Snapshot

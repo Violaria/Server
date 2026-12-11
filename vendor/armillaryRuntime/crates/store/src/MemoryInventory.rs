@@ -26,9 +26,11 @@ impl Store {
             .map_err(ArmillaryCore::MemoryArchiveAccess::Invalid)?;
         let mut Transaction = self.Pool.begin().await.map_err(Database)?;
         MemoryArchive::AuthorizeCurrent(&mut Transaction, Archive, Workspace).await?;
-        let Rows: Vec<String> = sqlx::query_scalar("SELECT v.Body FROM MemorySourceHeads h JOIN MemorySourceVersions v USING(Authority,SpaceId,SourceId,Revision) WHERE h.Authority=? AND h.SpaceId=? AND h.SourceId>? ORDER BY h.SourceId LIMIT ?")
+        // Newest source first: a head's rowid grows with its first write. The page
+        // cursor stays the last SourceId, and its rowid continues the order.
+        let Rows: Vec<String> = sqlx::query_scalar("SELECT v.Body FROM MemorySourceHeads h JOIN MemorySourceVersions v USING(Authority,SpaceId,SourceId,Revision) WHERE h.Authority=?1 AND h.SpaceId=?2 AND (?3 IS NULL OR h.rowid<(SELECT a.rowid FROM MemorySourceHeads a WHERE a.Authority=?1 AND a.SpaceId=?2 AND a.SourceId=?3)) ORDER BY h.rowid DESC LIMIT ?4")
             .bind(&Archive.Identity.Authority).bind(&Archive.Identity.SpaceId)
-            .bind(AfterIdentifier(Page.AfterId.as_deref())).bind((Page.Limit+1) as i64)
+            .bind(Page.AfterId.as_deref()).bind((Page.Limit+1) as i64)
             .fetch_all(&mut *Transaction).await.map_err(Database)?;
         let mut Items: Vec<MemorySourceVersion> =
             Rows.iter().map(|Row| Decode(Row)).collect::<Result<_>>()?;
@@ -101,12 +103,14 @@ impl Store {
                 Attempt: Build.Attempt,
                 LeaseEpoch: Build.LeaseEpoch,
                 ErrorCode,
-                Embedding: Build.Target.Spec.Embedding.map(|Embedding| {
-                    MemoryEmbeddingConfiguration {
+                Embedding: Build
+                    .Target
+                    .Spec
+                    .Embedding
+                    .map(|Embedding| MemoryEmbeddingVersion {
                         Binding: Embedding.Binding,
                         Dimensions: Embedding.Dimensions as u64,
-                    }
-                }),
+                    }),
             });
         }
         let PublishedId: Option<String> = sqlx::query_scalar(

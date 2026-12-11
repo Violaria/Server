@@ -54,7 +54,6 @@ pub fn ValidateReranker(
         (None, None) => Ok(()),
         (Some(Reference), Some(Resolved))
             if Resolved.Binding.Id == Reference.Id
-                && Resolved.Binding.Revision == Reference.Revision
                 && Resolved.Capability.Id == "Text.Rerank"
                 && Resolved.Capability.SideEffect == SideEffect::None =>
         {

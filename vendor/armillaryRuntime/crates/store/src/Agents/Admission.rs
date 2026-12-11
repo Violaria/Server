@@ -124,6 +124,23 @@ async fn AgentAuthority(
     Ok((Row.get("Authority"), Row.get("AdmittedAccess")))
 }
 
+/// The definition revision the Session froze for the Agent alias.
+fn FrozenDefinition(
+    Root: &SessionSnapshot,
+    Policy: &AgentPolicy,
+    Alias: &str,
+) -> Result<VersionRef> {
+    Root.AgentDefinitions
+        .as_ref()
+        .and_then(|Definitions| Definitions.get(Alias))
+        .filter(|_| Policy.Bindings.contains_key(Alias))
+        .map(|Resolved| VersionRef {
+            Id: Resolved.Definition.Id.clone(),
+            Revision: Resolved.Definition.Revision,
+        })
+        .ok_or_else(|| Fault::New("Agent.Binding", "Agent alias is absent"))
+}
+
 impl Store {
     pub async fn AcceptedAgent(
         &self,
@@ -259,11 +276,7 @@ impl Store {
             Team: Request.Team.clone(),
             ParentAgentId: ParentIdentity.as_ref().map(|Parent| Parent.Id.clone()),
             Alias: Request.Agent.clone(),
-            Definition: Policy
-                .Bindings
-                .get(&Request.Agent)
-                .ok_or_else(|| Fault::New("Agent.Binding", "Agent alias is absent"))?
-                .clone(),
+            Definition: FrozenDefinition(&Root, Policy, &Request.Agent)?,
             Depth,
             Context: Agents::ContextEvidence(
                 Request.ContextMode.clone(),

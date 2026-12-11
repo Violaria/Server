@@ -13,7 +13,7 @@ async fn RecoveryRefundsUnsentGenerationAndSelectorOnceButKeepsUnknownPair() {
     Snapshot.Binding.Recipe = Some(serde_json::from_value(json!({"Version":"1","Profile":"Candidates","CandidateSelection":{"Kind":"Model","Binding":{"Id":"judge","Revision":1},"Prompt":{"Id":"judge","Revision":1}}})).unwrap());
     let Content = "Select one candidate.";
     Snapshot.ModelSelectors = Some(std::collections::BTreeMap::from([("model@1".into(), ModelSelectorSnapshot {
-        SourceBinding: VersionRef {Id:"Model".into(), Revision:1},
+        SourceBinding: VersionRef {Id:"model".into(), Revision:1},
         Model: ResolvedModel {Binding:Judge, Instance:Snapshot.Instance.clone()},
         Prompt: serde_json::from_value(json!({"Reference":{"Id":"judge","Revision":1},"Content":Content,"Variables":{},"Sha256":ArmillaryCore::Digest(Content.as_bytes())})).unwrap(),
     })]));

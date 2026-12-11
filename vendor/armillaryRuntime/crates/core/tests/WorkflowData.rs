@@ -135,7 +135,7 @@ async fn ConditionalDeliveryPreservesOrderDataAndConditionEdges() {
         if Node.Id == "deliver" {
             Node.DependsOn = vec!["checkpoint".into()];
             Node.Input = WorkflowBuilder::Step("content", "/Title").unwrap();
-            Node.When = Some(WorkflowBuilder::Step("Approval", "").unwrap());
+            Node.When = Some(WorkflowBuilder::Step("approval", "").unwrap());
         }
         Builder.Node(Node).unwrap();
     }
@@ -147,8 +147,8 @@ async fn ConditionalDeliveryPreservesOrderDataAndConditionEdges() {
     assert_eq!(
         json!(Graph.Dependencies),
         json!({
-            "Approval": [], "checkpoint": [], "Content": [],
-            "deliver": ["Approval", "checkpoint", "content"]
+            "approval": [], "checkpoint": [], "content": [],
+            "deliver": ["approval", "checkpoint", "content"]
         })
     );
     for (Approved, Expected) in [(true, json!("Draft")), (false, Value::Null)] {
@@ -173,8 +173,8 @@ fn InvalidMappingLocatesTheNodeAndNestedField() {
     Document.Nodes[0].Input = json!({"a/b~c": [{"$Input": "Invalid"}]});
     let Error = Graph(&Document).err().unwrap();
     assert_eq!(Error.Code, "Workflow.Pointer");
-    assert_eq!(Error.Params["node"], "deliver");
-    assert_eq!(Error.Params["Path"], "/nodes/0/input/a~1b~0c/0");
+    assert_eq!(Error.Params["Node"], "deliver");
+    assert_eq!(Error.Params["Path"], "/Nodes/0/Input/a~1b~0c/0");
     let Value = json!(Document);
     assert_eq!(
         Value.pointer(Error.Params["Path"].as_str().unwrap()),
@@ -266,7 +266,7 @@ async fn MissingInputAndObjectKeyMismatchFailExplicitly() {
     );
     let Invalid = Definition(
         "Transform",
-        json!({"InputSchema":{},"OutputSchema":{},"Expression":{"Kind":"object","Keys":["Approved"],"Arguments":[]}}),
+        json!({"InputSchema":{},"OutputSchema":{},"Expression":{"Kind":"Object","Keys":["Approved"],"Arguments":[]}}),
         json!({}),
     );
     assert_eq!(

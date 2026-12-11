@@ -145,13 +145,10 @@ pub fn ValidateRoute(Route: &GatewayRoute) -> Result<()> {
             return Err(Invalid("Candidate IDs must be unique"));
         }
         let (Kind, Reference) = TargetReference(&Candidate.Target);
-        if Reference.Id.is_empty()
-            || Reference.Id.len() > 128
-            || Reference.Revision > crate::Limits::ExactInteger
-        {
+        if Reference.Id.is_empty() || Reference.Id.len() > 128 {
             return Err(Invalid("Invalid target reference"));
         }
-        if !References.insert((Kind, &Reference.Id, Reference.Revision)) {
+        if !References.insert((Kind, &Reference.Id)) {
             return Err(Invalid(
                 "Repeated target; express weighting with its weight",
             ));
@@ -166,11 +163,38 @@ pub fn ValidateRoute(Route: &GatewayRoute) -> Result<()> {
     Ok(())
 }
 
-pub fn TargetReference(Target: &GatewayTargetRef) -> (&'static str, &VersionRef) {
+/// The kind and ID of the configuration a route candidate targets.
+pub fn TargetReference(Target: &GatewayTargetRef) -> (&'static str, &ConfigRef) {
     match Target {
         GatewayTargetRef::Model(Target) => ("Bindings", &Target.Reference),
         GatewayTargetRef::Capability(Target) => ("CapabilityBindings", &Target.Reference),
         GatewayTargetRef::Instance(Target) => ("Instances", &Target.Reference),
+    }
+}
+
+/// The kind and exact revision of the configuration an attempt targeted.
+pub fn TargetVersion(Target: &GatewayTargetVersion) -> (&'static str, &VersionRef) {
+    match Target {
+        GatewayTargetVersion::Model(Target) => ("Bindings", &Target.Reference),
+        GatewayTargetVersion::Capability(Target) => ("CapabilityBindings", &Target.Reference),
+        GatewayTargetVersion::Instance(Target) => ("Instances", &Target.Reference),
+    }
+}
+
+/// Whether the route candidate `Candidate` names the frozen target `Frozen`:
+/// the same kind, configuration ID and, for a capability, capability ID.
+pub fn TargetNames(Candidate: &GatewayTargetRef, Frozen: &GatewayTargetVersion) -> bool {
+    match (Candidate, Frozen) {
+        (GatewayTargetRef::Model(Left), GatewayTargetVersion::Model(Right)) => {
+            Left.Reference.Id == Right.Reference.Id
+        }
+        (GatewayTargetRef::Capability(Left), GatewayTargetVersion::Capability(Right)) => {
+            Left.Reference.Id == Right.Reference.Id && Left.Capability.Id == Right.Capability.Id
+        }
+        (GatewayTargetRef::Instance(Left), GatewayTargetVersion::Instance(Right)) => {
+            Left.Reference.Id == Right.Reference.Id
+        }
+        _ => false,
     }
 }
 
@@ -235,10 +259,18 @@ pub trait GatewayConfigurationStore: Send + Sync {
         &self,
         Request: &GatewayPublishRequest,
     ) -> Result<GatewayConfiguration>;
+    /// The exact revision `Reference` of a gateway configuration of `Kind`.
     async fn GatewayConfiguration(
         &self,
         Kind: &str,
         Reference: &VersionRef,
+    ) -> Result<GatewayConfiguration>;
+    /// The revision a configuration reference resolves to: the one the
+    /// current Session resolution uses, or else the newest.
+    async fn ResolvedGatewayConfiguration(
+        &self,
+        Kind: &str,
+        Reference: &ConfigRef,
     ) -> Result<GatewayConfiguration>;
     async fn GatewayConfigurations(
         &self,
@@ -246,10 +278,8 @@ pub trait GatewayConfigurationStore: Send + Sync {
     ) -> Result<GatewayConfigPage>;
     async fn GatewayRouteNamed(&self, Name: &str) -> Result<GatewayRoute>;
     async fn GatewayConsumer(&self, Consumer: &str) -> Result<Option<GatewayConsumerBinding>>;
-    async fn GatewayInstancePolicy(
-        &self,
-        Instance: &VersionRef,
-    ) -> Result<Option<GatewayInstancePolicy>>;
+    /// The current policy of the instance `Instance`, which follows its instance by ID.
+    async fn GatewayInstancePolicy(&self, Instance: &str) -> Result<Option<GatewayInstancePolicy>>;
 }
 
 #[cfg(test)]

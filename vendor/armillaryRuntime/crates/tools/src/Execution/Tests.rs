@@ -23,8 +23,8 @@ fn Config() -> ExecutionConfig {
 fn Context() -> SessionContext {
     SessionContext{WorktreeId: None,ModelTools: Default::default(), GatewaySelection: None,ModelControls: None,
 SessionId:"s".into(),RunId:"r".into(),WorkspaceId:"work".into(),Control:Arc::new(Control::default()),Snapshot:serde_json::from_value(json!({
- "Recipe":{"Id":"r","Revision":1,"ModelBinding":{"Id":"b","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Exec"],"RequireApproval":["Exec"]},"Budget":{"MaxTurns":3,"MaxOutputTokens":1024,"TimeoutSeconds":20}},
- "Binding":{"Id":"b","Revision":1,"Instance":{"Id":"i","Revision":1},"ProviderModel":"Fixture","ContextTokens":8192,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{}},
+ "Recipe":{"Id":"r","Revision":1,"ModelBinding":{"Id":"b"},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Exec"],"RequireApproval":["Exec"]},"Budget":{"MaxTurns":3,"MaxOutputTokens":1024,"TimeoutSeconds":20}},
+ "Binding":{"Id":"b","Revision":1,"Instance":{"Id":"i"},"ProviderModel":"Fixture","ContextTokens":8192,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{}},
  "Instance":{"Id":"i","Revision":1,"Driver":"vLLM","Endpoint":"http://127.0.0.1:1","ResourceGroup":"g","MaxConcurrency":1,"Parameters":{}},"Prompts":{},"ToolDefinitions":[]
  })).unwrap()}
 }

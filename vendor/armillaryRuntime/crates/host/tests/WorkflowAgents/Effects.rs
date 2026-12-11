@@ -7,7 +7,7 @@ fn Writer(Name: &str) -> Value {
     Node(
         Name,
         "ToolWithEffects",
-        json!({"Path":format!("{Name}.txt"),"ExpectedVersion":"missing","Content":"approved effect 星"}),
+        json!({"Path":format!("{Name}.txt"),"ExpectedVersion":"Missing","Content":"approved effect 星"}),
         json!({"Tool":"Write"}),
     )
 }
@@ -537,7 +537,7 @@ async fn EffectAgentContinuesReasoningOnlyAfterOwnedApproval() {
             .lock()
             .await
             .iter()
-            .filter(|Request| Request["Model"] == "helper")
+            .filter(|Request| Request["model"] == "helper")
             .count(),
         1
     );

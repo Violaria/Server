@@ -11,24 +11,24 @@ use std::{sync::Arc, time::Duration};
 
 /// One Read call for the input `tools`, then a final answer.
 async fn Chat(Json(Body): Json<Value>) -> impl IntoResponse {
-    let Last = Body["Messages"].as_array().unwrap().last().unwrap().clone();
-    let Tools = Last["Content"] == "Tools";
+    let Last = Body["messages"].as_array().unwrap().last().unwrap().clone();
+    let Tools = Last["content"] == "Tools";
     let Delta = if Tools {
         json!({"tool_calls":[{"index":0,"id":"read-a","type":"function","function":{"name":"Read","arguments":"{\"Path\":\"input.txt\"}"}}]})
     } else {
-        json!({"Content":"Done"})
+        json!({"content":"Done"})
     };
     (
         [(header::CONTENT_TYPE, "text/event-stream")],
         format!(
             "data: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
-            json!({"choices":[{"index":0,"delta":Delta,"finish_reason":if Tools{"tool_calls"}else{"Stop"}}]}),
+            json!({"choices":[{"index":0,"delta":Delta,"finish_reason":if Tools{"tool_calls"}else{"stop"}}]}),
             json!({"choices":[],"usage":{"completion_tokens":4}})
         ),
     )
 }
 async fn Open(Dir: &std::path::Path, Endpoint: &str) -> Arc<Host> {
-    let Config: HostConfig = serde_json::from_value(json!({"DataDir":Dir.join("data"),"Workspaces":{"work":Dir,"other":Dir},"readDescription":"Read text"})).unwrap();
+    let Config: HostConfig = serde_json::from_value(json!({"DataDir":Dir.join("data"),"Workspaces":{"work":Dir,"other":Dir},"ReadDescription":"Read text"})).unwrap();
     let Host = Host::Open(Config, ArmillaryHost::HostExtensions::default())
         .await
         .unwrap();
@@ -36,15 +36,15 @@ async fn Open(Dir: &std::path::Path, Endpoint: &str) -> Arc<Host> {
         for (Kind, Body) in [
             (
                 "Instances",
-                json!({"Id":"local","Revision":1,"Driver":"vLLM","Endpoint":Endpoint,"ResourceGroup":"g","MaxConcurrency":4,"Parameters":{"contextMeter":"Utf8Estimate"}}),
+                json!({"Id":"local","Revision":1,"Driver":"vLLM","Endpoint":Endpoint,"ResourceGroup":"g","MaxConcurrency":4,"Parameters":{"ContextMeter":"Utf8Estimate"}}),
             ),
             (
                 "Bindings",
-                json!({"Id":"brain","Revision":1,"Instance":{"Id":"local","Revision":1},"ProviderModel":"Fixture","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}}),
+                json!({"Id":"brain","Revision":1,"Instance":{"Id":"local"},"ProviderModel":"fixture","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}}),
             ),
             (
                 "Recipes",
-                json!({"Id":"Agent","Revision":1,"ModelRoute":{"Id":"brain","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Read"],"RequireApproval":["Read"]},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":20}}),
+                json!({"Id":"Agent","Revision":1,"ModelRoute":{"Id":"brain"},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Read"],"RequireApproval":["Read"]},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":20}}),
             ),
         ] {
             if Kind == "Recipes" {
@@ -180,7 +180,7 @@ async fn ARunsApprovalAndCompletionReachGrantedPrincipalsUntilEachHasSeenThem() 
     })
     .await;
     let Completed = Done.Items[0].clone();
-    assert_eq!(Completed.Id, format!("run:{}", Run.Id));
+    assert_eq!(Completed.Id, format!("Run:{}", Run.Id));
     Until(&Host, &Owner, |List| {
         Kinds(List) == [AttentionKind::Completed]
     })

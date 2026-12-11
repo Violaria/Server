@@ -44,7 +44,7 @@ async fn Host() -> (tempfile::TempDir, std::sync::Arc<Host>) {
     let Config: HostConfig = serde_json::from_value(json!({
         "DataDir": Dir.path().join("data"),
         "Workspaces": {"work": Dir.path()},
-        "readDescription": "Read workspace text."
+        "ReadDescription": "Read workspace text."
     }))
     .unwrap();
     let Host = Host::Open(Config, ArmillaryHost::HostExtensions::default())
@@ -209,7 +209,7 @@ async fn KeysAuthenticateWithinTheirPrincipalAndEndByRevocationExpiryOrDisableme
     assert_eq!(
         Host.MemoryOperation(
             &Guest,
-            "indexes/list",
+            "Indexes/List",
             json!({"Archive":{"Id":"notes","Revision":1},"WorkspaceId":"work"})
         )
         .await

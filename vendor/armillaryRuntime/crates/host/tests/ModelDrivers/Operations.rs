@@ -84,7 +84,7 @@ async fn RestartResumesOnlyKnownRemoteIdentityOnOriginalRunAndBudget() {
             "remote source survives Host restart",
         )
         .unwrap();
-        let Config: HostConfig = serde_json::from_value(json!({"DataDir":Dir.path().join("data"),"Workspaces":{"w":Dir.path()},"readDescription":"Read text."})).unwrap();
+        let Config: HostConfig = serde_json::from_value(json!({"DataDir":Dir.path().join("data"),"Workspaces":{"w":Dir.path()},"ReadDescription":"Read text."})).unwrap();
         let Evidence = Arc::new(Evidence::default());
         Evidence.RemoteBlocked.store(true, Ordering::SeqCst);
         Evidence
@@ -97,9 +97,9 @@ async fn RestartResumesOnlyKnownRemoteIdentityOnOriginalRunAndBudget() {
             ArmillaryCore::Native::NativeResponses::New(Arc::new(Host.Store.clone())),
         ));
         Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Instances",0,json!({"Id":"main","Revision":1,"Driver":"fixtureMain","Endpoint":"http://127.0.0.1:1","ResourceGroup":"shared","MaxConcurrency":1,"Parameters":{}})).await.unwrap();
-        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Bindings",0,json!({"Id":"main","Revision":1,"Instance":{"Id":"main","Revision":1},"ProviderModel":"main","ContextTokens":32768,"MaxOutputTokens":128,"Capabilities":["Chat"],"Parameters":{"Native":{"exact":true}},"Recipe":{"Version":"1","Profile":"Background"}})).await.unwrap();
+        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Bindings",0,json!({"Id":"main","Revision":1,"Instance":{"Id":"main"},"ProviderModel":"main","ContextTokens":32768,"MaxOutputTokens":128,"Capabilities":["Chat"],"Parameters":{"Native":{"exact":true}},"Recipe":{"Version":"1","Profile":"Background"}})).await.unwrap();
         crate::ModelRoutes::Single(&Host.Store, "main", 1).await;
-        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes",0,json!({"Id":"r","Revision":1,"ModelRoute":{"Id":"main","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Read"],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":512,"TimeoutSeconds":60}})).await.unwrap();
+        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes",0,json!({"Id":"r","Revision":1,"ModelRoute":{"Id":"main"},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Read"],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":512,"TimeoutSeconds":60}})).await.unwrap();
         let Session = Host
             .CreateSession(
                 &ArmillaryHost::Caller::LocalOwner,
@@ -514,7 +514,7 @@ async fn ARecoveryRefusedForADisabledInstanceProceedsOnceItIsEnabled() {
         "remote source survives Host restart",
     )
     .unwrap();
-    let Config: HostConfig = serde_json::from_value(json!({"DataDir":Dir.path().join("data"),"Workspaces":{"w":Dir.path()},"readDescription":"Read text."})).unwrap();
+    let Config: HostConfig = serde_json::from_value(json!({"DataDir":Dir.path().join("data"),"Workspaces":{"w":Dir.path()},"ReadDescription":"Read text."})).unwrap();
     let Evidence = Arc::new(Evidence::default());
     Evidence.RemoteBlocked.store(true, Ordering::SeqCst);
     Evidence.RemoteWithoutReceipt.store(false, Ordering::SeqCst);
@@ -528,12 +528,12 @@ async fn ARecoveryRefusedForADisabledInstanceProceedsOnceItIsEnabled() {
     Routes::Publish(
         &Host,
         "InstancePolicies",
-        json!({"Id":"main","Revision":1,"Instance":{"Id":"main","Revision":1},"Enabled":true}),
+        json!({"Id":"main","Revision":1,"Instance":{"Id":"main"},"Enabled":true}),
     )
     .await;
-    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Bindings",0,json!({"Id":"main","Revision":1,"Instance":{"Id":"main","Revision":1},"ProviderModel":"main","ContextTokens":32768,"MaxOutputTokens":128,"Capabilities":["Chat"],"Parameters":{"Native":{"exact":true}},"Recipe":{"Version":"1","Profile":"Background"}})).await.unwrap();
+    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Bindings",0,json!({"Id":"main","Revision":1,"Instance":{"Id":"main"},"ProviderModel":"main","ContextTokens":32768,"MaxOutputTokens":128,"Capabilities":["Chat"],"Parameters":{"Native":{"exact":true}},"Recipe":{"Version":"1","Profile":"Background"}})).await.unwrap();
     crate::ModelRoutes::Single(&Host.Store, "main", 1).await;
-    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes",0,json!({"Id":"r","Revision":1,"ModelRoute":{"Id":"main","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Read"],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":512,"TimeoutSeconds":60}})).await.unwrap();
+    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes",0,json!({"Id":"r","Revision":1,"ModelRoute":{"Id":"main"},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Read"],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":512,"TimeoutSeconds":60}})).await.unwrap();
     let Session = Host
         .CreateSession(
             &ArmillaryHost::Caller::LocalOwner,
@@ -618,7 +618,7 @@ async fn ARecoveryRefusedForADisabledInstanceProceedsOnceItIsEnabled() {
     Routes::Publish(
         &Host,
         "InstancePolicies",
-        json!({"Id":"main","Revision":3,"Instance":{"Id":"main","Revision":1},"Enabled":true}),
+        json!({"Id":"main","Revision":3,"Instance":{"Id":"main"},"Enabled":true}),
     )
     .await;
     tokio::time::timeout(Duration::from_secs(5), async {

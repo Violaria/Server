@@ -41,6 +41,7 @@ fn Rows(Target: &IndexTarget, Id: &str, Text: &str, Vector: Option<Vec<f32>>) ->
             State: MemorySourceState::Active,
             Actor: MemorySourceActor::User,
             Provenance: MemorySourceProvenance {
+                Agent: None,
                 Web: None,
                 Execution: None,
                 Kind: MemorySourceKind::Document,
@@ -485,13 +486,13 @@ async fn TheEmbeddedEngineDeclaresTheIdentityStoredIndexesAreNamedBy() {
     for (Dense, Fingerprint, Table) in [
         (
             false,
-            "b9ff64aaf39b0d90becb88a0266000b5d1f82ec289ce31ebfbf2176fc1e724d5",
-            "g_7a7344cd74839e1ac7b43ab6646a09ef0e52c0877e80b3c7ce945be344ad00b8",
+            "d4a6ec54b17c00201b71b72a37c890713ab4ce6e1feabe864f03213895fb10fb",
+            "g_3e8ed7babff42057e2940ba88b43393f95990c071383da99a4fbeb764d41494f",
         ),
         (
             true,
-            "73b8ba7198826126b06a6d43d3694793000346901737e101bdbbaec18c58f00a",
-            "g_1e247fa8602358c1d96cac53472d1304b16e9a95a4c2a18b7c5bc436fe3c8e54",
+            "3a052afbb8e83a97f7fa2d84b18c05482eefda6ddfb82eb66979a384c194b518",
+            "g_8d298c9924b3d9f7e40fba974929ce35918b9f05dd8b5ab2ccf2711ed1291b3c",
         ),
     ] {
         let Target = Target("space-a", Dense);

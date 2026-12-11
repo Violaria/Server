@@ -11,13 +11,13 @@ impl Fixture {
         self.Host.ImportMemorySource(&Archive,"w",serde_json::from_value(json!({"OperationId":"seed-role","SourceId":"seed","ExpectedRevision":0,"Actor":"User","Provenance":{"Kind":"Document","RecordId":"observatory"},"MediaType":"text/plain","Content":"Observatory original coordinates are available."})).unwrap()).await.unwrap();
         let mut Recipe = self.Host.Config("Recipes", "Agent", 1).await.unwrap();
         let mut Policy = Recipe["SourceMemory"].clone();
-        Policy["Bindings"]["Project"]["Archive"] = json!(Archive);
+        Policy["Bindings"]["Project"]["Archive"] = json!({"Id": Archive.Id});
         Policy["Bindings"]["Project"]["Policy"]["VisibleMessages"] = json!(true);
         Policy["Bindings"]["Project"]["Policy"]["ToolResults"] = json!(true);
         // Assistant prose is deliberately excluded from this test corpus.
-        self.Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Agents",0,json!({"Id":"astronomer","Revision":1,"ModelRoute":{"Id":"brain","Revision":1},"Prompt":{"Mode":"None"},"Tools":["Read"],"Delegates":[],"Budget":{"MaxTurns":4,"MaxOutputTokens":1024,"MaxTokensPerTurn":128,"TimeoutSeconds":30},"SourceMemory":Policy,"SourceMemoryPrompt":{"Mode":"None"}})).await.unwrap();
+        self.Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Agents",0,json!({"Id":"astronomer","Revision":1,"ModelRoute":{"Id":"brain"},"Prompt":{"Mode":"None"},"Tools":["Read"],"Delegates":[],"Budget":{"MaxTurns":4,"MaxOutputTokens":1024,"MaxTokensPerTurn":128,"TimeoutSeconds":30},"SourceMemory":Policy,"SourceMemoryPrompt":{"Mode":"None"}})).await.unwrap();
         Recipe["Revision"] = json!(2);
-        Recipe["Agents"] = json!({"Bindings":{"observer":{"Id":"astronomer","Revision":1}},"MaxAgents":4,"MaxActiveExecutions":2,"MaxDepth":2,"MaxExecutions":8,"MaxInboxMessages":4,"MaxInboxBytes":4096,"MaxTranscriptBytes":131072});
+        Recipe["Agents"] = json!({"Bindings":{"observer":{"Id":"astronomer"}},"MaxAgents":4,"MaxActiveExecutions":2,"MaxDepth":2,"MaxExecutions":8,"MaxInboxMessages":4,"MaxInboxBytes":4096,"MaxTranscriptBytes":131072});
         self.Host
             .PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes", 1, Recipe)
             .await
@@ -225,7 +225,7 @@ async fn StableRoleCollectsPrivateOriginalsAndRecallsAcrossSessionsWithoutParent
     let Saved = Journal.SourceMemoryContext().await.unwrap().unwrap();
     // The frame shows the saved selection without the Run and query identity.
     let mut Shown = json!(Saved);
-    for Key in ["runId", "queryMessageId", "queryDigest"] {
+    for Key in ["RunId", "QueryMessageId", "QueryDigest"] {
         Shown.as_object_mut().unwrap().remove(Key);
     }
     assert_eq!(Shown, Frame["Context"]);
@@ -268,7 +268,7 @@ async fn WorkflowRolesHaveIndependentFrozenQueriesAndOriginalNodesKeepNoRecall()
     Fixture.Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Workflows",0,json!({"Id":"observe","Revision":1,"InputSchema":{"type":"object"},"OutputSchema":{},"Nodes":[Node("a",true),Node("b",true),Node("old",false)],"Output":{"$Step":"a","Pointer":""},"MaxConcurrent":2,"TimeoutSeconds":60})).await.unwrap();
     let mut Recipe = Fixture.Host.Config("Recipes", "Agent", 2).await.unwrap();
     Recipe["Revision"] = json!(3);
-    Recipe["WorkflowBindings"] = json!({"observe":{"Id":"observe","Revision":1}});
+    Recipe["WorkflowBindings"] = json!({"observe":{"Id":"observe"}});
     Recipe["Permissions"]["AllowedTools"]
         .as_array_mut()
         .unwrap()

@@ -8,9 +8,9 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 fn Snapshot(Writable: bool) -> SessionSnapshot {
     serde_json::from_value(json!({
-        "Recipe":{"Id":"r","Revision":1,"ModelBinding":{"Id":"b","Revision":1},"Prompts":{"Memory":{"Mode":"Reference","Reference":{"Id":"p","Revision":1}}},"Permissions":{"AllowedTools":["MemoryList","MemoryRead","MemorySearch","MemoryWrite","MemoryForget"],"RequireApproval":[]},"Budget":{"MaxTurns":5,"MaxOutputTokens":2048,"TimeoutSeconds":10},"Memory":{"Bindings":{"Project":{"Space":{"Id":"notes","Revision":1},"Writable":Writable}},"IndexMaxLines":200,"IndexMaxBytes":25000}},
-        "Binding":{"Id":"b","Revision":1,"Instance":{"Id":"i","Revision":1},"ProviderModel":"m","ContextTokens":32768,"MaxOutputTokens":512,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}},
-        "Instance":{"Id":"i","Revision":1,"Driver":"vLLM","Endpoint":"http://localhost:1","ResourceGroup":"g","MaxConcurrency":1,"Parameters":{"contextMeter":"Utf8Estimate"}},
+        "Recipe":{"Id":"r","Revision":1,"ModelBinding":{"Id":"b"},"Prompts":{"Memory":{"Mode":"Reference","Reference":{"Id":"p"}}},"Permissions":{"AllowedTools":["MemoryList","MemoryRead","MemorySearch","MemoryWrite","MemoryForget"],"RequireApproval":[]},"Budget":{"MaxTurns":5,"MaxOutputTokens":2048,"TimeoutSeconds":10},"Memory":{"Bindings":{"Project":{"Space":{"Id":"notes"},"Writable":Writable}},"IndexMaxLines":200,"IndexMaxBytes":25000}},
+        "Binding":{"Id":"b","Revision":1,"Instance":{"Id":"i"},"ProviderModel":"m","ContextTokens":32768,"MaxOutputTokens":512,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}},
+        "Instance":{"Id":"i","Revision":1,"Driver":"vLLM","Endpoint":"http://localhost:1","ResourceGroup":"g","MaxConcurrency":1,"Parameters":{"ContextMeter":"Utf8Estimate"}},
         "Prompts":{"Memory":{"Reference":{"Id":"p","Revision":1},"Sha256":Digest(b"External"),"Content":"External","Variables":{}}},"ToolDefinitions":[],
         "MemorySpaces":{"Project":{"Id":"notes","Revision":1,"Store":"SqliteMemory","Retriever":"TextMemory","Namespace":"work-notes","WorkspaceIds":["w"],"MaxDocumentBytes":131072,"MaxTotalBytes":16777216,"MaxDocuments":1024}}
     })).unwrap()
@@ -301,7 +301,8 @@ async fn FrozenRecallSearchAndCompleteBackupAreIndependentOfLaterEdits() {
     .await
     .unwrap();
     let Policy = Context.Snapshot.Recipe.Memory.as_ref().unwrap();
-    let Index = Memory::Index("Project", &Policy.Bindings["Project"], Policy, Some(&Doc)).unwrap();
+    let Bound = &Context.Snapshot.MemorySpaces.as_ref().unwrap()["Project"];
+    let Index = Memory::Index("Project", Bound, Policy, Some(&Doc)).unwrap();
     let Frozen = MemoryContext {
         SessionId: "a".into(),
         RunId: Context.RunId.clone(),
@@ -454,7 +455,8 @@ fn UnicodeBoundsMissingIndexesAndPromptAuthority() {
     assert_eq!(Memory::BoundedIndex("星月\nsecond", 1, 100), "星月\n");
     let mut Snapshot = Snapshot(true);
     let Policy = Snapshot.Recipe.Memory.as_ref().unwrap();
-    let Empty = Memory::Index("Project", &Policy.Bindings["Project"], Policy, None).unwrap();
+    let Bound = &Snapshot.MemorySpaces.as_ref().unwrap()["Project"];
+    let Empty = Memory::Index("Project", Bound, Policy, None).unwrap();
     assert!(!Empty.Exists);
     assert_eq!(Empty.Revision, 0);
     assert_eq!(Empty.LoadedSha256, Digest(b""));

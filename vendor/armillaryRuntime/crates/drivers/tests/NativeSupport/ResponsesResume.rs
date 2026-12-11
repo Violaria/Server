@@ -51,7 +51,7 @@ fn Event(Value: Value) -> NativeStreamEvent {
 }
 async fn Prefix(Fixture: &Fixture) -> (ModelOperationResult, FrameSink) {
     let mut Operation = PendingOperation(Fixture);
-    Operation.State = "running".into();
+    Operation.State = "Running".into();
     let Recorder = FrameSink::default();
     for Value in [
         json!({"type":"response.created","sequence_number":0,"response":{"object":"response","id":"resp_fixture","status":"in_progress"}}),
@@ -79,7 +79,7 @@ fn Completed(Arguments: &str) -> Value {
 #[tokio::test]
 async fn ResumedStreamRetainsPartialArgumentsAcrossLossAndReplaysTerminalWithoutNetwork() {
     let (mut Fixture, Driver) = Fixture().await;
-    Fixture.Context.Snapshot.Binding.Parameters["Stream"] = json!(true);
+    Fixture.Context.Snapshot.Binding.Parameters["stream"] = json!(true);
     let (Operation, Recorder) = Prefix(&Fixture).await;
     let Second = json!({"type":"response.function_call_arguments.delta","sequence_number":2,"output_index":0,"delta":"\"evidence.txt\"}"});
     *Fixture.Backend.Chat.lock().await = (200, Stream(&[Second]));
@@ -191,7 +191,7 @@ async fn ResumedStreamRetainsPartialArgumentsAcrossLossAndReplaysTerminalWithout
 async fn ResumedStreamRejectsMissingJournalForeignIdConflictingQueryAndChangedArguments() {
     for Mode in ["journal", "query", "identity", "arguments"] {
         let (mut Fixture, Driver) = Fixture().await;
-        Fixture.Context.Snapshot.Binding.Parameters["Stream"] = json!(true);
+        Fixture.Context.Snapshot.Binding.Parameters["stream"] = json!(true);
         let (Operation, Recorder) = Prefix(&Fixture).await;
         if Mode == "query" {
             Fixture
@@ -203,7 +203,7 @@ async fn ResumedStreamRejectsMissingJournalForeignIdConflictingQueryAndChangedAr
                 .unwrap()
                 .RequestOptions = Some(
                 serde_json::from_value(
-                    json!({"query":[{"name":"starting_after","value":{"value":"999"}}]}),
+                    json!({"Query":[{"Name":"starting_after","Value":{"Value":"999"}}]}),
                 )
                 .unwrap(),
             );
@@ -243,7 +243,7 @@ async fn ResumedStreamRejectsMissingJournalForeignIdConflictingQueryAndChangedAr
 #[tokio::test]
 async fn FailedStreamPreservesTerminalFrameAndUsageWithoutExecutableOutput() {
     let (mut Fixture, Driver) = Fixture().await;
-    Fixture.Context.Snapshot.Binding.Parameters["Stream"] = json!(true);
+    Fixture.Context.Snapshot.Binding.Parameters["stream"] = json!(true);
     let (Operation, Recorder) = Prefix(&Fixture).await;
     let Failure = json!({"type":"response.failed","sequence_number":2,"response":{"object":"response","id":"resp_fixture","status":"failed","usage":{"output_tokens":4},"error":{"code":"fixture"}}});
     *Fixture.Backend.Chat.lock().await = (200, Stream(&[Failure]));
@@ -260,7 +260,7 @@ async fn FailedStreamPreservesTerminalFrameAndUsageWithoutExecutableOutput() {
     else {
         panic!()
     };
-    assert_eq!(State, "failed");
+    assert_eq!(State, "Failed");
     assert!(
         Usage.Quantities.iter().any(
             |Quantity| Quantity.Metric == "Output" && Quantity.Quantity.as_deref() == Some("4")

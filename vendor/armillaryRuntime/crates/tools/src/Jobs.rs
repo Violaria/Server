@@ -45,6 +45,13 @@ impl JobExecutor for CommandJobExecutor {
             ImplementationDigest: Spec.ImplementationDigest,
         }
     }
+    /// A folder Session works on the operator's computer, where Jobs do not run.
+    fn SpecificationFor(
+        &self,
+        Snapshot: &ArmillaryProtocol::SessionSnapshot,
+    ) -> Option<JobExecutorSpec> {
+        Snapshot.Folder.is_none().then(|| self.Specification())
+    }
     async fn Prepare(&self, Context: &SessionContext, Input: &Value) -> Result<JobPlan> {
         let Prepared = self
             .Tools

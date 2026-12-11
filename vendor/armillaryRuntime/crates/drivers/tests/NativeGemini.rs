@@ -19,7 +19,7 @@ async fn Fixture() -> (Fixture, GeminiDriver) {
         .Endpoint
         .replace("/v1", "/v1beta");
     Fixture.Context.Snapshot.Instance.Parameters =
-        json!({"contextMeter":"utf8Estimate","stream":false,"idleTimeoutSeconds":1});
+        json!({"ContextMeter":"Utf8Estimate","Stream":false,"IdleTimeoutSeconds":1});
     Fixture.Context.Snapshot.Binding.ContextTokens = 16384;
     Fixture.Context.Snapshot.Binding.Parameters = json!({});
     *Fixture.Backend.Chat.lock().await = (200, Response(Parts()).to_string());
@@ -57,7 +57,7 @@ async fn NativeGenerationConfigPartsSignaturesAndFunctionIdsSurviveRoundtrip() {
         .unwrap();
     assert_eq!(Payload.Continuation["content"]["parts"], Parts());
     assert_eq!(Fixture.Artifacts.0.lock().await.len(), 1);
-    let Result=serde_json::from_value(json!({"id":"result","role":"tool","blocks":[{"kind":"toolResult","toolResult":{"callId":"native1","name":"Read","isError":false,"artifacts":[],"content":{"text":"evidence"}}}]})).unwrap();
+    let Result=serde_json::from_value(json!({"Id":"result","Role":"Tool","Blocks":[{"Kind":"ToolResult","ToolResult":{"CallId":"native1","Name":"Read","IsError":false,"Artifacts":[],"Content":{"text":"evidence"}}}]})).unwrap();
     Driver
         .InferMeasured(
             &Fixture.Context.Inference(),
@@ -92,8 +92,8 @@ async fn NativeGenerationConfigPartsSignaturesAndFunctionIdsSurviveRoundtrip() {
     assert_eq!(Result["response"], json!({"text":"evidence"}));
     let Events = Recorder.0.lock().await;
     let Usage = &Events.iter().find(|(Key, _)| Key == "usage").unwrap().1;
-    assert_eq!(Usage["quantities"][1]["quantity"], "8");
-    assert_eq!(Usage["quantities"][3]["includedIn"], "output");
+    assert_eq!(Usage["Quantities"][1]["Quantity"], "8");
+    assert_eq!(Usage["Quantities"][3]["IncludedIn"], "Output");
 }
 #[tokio::test]
 async fn StreamingPartsKeepSignaturesAndGeneratedCallIdsAreStableInContinuation() {
@@ -141,7 +141,7 @@ async fn StreamingPartsKeepSignaturesAndGeneratedCallIdsAreStableInContinuation(
     assert_eq!(Payload.Continuation["toolCalls"][0]["callId"], Call.Id);
     assert!(Payload.Continuation["toolCalls"][0]["nativeId"].is_null());
     assert_eq!(Payload.Events.len(), 2);
-    let Result=serde_json::from_value(json!({"id":"result","role":"tool","blocks":[{"kind":"toolResult","toolResult":{"callId":Call.Id,"name":"Read","isError":false,"artifacts":[],"content":{"text":"ok"}}}]})).unwrap();
+    let Result=serde_json::from_value(json!({"Id":"result","Role":"Tool","Blocks":[{"Kind":"ToolResult","ToolResult":{"CallId":Call.Id,"Name":"Read","IsError":false,"Artifacts":[],"Content":{"text":"ok"}}}]})).unwrap();
     Driver
         .InferMeasured(
             &Fixture.Context.Inference(),
@@ -185,7 +185,7 @@ async fn SafetyFormsAndRawJsonRemainDistinctFromProviderReadiness() {
         Fixture.Backend.Requests.lock().await[0]["body"]["safetySettings"],
         json!([{"category":"HARM_CATEGORY_HARASSMENT","threshold":"BLOCK_ONLY_HIGH"}])
     );
-    Fixture.Context.Snapshot.Binding.Parameters["SafetySettings"] = json!([]);
+    Fixture.Context.Snapshot.Binding.Parameters["safetySettings"] = json!([]);
     Driver
         .InferMeasured(
             &Fixture.Context.Inference(),

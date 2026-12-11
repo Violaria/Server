@@ -8,7 +8,7 @@ async fn Cycle() {
         let Config: HostConfig = serde_json::from_value(json!({
             "DataDir":Dir.path().join("data"),
             "Workspaces":{"work":Dir.path()},
-            "readDescription":"Read workspace text."
+            "ReadDescription":"Read workspace text."
         }))
         .unwrap();
         let Host = Host::Open(Config, ArmillaryHost::HostExtensions::default())
@@ -42,7 +42,7 @@ async fn MetaAnnouncesTheRegisteredFeaturesAndLimitsOfThisHost() {
     let Config: HostConfig = serde_json::from_value(json!({
         "DataDir":Dir.path().join("data"),
         "Workspaces":{"work":Dir.path()},
-        "readDescription":"Read workspace text."
+        "ReadDescription":"Read workspace text."
     }))
     .unwrap();
     let Host = Host::Open(Config, ArmillaryHost::HostExtensions::default())
@@ -50,18 +50,18 @@ async fn MetaAnnouncesTheRegisteredFeaturesAndLimitsOfThisHost() {
         .unwrap();
     let Meta = Host.Meta();
     Host.Stop().await;
-    assert_eq!(Meta.SupportedProtocols, ["2.0"]);
+    assert_eq!(Meta.SupportedProtocols, ["3.0"]);
     let Always: Vec<_> = ArmillaryProtocol::Features
         .iter()
         .filter_map(|(Name, When)| (*When == "Always").then_some(*Name))
         .collect();
     assert_eq!(Meta.Features, Always);
-    assert!(Meta.Features.contains(&"workflowSubmissionPreview".into()));
-    assert!(Meta.Features.contains(&"attentionView".into()));
-    assert_eq!(Meta.Features[0], "jobNotices");
-    assert_eq!(Meta.Features[37], "sessionInputQueue");
-    assert!(!Meta.Features.contains(&"sessionCronTools".into()));
-    assert!(!Meta.Features.contains(&"serviceTriggers".into()));
+    assert!(Meta.Features.contains(&"WorkflowSubmissionPreview".into()));
+    assert!(Meta.Features.contains(&"AttentionView".into()));
+    assert_eq!(Meta.Features[0], "JobNotices");
+    assert_eq!(Meta.Features[37], "SessionInputQueue");
+    assert!(!Meta.Features.contains(&"SessionCronTools".into()));
+    assert!(!Meta.Features.contains(&"ServiceTriggers".into()));
     assert_eq!(
         Meta.Limits,
         json!({

@@ -17,8 +17,9 @@ pub struct HookProgram {
     pub Program: PathBuf,
     pub Arguments: Vec<String>,
     pub Directory: PathBuf,
-    /// Paths relative to the directory and their SHA-256 digests.
-    pub Files: BTreeMap<String, String>,
+    /// Paths relative to the directory and their SHA-256 digests. Absent when
+    /// the arguments hold the whole program.
+    pub Files: Option<BTreeMap<String, String>>,
     pub TimeoutSeconds: u64,
     pub ReadsWorkspace: bool,
 }
@@ -28,6 +29,11 @@ struct Entry {
     Plan: Isolation::Plan,
 }
 impl HookProgram {
+    fn VerifyFiles(&self) -> Result<()> {
+        self.Files
+            .as_ref()
+            .map_or(Ok(()), |Files| VerifyFiles(&self.Directory, Files))
+    }
     fn Sandboxed<'a>(&'a self, Isolation: &'a WorkerIsolation) -> Isolation::Program<'a> {
         Isolation::Program {
             Id: &self.Id,
@@ -49,44 +55,51 @@ pub struct HookPrograms {
 impl HookPrograms {
     /// Checks every program; `sandbox` is what the Host offers sandboxes.
     pub fn New(Programs: Vec<HookProgram>, Sandbox: Option<WorkerSandbox>) -> Result<Self> {
-        let mut Entries = BTreeMap::new();
+        let mut Checked = Self {
+            Entries: BTreeMap::new(),
+            Launcher: Sandbox.as_ref().map(|Sandbox| Sandbox.Launcher.clone()),
+            Digests: Digests::default(),
+        };
         for Program in Programs {
-            VerifyFiles(&Program.Directory, &Program.Files)?;
-            let Isolation = WorkerIsolation::Sandbox {
-                Network: false,
-                Workspace: if Program.ReadsWorkspace {
-                    WorkspaceAccess::Read
-                } else {
-                    WorkspaceAccess::None
-                },
-                ReadOnly: vec![],
-                Devices: vec![],
-            };
-            let Plan = Isolation::Plan(&Program.Sandboxed(&Isolation), Sandbox.as_ref())?
-                .ok_or_else(|| Fault::New("Plugin.Config", "A hook requires a sandbox"))?;
-            let Id = Program.Id.clone();
-            let Entry = Entry {
+            Checked.Add(Program, Sandbox.as_ref())?;
+        }
+        Ok(Checked)
+    }
+    /// Checks one more program.
+    pub fn Add(&mut self, Program: HookProgram, Sandbox: Option<&WorkerSandbox>) -> Result<()> {
+        Program.VerifyFiles()?;
+        let Isolation = WorkerIsolation::Sandbox {
+            Network: false,
+            Workspace: if Program.ReadsWorkspace {
+                WorkspaceAccess::Read
+            } else {
+                WorkspaceAccess::None
+            },
+            ReadOnly: vec![],
+            Devices: vec![],
+        };
+        let Plan = Isolation::Plan(&Program.Sandboxed(&Isolation), Sandbox)?
+            .ok_or_else(|| Fault::New("Plugin.Config", "A hook requires a sandbox"))?;
+        if self.Entries.contains_key(&Program.Id) {
+            return Err(Fault::New("Plugin.Config", "Duplicate hook"));
+        }
+        self.Entries.insert(
+            Program.Id.clone(),
+            Entry {
                 Program,
                 Isolation,
                 Plan,
-            };
-            if Entries.insert(Id, Entry).is_some() {
-                return Err(Fault::New("Plugin.Config", "Duplicate hook"));
-            }
-        }
-        Ok(Self {
-            Entries,
-            Launcher: Sandbox.map(|Sandbox| Sandbox.Launcher),
-            Digests: Digests::default(),
-        })
+            },
+        );
+        Ok(())
     }
     /// Runs the program of `input.hook` and returns what it printed, if
     /// anything. `workspace` is the Session's directory, bound read-only when
-    /// the program reads it.
+    /// the program reads it; absent where the Host does not have it.
     pub async fn Run(
         &self,
         mut Input: HookInput,
-        Workspace: &crate::Workspace,
+        Workspace: Option<&crate::Workspace>,
         Cancel: &CancellationToken,
     ) -> Result<Option<Value>> {
         let Failed = |Message: &str| Fault::New("Hook.Failed", Message);
@@ -98,13 +111,13 @@ impl HookPrograms {
             .Launcher
             .as_ref()
             .ok_or_else(|| Failed("Hook has no sandbox"))?;
-        if Entry.Plan.BindsWorkspace() {
+        if Workspace.is_some() && Entry.Plan.BindsWorkspace() {
             Input.Workspace = Some(SandboxWorkspace.into());
         }
         let Document = StableJson::ToVec(&json!(Input))
             .map_err(|Error| Fault::New("Hook.Failed", Error.to_string()))?;
         Verify(Launcher, &self.Digests)?;
-        VerifyFiles(&Entry.Program.Directory, &Entry.Program.Files)?;
+        Entry.Program.VerifyFiles()?;
         let Program = Entry.Program.Sandboxed(&Entry.Isolation);
         let mut Launch =
             Isolation::Command(&Program, &Entry.Plan, Launcher, &self.Digests, Workspace)?;

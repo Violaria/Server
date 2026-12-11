@@ -286,10 +286,10 @@ impl ModelDrivers {
         Binding: &ModelBinding,
     ) -> Result<()> {
         self.ValidateInstance(Instance)?;
-        if Binding.Instance.Id != Instance.Id || Binding.Instance.Revision != Instance.Revision {
+        if Binding.Instance.Id != Instance.Id {
             return Err(Fault::New(
                 "Binding.Instance",
-                "Model binding does not match the resolved instance revision",
+                "Model binding does not name the resolved instance",
             ));
         }
         if !Binding

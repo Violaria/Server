@@ -304,7 +304,7 @@ mod Tests {
 
     #[test]
     fn SessionCarriesVoiceAndStyle() {
-        let Input = json!({"text":"hello","voice":"cedar","style":"calm"});
+        let Input = json!({"Text":"hello","Voice":"cedar","Style":"calm"});
         let Request = ParseSpeech(&Value::Null, &Input).unwrap();
         let Session = OpenAiSpeech::Session(&Request).unwrap();
         assert_eq!(Session["session"]["audio"]["output"]["voice"], "cedar");
@@ -314,7 +314,7 @@ mod Tests {
                 .unwrap()
                 .ends_with("calm")
         );
-        let Unknown = json!({"text":"hello","voice":"Kore"});
+        let Unknown = json!({"Text":"hello","Voice":"Kore"});
         assert!(OpenAiSpeech::Session(&ParseSpeech(&Value::Null, &Unknown).unwrap()).is_err());
     }
 }

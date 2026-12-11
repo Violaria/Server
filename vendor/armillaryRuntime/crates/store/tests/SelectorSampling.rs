@@ -23,7 +23,7 @@ fn Snapshot(Tokens: u64) -> SessionSnapshot {
         .AgentDefinitions
         .as_mut()
         .unwrap()
-        .get_mut("Research")
+        .get_mut("research")
         .unwrap()
         .Model
         .Binding = Snapshot.Binding.clone();
@@ -31,14 +31,14 @@ fn Snapshot(Tokens: u64) -> SessionSnapshot {
         .AgentDefinitions
         .as_mut()
         .unwrap()
-        .get_mut("Research")
+        .get_mut("research")
         .unwrap()
         .Definition
         .Budget
         .MaxTokensPerTurn = 100;
     let Content = "Choose one candidate; return its candidateId.";
     Snapshot.ModelSelectors = Some(std::collections::BTreeMap::from([("model@1".into(), ModelSelectorSnapshot {
-        SourceBinding: VersionRef { Id: "Model".into(), Revision: 1 },
+        SourceBinding: VersionRef { Id: "model".into(), Revision: 1 },
         Model: ResolvedModel { Binding: Selector, Instance: Snapshot.Instance.clone() },
         Prompt: serde_json::from_value(json!({"Reference":{"Id":"judge","Revision":1},"Content":Content,"Variables":{},"Sha256":ArmillaryCore::Digest(Content.as_bytes())})).unwrap(),
     })]));
@@ -218,7 +218,7 @@ async fn PersistedSelectorDeadlineCannotBeRefreshedByLookup() {
 #[tokio::test]
 async fn AgentPairSharesParentEnvelopeAndObeysEpochFencing() {
     let (Dir, Store, Run) = Seed(&Snapshot(100)).await;
-    let Request = serde_json::from_value(json!({"Agent":"Research","Input":"work","Origin":{"Kind":"Run","RunId":Run.Id},"Budget":{"MaxTurns":1,"MaxOutputTokens":100,"MaxTokensPerTurn":100,"TimeoutSeconds":300},"ContextMode":"Empty","Mode":"Background"})).unwrap();
+    let Request = serde_json::from_value(json!({"Agent":"research","Input":"work","Origin":{"Kind":"Run","RunId":Run.Id},"Budget":{"MaxTurns":1,"MaxOutputTokens":100,"MaxTokensPerTurn":100,"TimeoutSeconds":300},"ContextMode":"Empty","Mode":"Background"})).unwrap();
     let Child = Store.AcceptAgent("s", "Child", &Request).await.unwrap();
     Store
         .ClaimAgentExecution("s", &Child.AgentId, &Child.ExecutionId)
@@ -516,7 +516,7 @@ async fn RunningStepsOfOneJobAreInterruptedTogether() {
         .Subscribe(ArmillaryStore::Topic::WorkflowSteps)
         .await
         .unwrap();
-    for (Job, Id) in [("Job", "a"), ("Job", "b"), ("Job", "Done"), ("other", "a")] {
+    for (Job, Id) in [("Job", "a"), ("Job", "b"), ("Job", "done"), ("other", "a")] {
         Store
             .BeginWorkflowStep("s", Job, Id, &Node(Id), &json!(null), false)
             .await
@@ -526,7 +526,7 @@ async fn RunningStepsOfOneJobAreInterruptedTogether() {
         .await
         .unwrap();
     Store
-        .FinishWorkflowStep("s", "Job", "Done", 1, &Ok(json!("kept")))
+        .FinishWorkflowStep("s", "Job", "done", 1, &Ok(json!("kept")))
         .await
         .unwrap();
     tokio::time::timeout(std::time::Duration::from_secs(3), Steps.Changed())
@@ -578,7 +578,7 @@ async fn RunningStepsOfOneJobAreInterruptedTogether() {
         [
             ("a".into(), WorkflowStepState::Interrupted),
             ("b".into(), WorkflowStepState::Interrupted),
-            ("Done".into(), WorkflowStepState::Completed)
+            ("done".into(), WorkflowStepState::Completed)
         ]
     );
     assert_eq!(

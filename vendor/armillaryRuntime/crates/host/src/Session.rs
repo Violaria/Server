@@ -406,7 +406,7 @@ impl Host {
         }
         self.Capabilities.Pin(&mut Snapshot).await?;
         self.Research.Pin(&mut Snapshot)?;
-        self.PinModelRoutes(&mut Snapshot).await?;
+        self.PinModelRoutes(&mut Snapshot, Model.as_ref()).await?;
         self.Store.PinModelSelectors(&mut Snapshot, &Values).await?;
         self.Tools.ValidateAccess(&Snapshot, Workspace)?;
         for Name in &Snapshot.Recipe.Permissions.AllowedTools {

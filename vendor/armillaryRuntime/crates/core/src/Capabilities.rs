@@ -182,13 +182,13 @@ mod Tests {
         assert_eq!(Branches.len(), 2);
         assert_eq!(
             Branches[0]["description"],
-            "For binding draw, drawGemini. An image request."
+            "For Binding draw, drawGemini. An image request."
         );
-        assert_eq!(Branches[1]["description"], "For binding speak.");
+        assert_eq!(Branches[1]["description"], "For Binding speak.");
         assert_eq!(
             serde_json::to_string(&Schema)
                 .unwrap()
-                .matches("\"prompt\"")
+                .matches("\"Prompt\"")
                 .count(),
             2,
             "the property and its required entry, once"

@@ -5,10 +5,10 @@ use super::*;
 /// that grants `Sleep` and `GetJob` beside the capability tools.
 async fn HeldSession(Fixture: &Fixture) -> SessionContext {
     let Host = &Fixture.Host;
-    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "CapabilityBindings",0,json!({"Id":"Held","Revision":1,"Capability":{"Id":"Text.Embedding","Revision":1},"Instance":{"Id":"b","Revision":1},"Model":"model-held","Parameters":{},"TimeoutSeconds":30,"MaxOutputBytes":4096})).await.unwrap();
+    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "CapabilityBindings",0,json!({"Id":"Held","Revision":1,"Capability":{"Id":"Text.Embedding"},"Instance":{"Id":"b"},"Model":"model-held","Parameters":{},"TimeoutSeconds":30,"MaxOutputBytes":4096})).await.unwrap();
     let mut Recipe = Host.Config("Recipes", "Agent", 1).await.unwrap();
     Recipe["Revision"] = json!(2);
-    Recipe["CapabilityBindings"]["held"] = json!({"Id":"Held","Revision":1});
+    Recipe["CapabilityBindings"]["held"] = json!({"Id":"Held"});
     Recipe["Permissions"]["AllowedTools"] =
         json!(["CallCapability", "StartJob", "GetJob", "CancelJob", "Sleep"]);
     Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes", 1, Recipe)
@@ -126,7 +126,7 @@ async fn HeldJob(Fixture: &Fixture, Session: &SessionContext) -> String {
         Fixture,
         Session,
         "StartJob",
-        json!({"Kind":"Capability","Input":{"Binding":"Held","Input":{"Texts":["Held"]}}}),
+        json!({"Kind":"Capability","Input":{"Binding":"held","Input":{"Texts":["Held"]}}}),
     )
     .await;
     Settle(Fixture, Session, &Run).await;
@@ -205,14 +205,14 @@ async fn GetJobWaitsForTheJobToFinish() {
 async fn ASummaryRouteMustHoldTheSummaryAndItsPrompt() {
     let Fixture = Fixture::New().await;
     let Host = &Fixture.Host;
-    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Bindings",0,json!({"Id":"small","Revision":1,"Instance":{"Id":"Chat","Revision":1},"ProviderModel":"small","ContextTokens":8192,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}})).await.unwrap();
+    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Bindings",0,json!({"Id":"small","Revision":1,"Instance":{"Id":"Chat"},"ProviderModel":"small","ContextTokens":8192,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}})).await.unwrap();
     crate::ModelRoutes::Single(&Host.Store, "small", 1).await;
     Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Prompts",0,json!({"Id":"Summary","Revision":1,"Content":"Summarize the earlier conversation.","Variables":[]})).await.unwrap();
     let mut Recipe = Host.Config("Recipes", "Agent", 1).await.unwrap();
     Recipe["Revision"] = json!(2);
-    Recipe["Prompts"]["Compact"] =
-        json!({"Mode":"Reference","Reference":{"Id":"Summary","Revision":1}});
-    Recipe["Compaction"] = json!({"KeepRecentRounds":1,"MaxSummaryTokens":16384,"SummaryRoute":{"Id":"small","Revision":1}});
+    Recipe["Prompts"]["Compact"] = json!({"Mode":"Reference","Reference":{"Id":"Summary"}});
+    Recipe["Compaction"] =
+        json!({"KeepRecentRounds":1,"MaxSummaryTokens":16384,"SummaryRoute":{"Id":"small"}});
     let Refused = Host
         .PublishConfig(
             &ArmillaryHost::Caller::LocalOwner,

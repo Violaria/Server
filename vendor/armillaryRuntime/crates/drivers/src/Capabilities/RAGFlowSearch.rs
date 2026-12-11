@@ -155,10 +155,10 @@ mod Tests {
 
     fn Resolved(Parameters: Value) -> ResolvedCapability {
         serde_json::from_value(json!({
-            "capability":{"id":"Text.Retrieve","revision":1,"version":"1.0.0","inputSchema":{"type":"object"},"outputSchema":{"type":"object"},"parametersSchema":{"type":"object"},"streaming":false,"sideEffect":"none"},
-            "binding":{"id":"Notes","revision":1,"capability":{"id":"Text.Retrieve","revision":1},"instance":{"id":"i","revision":1},"parameters":Parameters,"timeoutSeconds":5,"maxOutputBytes":65536},
-            "instance":{"id":"i","revision":1,"driver":"RAGFlow","endpoint":"http://127.0.0.1:1/","resourceGroup":"g","maxConcurrency":1,"parameters":{}},
-            "driverDigest":"0".repeat(64)
+            "Capability":{"Id":"Text.Retrieve","Revision":1,"Version":"1.0.0","InputSchema":{"type":"object"},"OutputSchema":{"type":"object"},"ParametersSchema":{"type":"object"},"Streaming":false,"SideEffect":"None"},
+            "Binding":{"Id":"Notes","Revision":1,"Capability":{"Id":"Text.Retrieve"},"Instance":{"Id":"i"},"Parameters":Parameters,"TimeoutSeconds":5,"MaxOutputBytes":65536},
+            "Instance":{"Id":"i","Revision":1,"Driver":"RAGFlow","Endpoint":"http://127.0.0.1:1/","ResourceGroup":"g","MaxConcurrency":1,"Parameters":{}},
+            "DriverDigest":"0".repeat(64)
         }))
         .unwrap()
     }
@@ -170,9 +170,9 @@ mod Tests {
 
     #[test]
     fn AQueryGoesToTheBoundDatasetsAndItsChunksBecomePassages() {
-        let Base = Resolved(json!({"datasets":["d1"],"vectorWeight":0.7,"limit":2}));
+        let Base = Resolved(json!({"Datasets":["d1"],"VectorWeight":0.7,"Limit":2}));
         Validate(&Driver(), &Base).unwrap();
-        let (Url, Body) = Request(&Driver(), &Base, &json!({"query":"备份"})).unwrap();
+        let (Url, Body) = Request(&Driver(), &Base, &json!({"Query":"备份"})).unwrap();
         assert_eq!(Url, "http://127.0.0.1:1/api/v1/retrieval");
         assert_eq!(Body["dataset_ids"], json!(["d1"]));
         assert_eq!(Body["page_size"], 2);
@@ -182,7 +182,7 @@ mod Tests {
         ]}});
         Driver().Accepted(&Answer).unwrap();
         let (Data, _) = Driver()
-            .Output(&Base, &json!({"query":"备份"}), &Answer)
+            .Output(&Base, &json!({"Query":"备份"}), &Answer)
             .unwrap();
         assert_eq!(
             Data,
@@ -197,9 +197,9 @@ mod Tests {
         assert!(Error.Message.contains("no such dataset"));
         for Parameters in [
             json!({}),
-            json!({"datasets":[]}),
-            json!({"datasets":["d"],"vectorWeight":2}),
-            json!({"datasets":["d"],"unknown":1}),
+            json!({"Datasets":[]}),
+            json!({"Datasets":["d"],"VectorWeight":2}),
+            json!({"Datasets":["d"],"Unknown":1}),
         ] {
             assert_eq!(
                 Validate(&Driver(), &Resolved(Parameters)).unwrap_err().Code,

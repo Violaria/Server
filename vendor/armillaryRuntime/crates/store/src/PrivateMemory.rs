@@ -189,6 +189,7 @@ async fn Enqueue(
     };
     capture::ValidatePolicy(Snapshot, Some(Workspace), None)?;
     let Scope = Scope(Snapshot)?;
+    Input.Provenance.Agent = Some(Snapshot.Recipe.Id.clone());
     Input.Provenance.Execution = Some(Scope.clone());
     Input.SourceId = format!(
         "{}:{}",
@@ -244,7 +245,7 @@ pub(super) async fn Message(
     for Index in 0..Message.Blocks.len() {
         if let Some(mut Input) = capture::MessageSource(Session, Run, Message, Index) {
             // Delegated inputs are instructions from execution, not verified human statements.
-            if Message.Role == "User" {
+            if Input.Actor == MemorySourceActor::User {
                 Input.Actor = MemorySourceActor::Derived;
             }
             Enqueue(Transaction, Snapshot, Workspace, Input).await?;

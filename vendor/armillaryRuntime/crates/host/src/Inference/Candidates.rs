@@ -21,13 +21,13 @@ impl GovernedModel {
             .Store
             .AcceptCandidateSelection(&Attempt, &Authority)
             .await?;
-        if Context
+        if !Context
             .Snapshot
             .Binding
             .Recipe
             .as_ref()
             .and_then(|Recipe| Recipe.CandidateSelection.as_ref())
-            != Some(&Saved.Policy)
+            .is_some_and(|Frozen| Frozen == &Saved.Policy)
         {
             return Err(ArmillaryCore::ModelResults::Selection::Conflict());
         }

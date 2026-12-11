@@ -39,28 +39,35 @@ pub struct HookConfig {
 }
 impl HookConfig {
     fn Valid(&self) -> bool {
-        let Limit = match self.Event {
-            HookEvent::PreToolUse => 10,
-            HookEvent::PostToolUse => 60,
-            HookEvent::Stop => 300,
-            _ => 3,
-        };
-        let ToolEvent = matches!(self.Event, HookEvent::PreToolUse | HookEvent::PostToolUse);
         ValidName(&self.Id)
-            && (1..=Limit).contains(&self.TimeoutSeconds)
+            && (1..=TimeLimit(&self.Event)).contains(&self.TimeoutSeconds)
             && self.Workspace != WorkspaceAccess::Write
-            && self.Tools.as_ref().is_none_or(|Tools| {
-                ToolEvent
-                    && (1..=64).contains(&Tools.len())
-                    && Tools.iter().all(|Tool| {
-                        let Name = match Tool.strip_suffix('*') {
-                            Some(Prefix) => Prefix,
-                            None => Tool,
-                        };
-                        (1..=128).contains(&Tool.len()) && !Name.contains('*')
-                    })
-            })
+            && ValidTools(&self.Event, self.Tools.as_deref())
     }
+}
+
+/// The seconds a hook of `event` may take.
+pub(crate) fn TimeLimit(Event: &HookEvent) -> u64 {
+    match Event {
+        HookEvent::PreToolUse => 10,
+        HookEvent::PostToolUse => 60,
+        HookEvent::Stop => 300,
+        _ => 3,
+    }
+}
+
+/// Whether a hook of `event` may name `tools`: only a tool event has tools,
+/// and `*` stands only at the end of a name.
+pub(crate) fn ValidTools(Event: &HookEvent, Tools: Option<&[String]>) -> bool {
+    let ToolEvent = matches!(Event, HookEvent::PreToolUse | HookEvent::PostToolUse);
+    Tools.is_none_or(|Tools| {
+        ToolEvent
+            && (1..=64).contains(&Tools.len())
+            && Tools.iter().all(|Tool| {
+                let Name = Tool.strip_suffix('*').unwrap_or(Tool);
+                (1..=128).contains(&Tool.len()) && !Name.contains('*')
+            })
+    })
 }
 
 fn ValidName(Value: &str) -> bool {
@@ -124,10 +131,10 @@ pub(crate) fn Contributions(
 }
 
 /// The hooks of every plugin, in configuration order, with their programs.
-pub(crate) fn Hooks(Config: &HostConfig) -> Result<(Vec<HookView>, Vec<HookProgram>)> {
+pub(crate) fn Hooks(Plugins: &[LocalPlugin]) -> Result<(Vec<HookView>, Vec<HookProgram>)> {
     let mut Views: Vec<HookView> = Vec::new();
     let mut Programs = Vec::new();
-    for Plugin in &Config.LocalPlugins {
+    for Plugin in Plugins {
         for Hook in &Plugin.Hooks {
             let Name = format!("{}.{}", Plugin.Id, Hook.Id);
             if !Hook.Valid() || Views.iter().any(|View| View.Hook == Name) {
@@ -139,17 +146,17 @@ pub(crate) fn Hooks(Config: &HostConfig) -> Result<(Vec<HookView>, Vec<HookProgr
                 Program: Hook.Program.clone(),
                 Arguments: Hook.Arguments.clone(),
                 Directory: Hook.Directory.clone(),
-                Files: Hook.Files.clone(),
+                Files: Some(Hook.Files.clone()),
                 TimeoutSeconds: Hook.TimeoutSeconds,
                 ReadsWorkspace,
             });
             Views.push(HookView {
                 Hook: Name,
-                Plugin: Plugin.Id.clone(),
+                Plugin: Some(Plugin.Id.clone()),
                 Version: Plugin.Version.clone(),
                 Event: Hook.Event.clone(),
                 Tools: Hook.Tools.clone(),
-                Workspaces: Plugin.Grants.iter().cloned().collect(),
+                Workspaces: Some(Plugin.Grants.iter().cloned().collect()),
                 ReadsWorkspace,
                 TimeoutSeconds: Hook.TimeoutSeconds,
             });

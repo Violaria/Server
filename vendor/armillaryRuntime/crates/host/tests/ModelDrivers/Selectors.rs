@@ -54,7 +54,7 @@ async fn AssertPrivate(Host: &Host, Evidence: &Evidence, Session: &str, Expected
     let Selected: Vec<_> = Page
         .Items
         .iter()
-        .filter(|Entry| Entry.Call.Consumer.ends_with(".select"))
+        .filter(|Entry| Entry.Call.Consumer.ends_with(".Select"))
         .collect();
     assert_eq!(Selected.len(), Expected);
     assert!(
@@ -67,7 +67,7 @@ async fn AssertPrivate(Host: &Host, Evidence: &Evidence, Session: &str, Expected
 #[tokio::test]
 async fn ModelSelectorUsesPrivateCallAndSharedBudgetWithoutExtraTurns() {
     let (_Dir, Host, Evidence, Session) =
-        SetupSelector(r#"{"candidateId":"chosen"}"#, 2, 160).await;
+        SetupSelector(r#"{"CandidateId":"chosen"}"#, 2, 160).await;
     let Run = Host
         .StartRun(
             &ArmillaryHost::Caller::LocalOwner,
@@ -104,7 +104,7 @@ async fn ModelSelectorUsesPrivateCallAndSharedBudgetWithoutExtraTurns() {
 #[tokio::test]
 async fn SelectorsKeepExecutionOwnershipAndChargeWorkflowUsageToParentRun() {
     let (_Dir, Host, Evidence, Session) =
-        SetupSelector(r#"{"candidateId":"chosen"}"#, 2, 512).await;
+        SetupSelector(r#"{"CandidateId":"chosen"}"#, 2, 512).await;
     let Child=Host.StartAgent(&ArmillaryHost::Caller::LocalOwner, &Session,"selector-child",&serde_json::from_value(json!({"Agent":"helper","Input":"Read evidence.","Origin":{"Kind":"Host"},"ContextMode":"Empty","Mode":"Background","Budget":{"MaxTurns":2,"MaxOutputTokens":128,"MaxTokensPerTurn":128,"TimeoutSeconds":30}})).unwrap()).await.unwrap();
     let Done = Host
         .WaitAgent(
@@ -165,7 +165,7 @@ async fn SelectorsKeepExecutionOwnershipAndChargeWorkflowUsageToParentRun() {
     let Selected: Vec<_> = Page
         .Items
         .iter()
-        .filter(|Entry| Entry.Call.Consumer.ends_with(".select"))
+        .filter(|Entry| Entry.Call.Consumer.ends_with(".Select"))
         .collect();
     assert!(Selected.iter().any(|View| {
         matches!(View.Call.Owner, GatewayCallOwner::Agent(_))
@@ -203,7 +203,7 @@ async fn SelectorsKeepExecutionOwnershipAndChargeWorkflowUsageToParentRun() {
 #[tokio::test]
 async fn InvalidSelectorReplyIsPaidOnceAndSurvivesRecoveryWithoutToolOrResampling() {
     let (_Dir, Host, Evidence, Session) =
-        SetupSelector(r#"{"candidateId":"absent"}"#, 2, 160).await;
+        SetupSelector(r#"{"CandidateId":"absent"}"#, 2, 160).await;
     let Run = Host
         .StartRun(
             &ArmillaryHost::Caller::LocalOwner,
@@ -229,7 +229,7 @@ async fn InvalidSelectorReplyIsPaidOnceAndSurvivesRecoveryWithoutToolOrResamplin
         .await
         .Items
         .into_iter()
-        .find(|Entry| Entry.Call.Consumer.ends_with(".select"))
+        .find(|Entry| Entry.Call.Consumer.ends_with(".Select"))
         .unwrap();
     let Receipt = Host
         .Store
@@ -311,7 +311,7 @@ async fn PendingSelector(Host: &Host, Evidence: &Evidence) -> GatewayAttemptView
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
             if let Some(Value) = Usage(Host).await.Items.into_iter().find(|View| {
-                View.Call.Consumer.ends_with(".select")
+                View.Call.Consumer.ends_with(".Select")
                     && matches!(
                         View.Attempt.State,
                         GatewayAttemptState::Dispatched | GatewayAttemptState::Streaming
@@ -339,7 +339,7 @@ fn LateResponse(
     Attempt: &GatewayAttempt,
     Tokens: u64,
 ) -> ArmillaryCore::Gateway::Ledger::AcceptedResponse {
-    let Payload = json!({"Result":{"Kind":"Message","Message":TextMessage("Assistant",r#"{"candidateId":"chosen"}"#)},"OutputTokens":Tokens});
+    let Payload = json!({"Result":{"Kind":"Message","Message":TextMessage("Assistant",r#"{"CandidateId":"chosen"}"#)},"OutputTokens":Tokens});
     ArmillaryCore::Gateway::Ledger::AcceptedResponse {
         Settlement: GatewaySettlement {
             OperationId: format!("late:{}", Attempt.AttemptId),

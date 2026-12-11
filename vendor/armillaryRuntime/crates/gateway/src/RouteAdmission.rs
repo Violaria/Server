@@ -91,7 +91,9 @@ pub fn FixedAdmission(
     let InstancePolicy = Published.unwrap_or_else(|| GatewayInstancePolicy {
         Id: "fixed".into(),
         Revision: 1,
-        Instance: Instance.clone(),
+        Instance: ConfigRef {
+            Id: Instance.Id.clone(),
+        },
         Enabled: true,
         QuotaGroup: None,
         Circuit: None,

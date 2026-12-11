@@ -9,7 +9,7 @@ fn Origin() -> AgentOrigin {
     serde_json::from_value(json!({"Kind":"Host"})).unwrap()
 }
 fn Request(Name: &str) -> AgentStartRequest {
-    serde_json::from_value(json!({"Agent":"Research","Input":"Read the fixture","Origin":{"Kind":"Host"},"Budget":{"MaxTurns":8,"MaxOutputTokens":8192,"TimeoutSeconds":300,"MaxTokensPerTurn":2048},"ContextMode":"Empty","Mode":"Background","Name":Name})).unwrap()
+    serde_json::from_value(json!({"Agent":"research","Input":"Read the fixture","Origin":{"Kind":"Host"},"Budget":{"MaxTurns":8,"MaxOutputTokens":8192,"TimeoutSeconds":300,"MaxTokensPerTurn":2048},"ContextMode":"Empty","Mode":"Background","Name":Name})).unwrap()
 }
 async fn Seeded() -> (tempfile::TempDir, Store) {
     let Dir = tempfile::tempdir().unwrap();
@@ -306,10 +306,10 @@ async fn DelegationRequiresActualParentScopeAndAtomicallyReservesCapacity() {
         .AgentDefinitions
         .as_mut()
         .unwrap()
-        .get_mut("Research")
+        .get_mut("research")
         .unwrap()
         .Definition
-        .Delegates = vec!["Research".into()];
+        .Delegates = vec!["research".into()];
     Store
         .CreateSession(
             "nested",
@@ -564,21 +564,13 @@ async fn AnAgentForkCanOnlyExpandExplicitlyDelegatedSkills() {
         serde_json::from_value(json!({"Id":Id,"Revision":1,"Description":"Review instructions","Content":"Read carefully."})).unwrap()
     };
     Frozen.Recipe.SkillBindings = Some(
-        ["Review", "root-only"]
+        ["review", "root-only"]
             .into_iter()
-            .map(|Id| {
-                (
-                    Id.into(),
-                    VersionRef {
-                        Id: Id.into(),
-                        Revision: 1,
-                    },
-                )
-            })
+            .map(|Id| (Id.into(), ConfigRef { Id: Id.into() }))
             .collect(),
     );
     Frozen.SkillDefinitions = Some(
-        ["Review", "root-only"]
+        ["review", "root-only"]
             .into_iter()
             .map(|Id| (Id.into(), Skill(Id)))
             .collect(),
@@ -587,10 +579,10 @@ async fn AnAgentForkCanOnlyExpandExplicitlyDelegatedSkills() {
         .AgentDefinitions
         .as_mut()
         .unwrap()
-        .get_mut("Research")
+        .get_mut("research")
         .unwrap()
         .Definition
-        .SkillAliases = Some(vec!["Review".into()]);
+        .SkillAliases = Some(vec!["review".into()]);
     Store
         .CreateSession(
             "Skills",
@@ -631,7 +623,7 @@ async fn AnAgentForkCanOnlyExpandExplicitlyDelegatedSkills() {
     assert!(Store.Agents("Skills").await.unwrap().Items.is_empty());
 
     Request.Input = "/review".into();
-    Request.Skill = Some(serde_json::from_value(json!({"Skill":"Review"})).unwrap());
+    Request.Skill = Some(serde_json::from_value(json!({"Skill":"review"})).unwrap());
     let Receipt = Store
         .AcceptAgent("Skills", "allowed", &Request)
         .await
@@ -658,6 +650,6 @@ async fn AnAgentForkCanOnlyExpandExplicitlyDelegatedSkills() {
         .unwrap();
     assert!(Inherited.Skill.is_none());
     let Expansion = Page.Items.last().unwrap().Skill.as_ref().unwrap();
-    assert_eq!(Expansion.Reference.Id, "Review");
+    assert_eq!(Expansion.Reference.Id, "review");
     assert_eq!(Expansion.Content, "Read carefully.");
 }

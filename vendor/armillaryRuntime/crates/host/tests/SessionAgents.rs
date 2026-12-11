@@ -12,21 +12,21 @@ struct Backend {
 }
 async fn Chat(State(Backend): State<Arc<Backend>>, Json(Body): Json<Value>) -> impl IntoResponse {
     Backend.Requests.lock().await.push(Body.clone());
-    let Messages = Body["Messages"].as_array().unwrap();
+    let Messages = Body["messages"].as_array().unwrap();
     let First = Messages
         .iter()
-        .find(|Message| Message["Role"] == "User")
-        .unwrap()["Content"]
+        .find(|Message| Message["role"] == "user")
+        .unwrap()["content"]
         .as_str()
         .unwrap();
     let AssistantCount = Messages
         .iter()
-        .filter(|Message| Message["Role"] == "Assistant")
+        .filter(|Message| Message["role"] == "assistant")
         .count();
     if First == "Blocked" && AssistantCount == 0 {
         Backend.Gate.acquire().await.unwrap().forget();
     }
-    let (Name, Args) = if Body["Model"] == "root" && AssistantCount == 0 {
+    let (Name, Args) = if Body["model"] == "root" && AssistantCount == 0 {
         (
             "AgentStart",
             json!({"Agent":"helper","Input":if matches!(First,"spawn-blocked"|"fail-parent"|"wait-blocked"){"Blocked"}else{"Read"},"ContextMode":"Empty","Mode":if matches!(First,"Background"|"spawn-blocked"|"fail-parent"){"Background"}else{"Foreground"},"WaitMs":if matches!(First,"spawn-blocked"|"fail-parent"){0}else if First=="wait-blocked"{20000}else{1000},"Budget":{"MaxTurns":4,"MaxOutputTokens":512,"MaxTokensPerTurn":128,"TimeoutSeconds":20}}),
@@ -42,7 +42,7 @@ async fn Chat(State(Backend): State<Arc<Backend>>, Json(Body): Json<Value>) -> i
         (Name, Args)
     };
     let Delta = if Name.is_empty() {
-        json!({"Content":format!("done:{}",Messages.last().unwrap()["Content"])})
+        json!({"content":format!("done:{}",Messages.last().unwrap()["content"])})
     } else {
         json!({"tool_calls":[{"index":0,"id":if First=="fail-parent" {"call-0".to_string()}else{format!("call-{AssistantCount}")},"type":"function","function":{"name":Name,"arguments":Args.to_string()}}]})
     };
@@ -50,7 +50,7 @@ async fn Chat(State(Backend): State<Arc<Backend>>, Json(Body): Json<Value>) -> i
         [(header::CONTENT_TYPE, "text/event-stream")],
         format!(
             "data: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
-            json!({"choices":[{"index":0,"delta":Delta,"finish_reason":if Name.is_empty(){"Stop"}else{"tool_calls"}}]}),
+            json!({"choices":[{"index":0,"delta":Delta,"finish_reason":if Name.is_empty(){"stop"}else{"tool_calls"}}]}),
             json!({"choices":[],"usage":{"completion_tokens":7}})
         ),
     )
@@ -85,19 +85,19 @@ impl Fixture {
             .await
             .unwrap()
         });
-        let Config:HostConfig=serde_json::from_value(json!({"DataDir":Dir.path().join("data"),"Workspaces":{"w":Dir.path()},"readDescription":"Read text","Jobs":{"workflowDescription":"Run a configured workflow.","MaxConcurrent":2,"MaxActivePerSession":4,"Descriptions":{"StartJob":"Submit a workflow.","GetJob":"Inspect a workflow.","CancelJob":"Cancel a workflow."}},"toolDescriptions":{"AgentStart":"Delegate an explicit task.","AgentContinue":"Continue with an explicit budget.","AgentSend":"Deliver input without restarting.","AgentResult":"Read a child result.","AgentStop":"Stop a child subtree."}})).unwrap();
+        let Config:HostConfig=serde_json::from_value(json!({"DataDir":Dir.path().join("data"),"Workspaces":{"w":Dir.path()},"ReadDescription":"Read text","Jobs":{"WorkflowDescription":"Run a configured workflow.","MaxConcurrent":2,"MaxActivePerSession":4,"Descriptions":{"StartJob":"Submit a workflow.","GetJob":"Inspect a workflow.","CancelJob":"Cancel a workflow."}},"ToolDescriptions":{"AgentStart":"Delegate an explicit task.","AgentContinue":"Continue with an explicit budget.","AgentSend":"Deliver input without restarting.","AgentResult":"Read a child result.","AgentStop":"Stop a child subtree."}})).unwrap();
         let Host = Host::Open(Config, ArmillaryHost::HostExtensions::default())
             .await
             .unwrap();
-        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Instances",0,json!({"Id":"local","Revision":1,"Driver":"vLLM","Endpoint":Endpoint,"ResourceGroup":"gpu","MaxConcurrency":Concurrency,"Parameters":{"contextMeter":"Utf8Estimate"}})).await.unwrap();
+        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Instances",0,json!({"Id":"local","Revision":1,"Driver":"vLLM","Endpoint":Endpoint,"ResourceGroup":"gpu","MaxConcurrency":Concurrency,"Parameters":{"ContextMeter":"Utf8Estimate"}})).await.unwrap();
         for Name in ["root", "helper"] {
-            Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Bindings",0,json!({"Id":Name,"Revision":1,"Instance":{"Id":"local","Revision":1},"ProviderModel":Name,"ContextTokens":32768,"MaxOutputTokens":512,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}})).await.unwrap();
+            Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Bindings",0,json!({"Id":Name,"Revision":1,"Instance":{"Id":"local"},"ProviderModel":Name,"ContextTokens":32768,"MaxOutputTokens":512,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}})).await.unwrap();
         }
         crate::ModelRoutes::Single(&Host.Store, "root", 1).await;
         crate::ModelRoutes::Single(&Host.Store, "helper", 1).await;
-        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Agents",0,json!({"Id":"helper","Revision":1,"ModelRoute":{"Id":"helper","Revision":1},"Prompt":{"Mode":"None"},"Tools":["Read"],"Delegates":[],"Budget":{"MaxTurns":8,"MaxOutputTokens":4096,"MaxTokensPerTurn":512,"TimeoutSeconds":60}})).await.unwrap();
-        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Agents",0,json!({"Id":"coordinator","Revision":1,"ModelRoute":{"Id":"root","Revision":1},"Prompt":{"Mode":"None"},"Tools":["Read","AgentStart"],"Delegates":["helper"],"Budget":{"MaxTurns":8,"MaxOutputTokens":4096,"MaxTokensPerTurn":512,"TimeoutSeconds":60}})).await.unwrap();
-        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes",0,json!({"Id":"r","Revision":1,"ModelRoute":{"Id":"root","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Read","AgentStart","AgentContinue","AgentSend","AgentResult","AgentStop"],"RequireApproval":[]},"Budget":{"MaxTurns":8,"MaxOutputTokens":8192,"TimeoutSeconds":60},"Agents":{"Bindings":{"helper":{"Id":"helper","Revision":1},"coordinator":{"Id":"coordinator","Revision":1}},"MaxAgents":8,"MaxActiveExecutions":4,"MaxDepth":3,"MaxExecutions":16,"MaxInboxMessages":16,"MaxInboxBytes":65536,"MaxTranscriptBytes":131072}})).await.unwrap();
+        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Agents",0,json!({"Id":"helper","Revision":1,"ModelRoute":{"Id":"helper"},"Prompt":{"Mode":"None"},"Tools":["Read"],"Delegates":[],"Budget":{"MaxTurns":8,"MaxOutputTokens":4096,"MaxTokensPerTurn":512,"TimeoutSeconds":60}})).await.unwrap();
+        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Agents",0,json!({"Id":"coordinator","Revision":1,"ModelRoute":{"Id":"root"},"Prompt":{"Mode":"None"},"Tools":["Read","AgentStart"],"Delegates":["helper"],"Budget":{"MaxTurns":8,"MaxOutputTokens":4096,"MaxTokensPerTurn":512,"TimeoutSeconds":60}})).await.unwrap();
+        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes",0,json!({"Id":"r","Revision":1,"ModelRoute":{"Id":"root"},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Read","AgentStart","AgentContinue","AgentSend","AgentResult","AgentStop"],"RequireApproval":[]},"Budget":{"MaxTurns":8,"MaxOutputTokens":8192,"TimeoutSeconds":60},"Agents":{"Bindings":{"helper":{"Id":"helper"},"coordinator":{"Id":"coordinator"}},"MaxAgents":8,"MaxActiveExecutions":4,"MaxDepth":3,"MaxExecutions":16,"MaxInboxMessages":16,"MaxInboxBytes":65536,"MaxTranscriptBytes":131072}})).await.unwrap();
         Self {
             Dir,
             Host,
@@ -346,7 +346,7 @@ async fn InboxArrivingDuringSamplingPreventsEarlyCompletionAndContinuationIsExpl
     tokio::time::sleep(Duration::from_millis(80)).await;
     assert_eq!(Fixture.Backend.Requests.lock().await.len(), 2);
     let mut Continued = serde_json::to_value(Request("Continue")).unwrap();
-    for Key in ["Agent", "contextMode"] {
+    for Key in ["Agent", "ContextMode"] {
         Continued.as_object_mut().unwrap().remove(Key);
     }
     let Request: AgentContinueRequest = serde_json::from_value(Continued).unwrap();
@@ -365,12 +365,12 @@ async fn InboxArrivingDuringSamplingPreventsEarlyCompletionAndContinuationIsExpl
     assert_ne!(Acceptance.ExecutionId, ContinueAcceptance.ExecutionId);
     let Completed = Fixture.Finish(&Session, &ContinueAcceptance).await;
     assert_eq!(Completed.State, AgentExecutionState::Completed);
-    assert_eq!(Completed.ResultText.as_deref(), Some("done:\"continue\""));
+    assert_eq!(Completed.ResultText.as_deref(), Some("done:\"Continue\""));
     let Calls = Fixture.Backend.Requests.lock().await;
-    let Messages = Calls.last().unwrap()["Messages"].as_array().unwrap();
-    assert_eq!(Messages.last().unwrap()["Content"], "Continue");
+    let Messages = Calls.last().unwrap()["messages"].as_array().unwrap();
+    assert_eq!(Messages.last().unwrap()["content"], "Continue");
     assert_eq!(
-        Messages[Messages.len() - 2]["Content"],
+        Messages[Messages.len() - 2]["content"],
         "queued after completion"
     );
     drop(Calls);
@@ -777,12 +777,12 @@ async fn ACancelledCallerStopsWaitingForItsForegroundAgent() {
 async fn AnAgentDefinitionCannotBeGrantedAMainScopedTool() {
     let Fixture = Fixture::New().await;
     for Tool in ["StartJob", "GetJob", "CancelJob"] {
-        let Error = Fixture.Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Agents",0,json!({"Id":"scoped","Revision":1,"ModelRoute":{"Id":"helper","Revision":1},"Prompt":{"Mode":"None"},"Tools":["Read",Tool],"Delegates":[],"Budget":{"MaxTurns":4,"MaxOutputTokens":1024,"MaxTokensPerTurn":128,"TimeoutSeconds":30}})).await.unwrap_err();
+        let Error = Fixture.Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Agents",0,json!({"Id":"scoped","Revision":1,"ModelRoute":{"Id":"helper"},"Prompt":{"Mode":"None"},"Tools":["Read",Tool],"Delegates":[],"Budget":{"MaxTurns":4,"MaxOutputTokens":1024,"MaxTokensPerTurn":128,"TimeoutSeconds":30}})).await.unwrap_err();
         assert_eq!(Error.Code, "Agent.Permission", "{Tool}");
         assert_eq!(Error.Params["Tool"], Tool);
     }
     // A tool declared for every scope is accepted.
-    Fixture.Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Agents",0,json!({"Id":"scoped","Revision":1,"ModelRoute":{"Id":"helper","Revision":1},"Prompt":{"Mode":"None"},"Tools":["Read","AgentStart"],"Delegates":[],"Budget":{"MaxTurns":4,"MaxOutputTokens":1024,"MaxTokensPerTurn":128,"TimeoutSeconds":30}})).await.unwrap();
+    Fixture.Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Agents",0,json!({"Id":"scoped","Revision":1,"ModelRoute":{"Id":"helper"},"Prompt":{"Mode":"None"},"Tools":["Read","AgentStart"],"Delegates":[],"Budget":{"MaxTurns":4,"MaxOutputTokens":1024,"MaxTokensPerTurn":128,"TimeoutSeconds":30}})).await.unwrap();
     Fixture.Stop().await;
 }
 

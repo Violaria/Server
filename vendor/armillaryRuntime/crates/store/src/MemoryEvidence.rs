@@ -157,6 +157,7 @@ pub(super) async fn ReadCitation(
         Content: Text.into(),
         Expansion: "Child".into(),
         Actor: Document.Version.Actor,
+        Agent: Document.Version.Provenance.Agent,
         Kind: Document.Version.Provenance.Kind,
         HeadingPath,
     }))

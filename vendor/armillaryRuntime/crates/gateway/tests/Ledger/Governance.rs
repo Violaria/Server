@@ -499,7 +499,7 @@ async fn AgentEpochIsTakenFromTheJournalAndAStaleWorkerCannotSend() {
     use ArmillaryCore::AgentJournal;
     let (Dir, Store, Snapshot) = Setup("Priority", false).await;
     let Run = Run(&Store).await;
-    let Request:AgentStartRequest=serde_json::from_value(json!({"Agent":"Research","Input":"work","Origin":{"Kind":"Run","RunId":Run.Id},"Budget":{"MaxTurns":4,"MaxOutputTokens":100,"MaxTokensPerTurn":60,"TimeoutSeconds":300},"ContextMode":"Empty","Mode":"Background"})).unwrap();
+    let Request:AgentStartRequest=serde_json::from_value(json!({"Agent":"research","Input":"work","Origin":{"Kind":"Run","RunId":Run.Id},"Budget":{"MaxTurns":4,"MaxOutputTokens":100,"MaxTokensPerTurn":60,"TimeoutSeconds":300},"ContextMode":"Empty","Mode":"Background"})).unwrap();
     let Agent = Store
         .AcceptAgent("s", "child-fenced", &Request)
         .await

@@ -15,14 +15,14 @@ fn Snapshot(Tokens: u64) -> SessionSnapshot {
         .AgentDefinitions
         .as_mut()
         .unwrap()
-        .get_mut("Research")
+        .get_mut("research")
         .unwrap()
         .Definition
-        .Delegates = vec!["Research".into()];
+        .Delegates = vec!["research".into()];
     Snapshot
 }
 fn Start(Origin: serde_json::Value, Tokens: u64) -> AgentStartRequest {
-    serde_json::from_value(json!({"Agent":"Research","Input":"work","Origin":Origin,
+    serde_json::from_value(json!({"Agent":"research","Input":"work","Origin":Origin,
         "Budget":{"MaxTurns":8,"MaxOutputTokens":Tokens,"MaxTokensPerTurn":Tokens.min(100),"TimeoutSeconds":300},
         "ContextMode":"Empty","Mode":"Background"})).unwrap()
 }

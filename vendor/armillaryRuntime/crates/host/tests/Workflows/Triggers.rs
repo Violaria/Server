@@ -123,7 +123,7 @@ async fn AssertTriggersAreUnavailableUntilTheServiceStarts(Fixture: &Fixture) {
             .Host
             .Meta()
             .Features
-            .contains(&"serviceTriggers".into())
+            .contains(&"ServiceTriggers".into())
     );
     Fixture
         .Host
@@ -205,7 +205,7 @@ async fn AssertInterruptedRunRetriesOnlyWithItsWorkflowSelector(
             .len(),
         1
     );
-    assert_eq!(Fixture.Probe.Calls.lock().await["Result"], 1);
+    assert_eq!(Fixture.Probe.Calls.lock().await["result"], 1);
 }
 
 async fn AssertDeniedApprovalSubmitsNoJob(Fixture: &Fixture) {
@@ -949,7 +949,7 @@ async fn ATriggerKeepsItsRecipeFromDeletion() {
         .unwrap_err();
     assert_eq!(Refused.Code, "Config.InUse");
     assert_eq!(
-        Refused.Params["references"],
+        Refused.Params["References"],
         json!([{"Kind":"Triggers","Id":"Event"}])
     );
     assert!(

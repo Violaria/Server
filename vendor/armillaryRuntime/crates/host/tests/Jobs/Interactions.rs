@@ -491,18 +491,18 @@ async fn RecipesCannotExposeTerminalInputWithoutApproval() {
     let Store = Store::Open(&Root.path().join("data")).await.unwrap();
     Context(&Store).await;
     for (Id, Approvals) in [("unguarded", vec![]), ("guarded", vec!["InteractJob"])] {
-        Store.PublishConfig("Recipes", 0, json!({"Id":Id,"Revision":1,"ModelRoute":{"Id":"b","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["InteractJob"],"RequireApproval":Approvals},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":20}})).await.unwrap();
+        Store.PublishConfig("Recipes", 0, json!({"Id":Id,"Revision":1,"ModelRoute":{"Id":"b"},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["InteractJob"],"RequireApproval":Approvals},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":20}})).await.unwrap();
     }
     Store.Close().await;
     let Holder = Executable(std::env::var_os("ARMILLARY_PTY_TEST_HOLDER").unwrap());
-    let Config = serde_json::from_value(json!({"DataDir":Root.path().join("data"),"Workspaces":{"work":Workspace},"readDescription":"Read",
+    let Config = serde_json::from_value(json!({"DataDir":Root.path().join("data"),"Workspaces":{"work":Workspace},"ReadDescription":"Read",
         "Execution":{"Driver":"Bubblewrap","Launcher":Executable("/usr/bin/bwrap"),"Programs":{"bash":Executable("/usr/bin/bash")},"Description":"Execute","TimeoutSeconds":20,"OutputLimitBytes":4096},
-        "Jobs":{"MaxConcurrent":1,"MaxActivePerSession":4,"Descriptions":{"StartJob":"Start","GetJob":"Get","CancelJob":"Cancel"},"terminal":{"Holder":Holder,"InteractionDescription":"Approved input"}}
+        "Jobs":{"MaxConcurrent":1,"MaxActivePerSession":4,"Descriptions":{"StartJob":"Start","GetJob":"Get","CancelJob":"Cancel"},"Terminal":{"Holder":Holder,"InteractionDescription":"Approved input"}}
     })).unwrap();
     let Host = ArmillaryHost::Host::Open(Config, ArmillaryHost::HostExtensions::default())
         .await
         .unwrap();
-    assert!(Host.Meta().Features.contains(&"terminalJobs".into()));
+    assert!(Host.Meta().Features.contains(&"TerminalJobs".into()));
     let Request = |Id: &str| SessionCreate {
         Anonymous: None,
         ApprovalMode: None,

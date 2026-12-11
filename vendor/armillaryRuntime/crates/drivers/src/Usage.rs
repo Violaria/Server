@@ -556,7 +556,7 @@ mod Tests {
         assert_eq!(Usage.Quantities.len(), 4);
         assert_eq!(Usage.Quantities[2].IncludedIn.as_deref(), Some("Input"));
         assert_eq!(Usage.Quantities[3].IncludedIn.as_deref(), Some("Output"));
-        assert_eq!(Usage.Raw.unwrap()["native"], Raw);
+        assert_eq!(Usage.Raw.unwrap()["Native"], Raw);
         let Missing = Chat(&json!({"completion_tokens":20}));
         assert_eq!(Missing.Quantities[0].Quantity, None);
         assert_eq!(
@@ -585,7 +585,7 @@ mod Tests {
         let Usage = Chat(&Raw);
         ArmillaryCore::Gateway::ValidateUsage(&Usage).unwrap();
         assert_eq!(Usage.Quantities[0].Quantity.as_deref(), Some("10"));
-        assert_eq!(Usage.Raw.unwrap()["native"]["omitted"], true);
+        assert_eq!(Usage.Raw.unwrap()["Native"]["Omitted"], true);
     }
     #[test]
     fn ImageTokensAreIncludedInTheirSide() {

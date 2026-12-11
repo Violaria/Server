@@ -407,7 +407,10 @@ impl Store {
                 })?,
         )?;
         if Manifest["Complete"] != true
-            || !matches!(Manifest["SchemaVersion"].as_u64(), Some(crate::OldestSchema..=SchemaVersion))
+            || !matches!(
+                Manifest["SchemaVersion"].as_u64(),
+                Some(crate::OldestSchema..=SchemaVersion)
+            )
         {
             return Err(Fault::New(
                 "Backup.Incompatible",
@@ -498,7 +501,8 @@ impl Store {
             .fetch_one(&Restored.Pool)
             .await
             .map_err(Database)?;
-        if Integrity != "Ok" {
+        // SQLite answers in its own lowercase words.
+        if Integrity != "ok" {
             return Err(Fault::New(
                 "Backup.Corrupt",
                 "Restored database failed integrity check",

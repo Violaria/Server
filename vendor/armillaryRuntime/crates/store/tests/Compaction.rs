@@ -13,9 +13,9 @@ async fn Seed(Store: &Store) -> SessionSnapshot {
 }
 async fn SeedWithMemory(Store: &Store, Memory: bool) -> SessionSnapshot {
     let mut Snapshot: SessionSnapshot = serde_json::from_value(json!({
-        "Recipe":{"Id":"r","Revision":1,"ModelBinding":{"Id":"b","Revision":1},"Prompts":{"System":{"Mode":"None"},"Compact":{"Mode":"Reference","Reference":{"Id":"Summary","Revision":1}}},"Permissions":{"AllowedTools":[],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":1024,"TimeoutSeconds":10},"Compaction":{"KeepRecentRounds":1,"MaxSummaryTokens":128}},
-        "Binding":{"Id":"b","Revision":1,"Instance":{"Id":"i","Revision":1},"ProviderModel":"m","ContextTokens":32768,"MaxOutputTokens":512,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}},
-        "Instance":{"Id":"i","Revision":1,"Driver":"vLLM","Endpoint":"http://localhost:1","ResourceGroup":"g","MaxConcurrency":1,"Parameters":{"contextMeter":"Utf8Estimate"}},
+        "Recipe":{"Id":"r","Revision":1,"ModelBinding":{"Id":"b"},"Prompts":{"System":{"Mode":"None"},"Compact":{"Mode":"Reference","Reference":{"Id":"Summary"}}},"Permissions":{"AllowedTools":[],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":1024,"TimeoutSeconds":10},"Compaction":{"KeepRecentRounds":1,"MaxSummaryTokens":128}},
+        "Binding":{"Id":"b","Revision":1,"Instance":{"Id":"i"},"ProviderModel":"m","ContextTokens":32768,"MaxOutputTokens":512,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}},
+        "Instance":{"Id":"i","Revision":1,"Driver":"vLLM","Endpoint":"http://localhost:1","ResourceGroup":"g","MaxConcurrency":1,"Parameters":{"ContextMeter":"Utf8Estimate"}},
         "Prompts":{"Compact":{"Reference":{"Id":"Summary","Revision":1},"Sha256":Digest(b"External summary instruction"),"Content":"External summary instruction","Variables":{}}},"ToolDefinitions":[],"ConfigurationDigest":"Fixture"
     })).unwrap();
     if Memory {
@@ -62,7 +62,7 @@ impl ToolHost for NoTools {
             LoadedAt: "now".into(),
             Indexes: vec![Memory::Index(
                 "Project",
-                &Policy.Bindings["Project"],
+                &Context.Snapshot.MemorySpaces.as_ref().unwrap()["Project"],
                 Policy,
                 None,
             )?],

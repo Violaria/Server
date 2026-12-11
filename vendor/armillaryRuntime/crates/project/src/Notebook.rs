@@ -68,7 +68,10 @@ pub(super) fn Edit(Path: &Path, Original: &str, Args: &Value) -> io::Result<Stri
             if Mode == "Insert" {
                 let mut Cell = json!({"metadata":{}});
                 if UsesIds {
-                    Cell["id"] = json!(uuid::Uuid::new_v4().simple().to_string());
+                    // The preview a person approved and the edit it leads to are computed
+                    // apart, so the cell has the same ID in both.
+                    let Digest = ArmillaryKernel::HashBytes(format!("{Original}{Args}").as_bytes());
+                    Cell["id"] = json!(Digest[..32]);
                 }
                 Cells.insert(Index, Cell);
             }

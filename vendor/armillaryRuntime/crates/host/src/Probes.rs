@@ -17,6 +17,7 @@ struct ProbeDrivers {
 #[async_trait]
 impl ProbeDispatch for ProbeDrivers {
     fn QuotaBounds(&self, Instance: &BackendInstance) -> Result<Vec<QuotaBound>> {
+        let Instance = &Own(Instance);
         if self.Models.Contains(&Instance.Driver) {
             self.Models.ProbeQuotaBounds(Instance)
         } else {
@@ -24,6 +25,7 @@ impl ProbeDispatch for ProbeDrivers {
         }
     }
     fn Usage(&self, Instance: &BackendInstance) -> Result<GatewayUsage> {
+        let Instance = &Own(Instance);
         if self.Models.Contains(&Instance.Driver) {
             self.Models.ProbeUsage(Instance)
         } else {
@@ -41,6 +43,7 @@ impl ProbeDispatch for ProbeDrivers {
         }
     }
     fn ValidateInstance(&self, Instance: &BackendInstance) -> Result<()> {
+        let Instance = &Own(Instance);
         if self.Models.Contains(&Instance.Driver) {
             self.Models.ValidateInstance(Instance)
         } else {
@@ -48,12 +51,18 @@ impl ProbeDispatch for ProbeDrivers {
         }
     }
     async fn Probe(&self, Instance: &BackendInstance) -> Result<Value> {
+        let Instance = &Own(Instance);
         if self.Models.Contains(&Instance.Driver) {
             self.Models.Probe(Instance).await
         } else {
             self.Capabilities.Probe(Instance).await
         }
     }
+}
+/// The instance as its driver probes it, without the parameters only its
+/// implementations read.
+fn Own(Instance: &BackendInstance) -> BackendInstance {
+    ArmillaryCore::Configuration::BindingInstance(Instance.clone(), None)
 }
 impl Host {
     /// A manual probe is the operator's explicit request: it needs no scheduled-probe
@@ -72,7 +81,7 @@ impl Host {
         };
         let mut Configured = self
             .Store
-            .GatewayInstancePolicy(&Reference)
+            .GatewayInstancePolicy(&Instance.Id)
             .await?
             .ok_or_else(|| {
                 Fault::New(
@@ -243,10 +252,12 @@ impl Host {
                     return Ok(());
                 }
                 let Now = crate::MemoryIndexMaintenance::Now();
-                let Health = self
+                // A policy follows its instance by ID; the probe checks the newest revision.
+                let Instance = self
                     .Store
-                    .GatewayHealth(&Policy.Value.Instance, Now)
+                    .LatestConfig("Instances", &Policy.Value.Instance.Id)
                     .await?;
+                let Health = self.Store.GatewayHealth(&Instance, Now).await?;
                 if Health.State.Probe.is_some()
                     || Health.CooldownUntilMs.is_some_and(|Until| Until > Now)
                     || Health
@@ -258,11 +269,7 @@ impl Host {
                 }
                 // Both manual and scheduled checks enter the same durable interval gate.
                 if let Err(Error) = self
-                    .ProbeVersion(
-                        &Policy.Value.Instance.Id,
-                        Policy.Value.Instance.Revision,
-                        false,
-                    )
+                    .ProbeVersion(&Instance.Id, Instance.Revision, false)
                     .await
                     && !matches!(
                         Error.Code.as_str(),

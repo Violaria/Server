@@ -9,7 +9,7 @@ fn Snapshot(Strategy: &str) -> GatewayRouteSnapshot {
     let mut Candidates = Vec::new();
     let mut Targets = Vec::new();
     for (Id, Weight, Priority) in [("a", 2, 1), ("b", 1, 0)] {
-        let Reference = json!({"Id":Id,"Revision":1});
+        let Reference = json!({"Id":Id});
         let Binding = json!({"Id":Id,"Revision":1,"Instance":Reference,"ProviderModel":"same-model","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{"native_extension":{"opaque":true}},"Recipe":{"Version":"1","Profile":"Agent"}});
         let Instance = json!({"Id":Id,"Revision":1,"Driver":"vLLM","Endpoint":"http://127.0.0.1:8000","SecretRef":Id,"ResourceGroup":"shared-gpu","MaxConcurrency":1,"Parameters":{"contextMeter":"Utf8Estimate"}});
         Candidates.push(json!({"Id":Id,"Target":{"Kind":"Model","Reference":Reference},"Weight":Weight,"Priority":Priority}));
@@ -137,8 +137,9 @@ fn FrozenTargetClosureAndNativeJsonArePreserved() {
     let mut Missing = Snapshot.clone();
     Missing.Targets.pop();
     assert!(ValidateSnapshot(&Missing).is_err());
+    // The route names its policy by ID; the frozen policy must be that one.
     let mut Policy = Snapshot;
-    Policy.Policy.Revision = 2;
+    Policy.Policy.Id = "other".into();
     assert!(ValidateSnapshot(&Policy).is_err());
 }
 
@@ -166,7 +167,7 @@ async fn Seed(Store: &Store) -> GatewayRouteSnapshot {
 }
 
 #[tokio::test]
-async fn AstraExplicitConsumerDefaultPrecedencePreservesVersionedTargets() {
+async fn AstraExplicitConsumerDefaultPrecedenceFollowsTheNewestRoute() {
     let Dir = tempfile::tempdir().unwrap();
     let Store = Store::Open(Dir.path()).await.unwrap();
     let Snapshot = Seed(&Store).await;
@@ -224,13 +225,15 @@ async fn AstraExplicitConsumerDefaultPrecedencePreservesVersionedTargets() {
     Changed["Revision"] = json!(2);
     Changed["Strategy"] = json!("Weighted");
     Publish(&Store, "change", "Routes", Changed).await;
+    // A consumer names its route by ID and follows its newest revision; a
+    // Session keeps the revision it resolved when it was created.
     assert_eq!(
         ResolveRoute(&Store, None, "researcher", None)
             .await
             .unwrap()
             .Route
             .Revision,
-        1
+        2
     );
     assert_eq!(
         ResolveRoute(

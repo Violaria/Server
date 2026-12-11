@@ -11,7 +11,6 @@ async fn Configured(
     Snapshot.Policy.Retry.AllowFallback = Fallback;
     Snapshot.Policy.Retry.BackoffMs = Some(50);
     Snapshot.Route.Revision = 2;
-    Snapshot.Route.Policy.Revision = 2;
     Store
         .PublishGatewayConfiguration(&Publish("policy2", "Policies", json!(Snapshot.Policy)))
         .await

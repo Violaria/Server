@@ -33,12 +33,12 @@ impl Relay {
             Id: "archive".into(),
             Revision: 1,
         };
-        Op(&Source,&Archive,"sources/import",json!({"Source":{"OperationId":"Import","SourceId":"Transient","ExpectedRevision":0,"Actor":"User","Provenance":{"Kind":"Document","RecordId":"observation"},"MediaType":"text/plain","Content":Transient}})).await;
-        let Left = Op(&Source, &Archive, "federation/identity", json!({})).await;
+        Op(&Source,&Archive,"Sources/Import",json!({"Source":{"OperationId":"Import","SourceId":"Transient","ExpectedRevision":0,"Actor":"User","Provenance":{"Kind":"Document","RecordId":"observation"},"MediaType":"text/plain","Content":Transient}})).await;
+        let Left = Op(&Source, &Archive, "Federation/Identity", json!({})).await;
         let Right = Op(
             &Fixture.Host,
             &Fixture.Archive,
-            "federation/identity",
+            "Federation/Identity",
             json!({}),
         )
         .await;
@@ -48,7 +48,7 @@ impl Relay {
             Op(
                 &Fixture.Host,
                 &Fixture.Archive,
-                "federation/grants/create",
+                "Federation/Grants/Create",
                 json!({"Grant":Grant}),
             )
             .await,
@@ -62,7 +62,7 @@ impl Relay {
             Op(
                 &Source,
                 &Archive,
-                "federation/grants/create",
+                "Federation/Grants/Create",
                 json!({"Grant":Grant}),
             )
             .await,
@@ -80,7 +80,7 @@ impl Relay {
         Op(
             &self.Source,
             &self.Archive,
-            "federation/export",
+            "Federation/Export",
             json!({"GrantId":self.Export.Id,"OperationId":Operation}),
         )
         .await
@@ -90,13 +90,13 @@ impl Relay {
         Op(
             Target,
             Archive,
-            "federation/receive",
+            "Federation/Receive",
             json!({"Packet":Packet}),
         )
         .await
     }
     async fn Change(&self) {
-        Op(&self.Source,&self.Archive,"sources/import",json!({"Source":{"OperationId":"changed","SourceId":"Transient","ExpectedRevision":1,"Actor":"User","Provenance":{"Kind":"Document","RecordId":"observation"},"MediaType":"text/plain","Content":"replacement must never substitute accepted evidence"}})).await;
+        Op(&self.Source,&self.Archive,"Sources/Import",json!({"Source":{"OperationId":"changed","SourceId":"Transient","ExpectedRevision":1,"Actor":"User","Provenance":{"Kind":"Document","RecordId":"observation"},"MediaType":"text/plain","Content":"replacement must never substitute accepted evidence"}})).await;
     }
 }
 async fn Session(Fixture: &Fixture, Policy: &str) -> String {
@@ -244,7 +244,7 @@ async fn TransientOriginalsAreMeasuredOutsideJournalAndSameEvidenceRenews() {
     let Inventory = Op(
         &Fixture.Host,
         &Fixture.Archive,
-        "sources/list",
+        "Sources/List",
         json!({"Page":{"Limit":100}}),
     )
     .await;
@@ -328,7 +328,7 @@ async fn MissingPayloadCannotBeAcceptedUnderRequiredPolicyOrAddedAfterAcceptance
     Op(
         &Fixture.Host,
         &Fixture.Archive,
-        "federation/receive",
+        "Federation/Receive",
         json!({"Packet":Packet}),
     )
     .await;
@@ -339,7 +339,7 @@ async fn MissingPayloadCannotBeAcceptedUnderRequiredPolicyOrAddedAfterAcceptance
         .Host
         .MemoryOperation(
             &ArmillaryHost::Caller::LocalOwner,
-            "federation/grants/create",
+            "Federation/Grants/Create",
             json!({"Archive":Fixture.Archive,"WorkspaceId":"w","Grant":Definition}),
         )
         .await
@@ -367,14 +367,14 @@ async fn MissingPayloadCannotBeAcceptedUnderRequiredPolicyOrAddedAfterAcceptance
     let Status = Op(
         &Fixture.Host,
         &Fixture.Archive,
-        "federation/grants/status",
+        "Federation/Grants/Status",
         json!({"GrantId":Relay.Receive.Id}),
     )
     .await;
     Op(
         &Fixture.Host,
         &Fixture.Archive,
-        "federation/grants/revoke",
+        "Federation/Grants/Revoke",
         json!({"GrantId":Relay.Receive.Id,"ExpectedRevision":Status["Revision"]}),
     )
     .await;
@@ -391,7 +391,7 @@ async fn RestartingHostNeverRestoresTransientOriginalsFromReceipts() {
     Op(
         &Fixture.Host,
         &Fixture.Archive,
-        "federation/receive",
+        "Federation/Receive",
         json!({"Packet":Packet}),
     )
     .await;
@@ -417,7 +417,7 @@ async fn RestartingHostNeverRestoresTransientOriginalsFromReceipts() {
     let Receipt = Op(
         &Fixture.Host,
         &Fixture.Archive,
-        "federation/receive",
+        "Federation/Receive",
         json!({"Packet":Packet}),
     )
     .await;

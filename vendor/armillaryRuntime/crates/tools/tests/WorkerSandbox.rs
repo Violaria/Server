@@ -41,17 +41,17 @@ def run(op):
         return {'ok': False, 'error': type(error).__name__}
 for line in sys.stdin:
     request = json.loads(line)
-    key, method = request['id'], request['method']
-    if method == 'hello':
-        result = {'protocolVersion': '1.0'}
-    elif method == 'describe':
+    key, method = request['Id'], request['Method']
+    if method == 'Hello':
+        result = {'ProtocolVersion': '1.0'}
+    elif method == 'Describe':
         with open('capability.json') as f:
-            result = {'capabilities': [json.load(f)]}
+            result = {'Capabilities': [json.load(f)]}
     else:
-        params = request['params']
-        result = {'results': [run(op) for op in params['input']['ops']], 'context': params['context'],
+        params = request['Params']
+        result = {'results': [run(op) for op in params['Input']['ops']], 'context': params['Context'],
                   'environment': sorted(os.environ), 'cwd': os.getcwd()}
-    print(json.dumps({'protocolVersion': '1.0', 'id': key, 'result': result}), flush=True)
+    print(json.dumps({'ProtocolVersion': '1.0', 'Id': key, 'Result': result}), flush=True)
 "#;
 
 fn Pinned(Path: &str) -> Executable {
@@ -157,14 +157,14 @@ fn Sandbox(
 fn Context() -> SessionContext {
     SessionContext{WorktreeId: None,ModelTools: Default::default(), GatewaySelection: None,ModelControls: None,
 SessionId:"s".into(),RunId:"r".into(),WorkspaceId:"work".into(),Control:Arc::new(Control::default()),Snapshot:serde_json::from_value(json!({
-        "Recipe":{"Id":"Recipe","Revision":1,"ModelBinding":{"Id":"Model","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":[],"RequireApproval":[]},"Budget":{"MaxTurns":3,"MaxOutputTokens":1024,"TimeoutSeconds":10}},
-        "Binding":{"Id":"Model","Revision":1,"Instance":{"Id":"Instance","Revision":1},"ProviderModel":"Fixture","ContextTokens":8192,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{}},
+        "Recipe":{"Id":"Recipe","Revision":1,"ModelBinding":{"Id":"Model"},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":[],"RequireApproval":[]},"Budget":{"MaxTurns":3,"MaxOutputTokens":1024,"TimeoutSeconds":10}},
+        "Binding":{"Id":"Model","Revision":1,"Instance":{"Id":"Instance"},"ProviderModel":"Fixture","ContextTokens":8192,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{}},
         "Instance":{"Id":"Instance","Revision":1,"Driver":"vLLM","Endpoint":"http://127.0.0.1:1","ResourceGroup":"g","MaxConcurrency":1,"Parameters":{}},"Prompts":{},"ToolDefinitions":[]
     })).unwrap()}
 }
 
 fn Oks(Content: &Value) -> Vec<bool> {
-    Content["Results"]
+    Content["results"]
         .as_array()
         .unwrap()
         .iter()
@@ -182,16 +182,16 @@ async fn ASandboxedWorkerReachesOnlyWhatItIsGranted() {
     let WorkspaceFile = Fixture.Workspace.path().join("notes.txt");
     let Weights = Fixture.Models.path().join("weights");
     let Probes = json!([
-        {"op":"Read","Path":Data},
-        {"op":"List","Path":Home},
-        {"op":"Read","Path":WorkspaceFile},
-        {"op":"Read","Path":"/workspace/notes.txt"},
+        {"op":"read","path":Data},
+        {"op":"list","path":Home},
+        {"op":"read","path":WorkspaceFile},
+        {"op":"read","path":"/workspace/notes.txt"},
         {"op":"connect","port":Port},
-        {"op":"Read","Path":Weights},
-        {"op":"write","Path":Fixture.Models.path().join("changed")},
-        {"op":"Open","Path":"/dev/fuse"},
-        {"op":"write","Path":Fixture.Code.path().join("changed")},
-        {"op":"write","Path":"/tmp/scratch"},
+        {"op":"read","path":Weights},
+        {"op":"write","path":Fixture.Models.path().join("changed")},
+        {"op":"open","path":"/dev/fuse"},
+        {"op":"write","path":Fixture.Code.path().join("changed")},
+        {"op":"write","path":"/tmp/scratch"},
     ]);
 
     // Nothing granted: only the system, its own code and a private /tmp.
@@ -211,14 +211,14 @@ async fn ASandboxedWorkerReachesOnlyWhatItIsGranted() {
         ],
         "{Content}"
     );
-    assert!(Content["Context"].get("Workspace").is_none(), "{Content}");
+    assert!(Content["context"].get("Workspace").is_none(), "{Content}");
     // bubblewrap sets PWD for the working directory.
     assert_eq!(
-        Content["Environment"],
+        Content["environment"],
         json!(["HOME", "LANG", "PATH", "PWD"])
     );
     assert_eq!(
-        Content["Cwd"],
+        Content["cwd"],
         json!(Fixture.Code.path().canonicalize().unwrap())
     );
 
@@ -244,12 +244,12 @@ async fn ASandboxedWorkerReachesOnlyWhatItIsGranted() {
         ],
         "{Content}"
     );
-    assert_eq!(Content["Context"]["Workspace"], "/workspace");
+    assert_eq!(Content["context"]["Workspace"], "/workspace");
     let Read = Fixture
         .Probe(
             &Granted,
             &Fixture.Workspace(),
-            json!([{"op":"write","Path":"/workspace/new.txt"}]),
+            json!([{"op":"write","path":"/workspace/new.txt"}]),
         )
         .await;
     assert_eq!(Oks(&Read), [false]);
@@ -272,11 +272,11 @@ async fn AWorkerGrantedWriteChangesTheDirectoryItIsGiven() {
         .Probe(
             &Workers,
             &Workspace::Open(Worktree.path()).unwrap(),
-            json!([{"op":"write","Path":"/workspace/out.txt"},{"op":"List","Path":"/workspace"}]),
+            json!([{"op":"write","path":"/workspace/out.txt"},{"op":"list","path":"/workspace"}]),
         )
         .await;
     assert_eq!(Oks(&Content), [true, true], "{Content}");
-    assert_eq!(Content["Results"][1]["Entries"], json!(["out.txt"]));
+    assert_eq!(Content["results"][1]["entries"], json!(["out.txt"]));
     assert!(Worktree.path().join("out.txt").exists());
     assert!(!Fixture.Workspace.path().join("out.txt").exists());
 }
@@ -292,11 +292,11 @@ async fn ProcessWorkersKeepTheHostsReachAndSaySo() {
         .Probe(
             &Workers,
             &Fixture.Workspace(),
-            json!([{"op":"Read","Path":Data}]),
+            json!([{"op":"read","path":Data}]),
         )
         .await;
     assert_eq!(Oks(&Content), [true]);
-    assert!(Content["Context"].get("Workspace").is_none());
+    assert!(Content["context"].get("Workspace").is_none());
     assert_eq!(
         Workers.Describe()[0].Attributes.Isolation,
         Some(ToolIsolation::Process)
@@ -324,7 +324,7 @@ fn TheHostRefusesWorkerConfigurationsThatWouldExposeItsDataOrCannotRun() {
     let Refused = |Config: WorkerConfig, Sandbox: Option<WorkerSandbox>| {
         let Fault = Workers::New(vec![Config], Sandbox).err().unwrap();
         assert_eq!(Fault.Code, "Worker.Config", "{}", Fault.Message);
-        Fault.Params["field"].as_str().unwrap().to_string()
+        Fault.Params["Field"].as_str().unwrap().to_string()
     };
     let Empty = || Sandbox(false, WorkspaceAccess::None, vec![], vec![]);
     // Without execution there is no pinned launcher.

@@ -310,10 +310,10 @@ mod Tests {
 
     fn Resolved(Parameters: Value) -> ResolvedCapability {
         serde_json::from_value(json!({
-            "capability":{"id":"Text.Retrieve","revision":1,"version":"1.0.0","inputSchema":{"type":"object"},"outputSchema":{"type":"object"},"parametersSchema":{"type":"object"},"streaming":false,"sideEffect":"none"},
-            "binding":{"id":"Wiki","revision":1,"capability":{"id":"Text.Retrieve","revision":1},"instance":{"id":"i","revision":1},"parameters":Parameters,"timeoutSeconds":5,"maxOutputBytes":65536},
-            "instance":{"id":"i","revision":1,"driver":"MediaWiki","endpoint":"http://127.0.0.1:1","resourceGroup":"g","maxConcurrency":1,"parameters":{}},
-            "driverDigest":"0".repeat(64)
+            "Capability":{"Id":"Text.Retrieve","Revision":1,"Version":"1.0.0","InputSchema":{"type":"object"},"OutputSchema":{"type":"object"},"ParametersSchema":{"type":"object"},"Streaming":false,"SideEffect":"None"},
+            "Binding":{"Id":"Wiki","Revision":1,"Capability":{"Id":"Text.Retrieve"},"Instance":{"Id":"i"},"Parameters":Parameters,"TimeoutSeconds":5,"MaxOutputBytes":65536},
+            "Instance":{"Id":"i","Revision":1,"Driver":"MediaWiki","Endpoint":"http://127.0.0.1:1","ResourceGroup":"g","MaxConcurrency":1,"Parameters":{}},
+            "DriverDigest":"0".repeat(64)
         }))
         .unwrap()
     }
@@ -325,9 +325,9 @@ mod Tests {
 
     #[test]
     fn ASearchIsReadAsTheWikitextOfThePagesItFound() {
-        let Base = Resolved(json!({"namespaces":[0,4],"limit":1}));
+        let Base = Resolved(json!({"Namespaces":[0,4],"Limit":1}));
         Validate(&Driver(), &Base).unwrap();
-        let Input = json!({"query":"精灵"});
+        let Input = json!({"Query":"精灵"});
         let (Url, _) = Request(&Driver(), &Base, &Input).unwrap();
         assert!(Url.starts_with("http://127.0.0.1:1/api.php?action=query"));
         assert!(Url.contains("gsrnamespace=0%7C4"));
@@ -353,7 +353,7 @@ mod Tests {
     #[test]
     fn ASentenceThatFindsNothingIsSearchedOnceMoreByItsWords() {
         let Base = Resolved(json!({}));
-        let Input = json!({"query":"精灵的语言是什么？"});
+        let Input = json!({"Query":"精灵的语言是什么？"});
         assert_eq!(Terms("精灵的语言是什么？").unwrap(), "精灵 语言");
         assert!(Terms("精灵").is_none());
         let Empty = json!({"batchcomplete":true});

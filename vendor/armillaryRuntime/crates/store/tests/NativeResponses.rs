@@ -12,7 +12,7 @@ async fn Setup() -> (tempfile::TempDir, Store, SessionContext) {
     let Dir = tempfile::tempdir().unwrap();
     let Store = Store::Open(Dir.path()).await.unwrap();
     let Snapshot=serde_json::from_value(json!({"Recipe":{"Id":"r","Revision":1,"ModelBinding":{"Id":"b","Revision":1},"Prompts":{},"Permissions":{"AllowedTools":[],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":30}},
-        "Binding":{"Id":"b","Revision":1,"Instance":{"Id":"i","Revision":1},"ProviderModel":"opaque","ContextTokens":8192,"MaxOutputTokens":512,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}},
+        "Binding":{"Id":"b","Revision":1,"Instance":{"Id":"i"},"ProviderModel":"opaque","ContextTokens":8192,"MaxOutputTokens":512,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}},
         "Instance":{"Id":"i","Revision":1,"Driver":"Fixture","Endpoint":"http://127.0.0.1:1","ResourceGroup":"g","MaxConcurrency":1,"Parameters":{}},"Prompts":{},"ToolDefinitions":[]})).unwrap();
     Store
         .CreateSession(
@@ -207,7 +207,7 @@ async fn ForeignScopeTamperingAndMissingArtifactsNeverBecomeContinuations() {
     for Field in ["Instance", "Binding"] {
         let mut Target = Context.clone();
         match Field {
-            "Instance" => Target.Snapshot.Binding.Instance.Revision = 2,
+            "Instance" => Target.Snapshot.Instance.Revision = 2,
             _ => Target.Snapshot.Binding.Revision = 2,
         }
         assert!(

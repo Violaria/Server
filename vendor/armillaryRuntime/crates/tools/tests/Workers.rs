@@ -96,8 +96,8 @@ fn Anywhere() -> ArmillaryTools::Workspace {
 fn Context(Session: &str) -> SessionContext {
     SessionContext{WorktreeId: None,ModelTools: Default::default(), GatewaySelection: None,ModelControls: None,
 SessionId:Session.into(),RunId:format!("run-{Session}"),WorkspaceId:"a".into(),Control:Arc::new(Control::default()),Snapshot:serde_json::from_value(json!({
-        "Recipe":{"Id":"Recipe","Revision":1,"ModelBinding":{"Id":"Model","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":[],"RequireApproval":[]},"Budget":{"MaxTurns":3,"MaxOutputTokens":1024,"TimeoutSeconds":10}},
-        "Binding":{"Id":"Model","Revision":1,"Instance":{"Id":"Instance","Revision":1},"ProviderModel":"Fixture","ContextTokens":8192,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{}},
+        "Recipe":{"Id":"Recipe","Revision":1,"ModelBinding":{"Id":"Model"},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":[],"RequireApproval":[]},"Budget":{"MaxTurns":3,"MaxOutputTokens":1024,"TimeoutSeconds":10}},
+        "Binding":{"Id":"Model","Revision":1,"Instance":{"Id":"Instance"},"ProviderModel":"Fixture","ContextTokens":8192,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{}},
         "Instance":{"Id":"Instance","Revision":1,"Driver":"vLLM","Endpoint":"http://127.0.0.1:1","ResourceGroup":"g","MaxConcurrency":1,"Parameters":{}},"Prompts":{},"ToolDefinitions":[]
     })).unwrap()}
 }
@@ -110,7 +110,7 @@ async fn VectorCapabilityPreservesContextAndArtifactOwnership() {
     let Vector = ToolCall {
         Id: "Vector".into(),
         Name: "Laboratory.Vector.Encode".into(),
-        Arguments: json!({"Text":"abc","Mode":"progress"}),
+        Arguments: json!({"Text":"abc","Mode":"Progress"}),
     };
     let FirstContext = Context("a");
     let SecondContext = Context("b");
@@ -121,7 +121,7 @@ async fn VectorCapabilityPreservesContextAndArtifactOwnership() {
     );
     for (Result, Owner) in [(First.unwrap(), "a"), (Second.unwrap(), "b")] {
         assert_eq!(Result.Content["SessionId"], Owner);
-        assert_eq!(Result.Content["credentialInherited"], false);
+        assert_eq!(Result.Content["CredentialInherited"], false);
         assert_eq!(Result.Artifacts[0].Owner.Id, Owner);
         let Artifacts = Memory.Artifacts.lock().await;
         let Bytes = &Artifacts[&Result.Artifacts[0].Id];
@@ -142,9 +142,9 @@ async fn WorkerTimeoutCancelLimitsExitAndSchemaFailuresAreBounded() {
         .unwrap()
         .WithArtifacts(Memory.clone());
     for (Mode, Code) in [
-        ("slow", "Worker.Timeout"),
-        ("oversize", "Worker.Limit"),
-        ("crash", "Worker.Truncated"),
+        ("Slow", "Worker.Timeout"),
+        ("Oversize", "Worker.Limit"),
+        ("Crash", "Worker.Truncated"),
         ("Invalid", "Worker.InvalidResult"),
     ] {
         let Call = ToolCall {
@@ -170,7 +170,7 @@ async fn WorkerTimeoutCancelLimitsExitAndSchemaFailuresAreBounded() {
     let Call = ToolCall {
         Id: "Cancel".into(),
         Name: "Laboratory.Vector.Encode".into(),
-        Arguments: json!({"Text":"a","Mode":"slow"}),
+        Arguments: json!({"Text":"a","Mode":"Slow"}),
     };
     assert_eq!(
         Workers
@@ -195,18 +195,18 @@ async fn EffectsExcludeAliasedWorkspacesAndWaitingReadCanCancel() {
     std::fs::write(Directory.path().join("capability.json"), &Capability).unwrap();
     let Script = r#"import json, pathlib, sys, time
 cap=json.loads(pathlib.Path('capability.json').read_text())
-def reply(i,r): print(json.dumps({'protocolVersion':'1.0','id':i,'result':r}),flush=True)
+def reply(i,r): print(json.dumps({'ProtocolVersion':'1.0','Id':i,'Result':r}),flush=True)
 for line in sys.stdin:
- q=json.loads(line);i=q['id'];method=q['method']
- if method=='hello':reply(i,{'protocolVersion':'1.0'})
- elif method=='describe':reply(i,{'capabilities':[cap]})
- elif method=='invoke':
+ q=json.loads(line);i=q['Id'];method=q['Method']
+ if method=='Hello':reply(i,{'ProtocolVersion':'1.0'})
+ elif method=='Describe':reply(i,{'Capabilities':[cap]})
+ elif method=='Invoke':
   with open('effect.lock','x') as lock:
-   print(json.dumps({'protocolVersion':'1.0','id':i,'method':'event','params':{'phase':'entered'}}),flush=True)
+   print(json.dumps({'ProtocolVersion':'1.0','Id':i,'Method':'Event','Params':{'phase':'entered'}}),flush=True)
    time.sleep(.3)
-   with open('effects','a') as result:result.write(q['params']['context']['sessionId']+'\n')
+   with open('effects','a') as result:result.write(q['Params']['Context']['SessionId']+'\n')
   pathlib.Path('effect.lock').unlink()
-  reply(i,{'vector':[1,2,3],'sessionId':q['params']['context']['sessionId'],'credentialInherited':False})
+  reply(i,{'Vector':[1,2,3],'SessionId':q['Params']['Context']['SessionId'],'CredentialInherited':False})
 "#;
     std::fs::write(Directory.path().join("worker.py"), Script).unwrap();
     Config.Files = BTreeMap::from([
@@ -283,7 +283,7 @@ for line in sys.stdin:
     assert_eq!(Second.Content["SessionId"], "Second");
     assert_eq!(
         std::fs::read_to_string(Directory.path().join("effects")).unwrap(),
-        "first\nsecond\n"
+        "First\nSecond\n"
     );
 }
 
@@ -298,15 +298,15 @@ async fn WorkerDiagnosticsBeyondAnyBufferAreDiscardedWithoutEndingTheWorker() {
     // Four megabytes of diagnostics before the result: far beyond a pipe buffer.
     let Script = r#"import json, pathlib, sys
 cap=json.loads(pathlib.Path('capability.json').read_text())
-def reply(i,r): print(json.dumps({'protocolVersion':'1.0','id':i,'result':r}),flush=True)
+def reply(i,r): print(json.dumps({'ProtocolVersion':'1.0','Id':i,'Result':r}),flush=True)
 for line in sys.stdin:
- q=json.loads(line);i=q['id'];method=q['method']
- if method=='hello':reply(i,{'protocolVersion':'1.0'})
- elif method=='describe':reply(i,{'capabilities':[cap]})
- elif method=='invoke':
+ q=json.loads(line);i=q['Id'];method=q['Method']
+ if method=='Hello':reply(i,{'ProtocolVersion':'1.0'})
+ elif method=='Describe':reply(i,{'Capabilities':[cap]})
+ elif method=='Invoke':
   for _ in range(64):
    sys.stderr.write('d'*65536);sys.stderr.flush()
-  reply(i,{'vector':[1,2,3],'sessionId':q['params']['context']['sessionId'],'credentialInherited':False})
+  reply(i,{'Vector':[1,2,3],'SessionId':q['Params']['Context']['SessionId'],'CredentialInherited':False})
 "#;
     std::fs::write(Directory.path().join("worker.py"), Script).unwrap();
     Config.Files = BTreeMap::from([

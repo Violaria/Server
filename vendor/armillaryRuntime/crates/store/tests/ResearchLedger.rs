@@ -11,7 +11,7 @@ fn Snapshot(Requests: u64, Bytes: u64) -> SessionSnapshot {
     let mut Value: serde_json::Value =
         serde_json::from_str(include_str!("../../../fixtures/agents/session.json")).unwrap();
     let Scope = json!({"Id":"web","Revision":1,"PublicWeb":true,"AllowedOrigins":[],"AllowedPorts":[443],"EgressRef":"proxy","MaxRedirects":3,"TimeoutMs":1000,"MaxWireBytes":2048,"MaxDecodedBytes":4096,"MaxTextBytes":1024});
-    Value["Recipe"]["Research"] = json!({"Search":{},"FetchScope":{"Id":"web","Revision":1},"Budget":{"MaxRequests":Requests,"MaxTotalBytes":Bytes}});
+    Value["Recipe"]["Research"] = json!({"Search":{},"FetchScope":{"Id":"web"},"Budget":{"MaxRequests":Requests,"MaxTotalBytes":Bytes}});
     Value["Research"] =
         json!({"Search":{},"FetchScope":Scope,"EgressDigests":{"proxy":"a".repeat(64)}});
     serde_json::from_value(Value).unwrap()
@@ -164,7 +164,7 @@ async fn BoundedReservationsSettleOncePreserveReceiptsAndChargeDecodedBytes() {
 #[tokio::test]
 async fn ParentAndChildCannotReserveTheSameRequestAllowance() {
     let (_Root, Store, Run, Parent) = Seed(1, 8192).await;
-    let Child = Store.AcceptAgent("s", "Child", &serde_json::from_value(json!({"Agent":"Research","Input":"work","Origin":{"Kind":"Run","RunId":Run.Id},"Budget":{"MaxTurns":8,"MaxOutputTokens":100,"MaxTokensPerTurn":100,"TimeoutSeconds":300},"ContextMode":"Empty","Mode":"Background"})).unwrap()).await.unwrap();
+    let Child = Store.AcceptAgent("s", "Child", &serde_json::from_value(json!({"Agent":"research","Input":"work","Origin":{"Kind":"Run","RunId":Run.Id},"Budget":{"MaxTurns":8,"MaxOutputTokens":100,"MaxTokensPerTurn":100,"TimeoutSeconds":300},"ContextMode":"Empty","Mode":"Background"})).unwrap()).await.unwrap();
     assert_eq!(
         Store
             .ClaimAgentExecution("s", &Child.AgentId, &Child.ExecutionId)

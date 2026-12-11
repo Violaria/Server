@@ -53,6 +53,12 @@ pub fn Select<'a>(
                 return Ok((Language, Body));
             }
         }
+        // A reference that names no language takes the prompt's only language.
+        (None, Some(Variants), None) if Variants.len() == 1 => {
+            if let Some((Tag, Body)) = Variants.iter().next() {
+                return Ok((Some(Tag.clone()), Body));
+            }
+        }
         _ => {}
     }
     Err(Fault::New(
@@ -113,6 +119,12 @@ fn Interpolate(
     Ok((Content, Used))
 }
 
+/// Whether `Reference`, a prompt reference of a configuration, names the
+/// rendered prompt `Prompt`: the same prompt in the same language.
+pub fn Names(Reference: &PromptRef, Prompt: &PromptVersionRef) -> bool {
+    Reference.Id == Prompt.Id && Reference.Language == Prompt.Language
+}
+
 pub fn Render(
     Prompt: &PromptDefinition,
     Language: Option<&str>,
@@ -121,7 +133,7 @@ pub fn Render(
     let (Language, Body) = Select(Prompt, Language)?;
     let (Content, Variables) = Interpolate(&Prompt.Variables, Body, Some(Values))?;
     Ok(PromptSnapshot {
-        Reference: PromptRef {
+        Reference: PromptVersionRef {
             Id: Prompt.Id.clone(),
             Revision: Prompt.Revision,
             Language,

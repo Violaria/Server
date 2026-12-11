@@ -7,8 +7,8 @@ use sqlx::SqlitePool;
 
 fn Snapshot() -> SessionSnapshot {
     serde_json::from_value(json!({
-        "Recipe":{"Id":"r","Revision":1,"ModelBinding":{"Id":"b","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":[],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":1024,"TimeoutSeconds":10}},
-        "Binding":{"Id":"b","Revision":1,"Instance":{"Id":"i","Revision":1},"ProviderModel":"m","ContextTokens":32768,"MaxOutputTokens":512,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}},
+        "Recipe":{"Id":"r","Revision":1,"ModelBinding":{"Id":"b"},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":[],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":1024,"TimeoutSeconds":10}},
+        "Binding":{"Id":"b","Revision":1,"Instance":{"Id":"i"},"ProviderModel":"m","ContextTokens":32768,"MaxOutputTokens":512,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}},
         "Instance":{"Id":"i","Revision":1,"Driver":"vLLM","Endpoint":"http://localhost:1","ResourceGroup":"g","MaxConcurrency":1,"Parameters":{}},
         "Prompts":{},"ToolDefinitions":[]
     }))
@@ -135,7 +135,7 @@ async fn ApprovalsAndOutcomesFollowTheirRunAndSessionActivity() {
         .await;
     assert_eq!(
         Fixture.Items("p").await,
-        [Item("approval:a1", "Approval", "Approval.Pending")]
+        [Item("Approval:a1", "Approval", "Approval.Pending")]
     );
     assert_eq!(Fixture.Activity().await, SessionActivity::Waiting);
     let (Entries, _) = Fixture.Store.AttentionItems("p").await.unwrap();
@@ -151,7 +151,7 @@ async fn ApprovalsAndOutcomesFollowTheirRunAndSessionActivity() {
             "UPDATE Runs SET State='Completed' WHERE Id='{Run}'"
         ))
         .await;
-    let Completed = format!("run:{Run}");
+    let Completed = format!("Run:{Run}");
     assert_eq!(
         Fixture.Items("p").await,
         [Item(&Completed, "Completed", "Run.Completed")]
@@ -165,10 +165,10 @@ async fn ApprovalsAndOutcomesFollowTheirRunAndSessionActivity() {
     assert_eq!(
         Kinds,
         [
-            ("Attention.Upserted", "approval:a1"),
+            ("Attention.Upserted", "Approval:a1"),
             // One transaction: the Run's own item, then the approval it ended.
             ("Attention.Upserted", Completed.as_str()),
-            ("Attention.Removed", "approval:a1"),
+            ("Attention.Removed", "Approval:a1"),
         ]
     );
     assert_eq!(Fixture.Store.AttentionSequence().await.unwrap(), 3);
@@ -269,7 +269,7 @@ async fn DecisionsOfTriggersCronsAndInterruptionsAppearAndClear() {
     let (Entries, _) = Fixture.Store.AttentionItems("p").await.unwrap();
     let Ids: Vec<_> = Entries.iter().map(|Entry| Entry.Item.Id.as_str()).collect();
     // A decision ranks above an interruption.
-    assert_eq!(Ids, ["triggerFire:f", format!("run:{Run}").as_str()]);
+    assert_eq!(Ids, ["TriggerFire:f", format!("Run:{Run}").as_str()]);
     assert_eq!(
         json!(Entries[0].Item.Subject),
         json!({"Kind":"TriggerFire","TriggerId":"t","FireId":"f"})
@@ -294,14 +294,14 @@ async fn DecisionsOfTriggersCronsAndInterruptionsAppearAndClear() {
 async fn AnItemFollowsItsSourceToAnotherKind() {
     let Fixture = Fixture::New().await;
     let Run = &Fixture.Run;
-    let Id = format!("run:{Run}");
+    let Id = format!("Run:{Run}");
     for (State, Kind) in [("ReconcileRequired", "Reconcile"), ("Failed", "Failed")] {
         Fixture
             .Sql(&format!("UPDATE Runs SET State='{State}' WHERE Id='{Run}'"))
             .await;
         assert_eq!(
             Fixture.Items("p").await,
-            [Item(&Id, Kind, &format!("run.{State}"))]
+            [Item(&Id, Kind, &format!("Run.{State}"))]
         );
     }
     assert_eq!(Fixture.Activity().await, SessionActivity::Idle);
@@ -395,7 +395,7 @@ fn Sources() -> Vec<Source> {
         Source {
             Setup: "UPDATE Runs SET State='AwaitingPermission' WHERE Id='RUN';\
                     INSERT INTO ExecutionApprovals(OwnerKind,Id,SessionId,RunId,CallId,Body,State) VALUES('Run','a','s','RUN','c1','{}','Pending');",
-            Id: "approval:a",
+            Id: "Approval:a",
             Kind: "Approval",
             Reason: "Approval.Pending",
             Clear: Clear::Write(
@@ -408,7 +408,7 @@ fn Sources() -> Vec<Source> {
                 "INSERT INTO AgentExecutions(Id,AgentId,SessionId,State,OriginKind,Body) VALUES('e','g','s','WaitingApproval','Tool','{}');\
                  INSERT INTO ExecutionApprovals(OwnerKind,Id,SessionId,AgentId,ExecutionId,Epoch,CallId,Body,State) VALUES('Agent','aa','s','g','e',1,'c','{}','Pending');",
             ),
-            Id: "agentApproval:aa",
+            Id: "AgentApproval:aa",
             Kind: "Approval",
             Reason: "AgentApproval.Pending",
             Clear: Clear::Write(
@@ -423,7 +423,7 @@ fn Sources() -> Vec<Source> {
                     "INSERT INTO ExecutionApprovals(OwnerKind,Id,SessionId,RunId,JobId,StepPath,Attempt,CallId,Body,State) VALUES('Workflow','wa','s','RUN','j','p',1,'c','{}','Pending');",
                 ),
             ),
-            Id: "workflowApproval:wa",
+            Id: "WorkflowApproval:wa",
             Kind: "Approval",
             Reason: "WorkflowApproval.Pending",
             Clear: Clear::Write(
@@ -432,7 +432,7 @@ fn Sources() -> Vec<Source> {
         },
         Source {
             Setup: Trigger,
-            Id: "triggerFire:f",
+            Id: "TriggerFire:f",
             Kind: "Decision",
             Reason: "TriggerFire.Missed",
             Clear: Clear::Write("UPDATE TriggerFires SET State='Skipped' WHERE Id='f'"),
@@ -440,7 +440,7 @@ fn Sources() -> Vec<Source> {
         Source {
             Setup: "INSERT INTO SessionCrons(Id,SessionId,IdemKey,Request,State,Recurring,Durable,Fold,ExpiresMs,CreatedMs,TzdbVersion) \
                     VALUES('cr','s','k','{}','Missed',0,1,'{}',0,0,'2026a');",
-            Id: "sessionCron:cr",
+            Id: "SessionCron:cr",
             Kind: "Decision",
             Reason: "SessionCron.Missed",
             Clear: Clear::Write("UPDATE SessionCrons SET Decision='Skip' WHERE Id='cr'"),
@@ -448,9 +448,9 @@ fn Sources() -> Vec<Source> {
         Source {
             // The selection's gateway attempt is beside the point: its rows are left out.
             Setup: "PRAGMA foreign_keys=OFF; UPDATE Runs SET State='Running' WHERE Id='RUN';\
-                    INSERT INTO ModelCandidateSelections(AttemptId,Body) VALUES('m','{\"policy\":{\"kind\":\"manual\"}}');\
+                    INSERT INTO ModelCandidateSelections(AttemptId,Body) VALUES('m','{\"Policy\":{\"Kind\":\"Manual\"}}');\
                     INSERT INTO ModelCandidateRunAnchors(AttemptId,RunId,SourceDigest) VALUES('m','RUN','d');",
-            Id: "modelSelection:m",
+            Id: "ModelSelection:m",
             Kind: "Decision",
             Reason: "ModelSelection.Pending",
             Clear: Clear::Write(
@@ -459,28 +459,28 @@ fn Sources() -> Vec<Source> {
         },
         Source {
             Setup: "UPDATE Runs SET State='ReconcileRequired' WHERE Id='RUN';",
-            Id: "run:RUN",
+            Id: "Run:RUN",
             Kind: "Reconcile",
             Reason: "Run.ReconcileRequired",
             Clear: Clear::Write("UPDATE Runs SET State='Cancelled' WHERE Id='RUN'"),
         },
         Source {
             Setup: "UPDATE Runs SET State='Interrupted' WHERE Id='RUN';",
-            Id: "run:RUN",
+            Id: "Run:RUN",
             Kind: "Interrupted",
             Reason: "Run.Interrupted",
             Clear: Clear::Write("UPDATE Sessions SET State='Closed' WHERE Id='s'"),
         },
         Source {
             Setup: "UPDATE Runs SET State='Failed' WHERE Id='RUN';",
-            Id: "run:RUN",
+            Id: "Run:RUN",
             Kind: "Failed",
             Reason: "Run.Failed",
             Clear: Clear::Seen,
         },
         Source {
             Setup: "UPDATE Runs SET State='Completed' WHERE Id='RUN';",
-            Id: "run:RUN",
+            Id: "Run:RUN",
             Kind: "Completed",
             Reason: "Run.Completed",
             Clear: Clear::Seen,
@@ -490,7 +490,7 @@ fn Sources() -> Vec<Source> {
                 Agent,
                 "INSERT INTO AgentExecutions(Id,AgentId,SessionId,State,OriginKind,Body) VALUES('e','g','s','ReconcileRequired','Tool','{}');",
             ),
-            Id: "agentExecution:e",
+            Id: "AgentExecution:e",
             Kind: "Reconcile",
             Reason: "AgentExecution.ReconcileRequired",
             Clear: Clear::Write("UPDATE AgentExecutions SET State='Cancelled' WHERE Id='e'"),
@@ -500,7 +500,7 @@ fn Sources() -> Vec<Source> {
                 Agent,
                 "INSERT INTO AgentExecutions(Id,AgentId,SessionId,State,OriginKind,Body) VALUES('e','g','s','Interrupted','Tool','{}');",
             ),
-            Id: "agentExecution:e",
+            Id: "AgentExecution:e",
             Kind: "Interrupted",
             Reason: "AgentExecution.Interrupted",
             Clear: Clear::Write("UPDATE Sessions SET State='Closed' WHERE Id='s'"),
@@ -510,7 +510,7 @@ fn Sources() -> Vec<Source> {
                 Agent,
                 "INSERT INTO AgentExecutions(Id,AgentId,SessionId,State,OriginKind,Body) VALUES('e','g','s','Failed','Tool','{}');",
             ),
-            Id: "agentExecution:e",
+            Id: "AgentExecution:e",
             Kind: "Failed",
             Reason: "AgentExecution.Failed",
             Clear: Clear::Seen,
@@ -520,7 +520,7 @@ fn Sources() -> Vec<Source> {
                 Agent,
                 "INSERT INTO AgentExecutions(Id,AgentId,SessionId,State,OriginKind,Body) VALUES('e','g','s','Completed','Tool','{}');",
             ),
-            Id: "agentExecution:e",
+            Id: "AgentExecution:e",
             Kind: "Completed",
             Reason: "AgentExecution.Completed",
             Clear: Clear::Seen,
@@ -530,28 +530,28 @@ fn Sources() -> Vec<Source> {
                 Job,
                 "UPDATE Jobs SET State='ReconcileRequired' WHERE Id='j';",
             ),
-            Id: "job:j",
+            Id: "Job:j",
             Kind: "Reconcile",
             Reason: "Job.ReconcileRequired",
             Clear: Clear::Write("UPDATE Jobs SET State='Cancelled' WHERE Id='j'"),
         },
         Source {
             Setup: With(Job, "UPDATE Jobs SET State='Interrupted' WHERE Id='j';"),
-            Id: "job:j",
+            Id: "Job:j",
             Kind: "Interrupted",
             Reason: "Job.Interrupted",
             Clear: Clear::Write("UPDATE Sessions SET State='Closed' WHERE Id='s'"),
         },
         Source {
             Setup: With(Job, "UPDATE Jobs SET State='Failed' WHERE Id='j';"),
-            Id: "job:j",
+            Id: "Job:j",
             Kind: "Failed",
             Reason: "Job.Failed",
             Clear: Clear::Seen,
         },
         Source {
             Setup: With(Job, "UPDATE Jobs SET State='Completed' WHERE Id='j';"),
-            Id: "job:j",
+            Id: "Job:j",
             Kind: "Completed",
             Reason: "Job.Completed",
             Clear: Clear::Seen,

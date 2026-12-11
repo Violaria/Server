@@ -15,25 +15,25 @@ struct Backend {
 }
 async fn Chat(State(Backend): State<Arc<Backend>>, Json(Body): Json<Value>) -> impl IntoResponse {
     Backend.Requests.lock().await.push(Body.clone());
-    let Messages = Body["Messages"].as_array().unwrap();
+    let Messages = Body["messages"].as_array().unwrap();
     let Last = Messages.last().unwrap();
-    if Last["Content"] == "hold" {
+    if Last["content"] == "hold" {
         Backend.Gate.acquire().await.unwrap().forget();
     }
-    let Tools = Last["Content"] == "Tools";
+    let Tools = Last["content"] == "Tools";
     let Delta = if Tools {
         json!({"tool_calls":[
             {"index":0,"id":"read-a","type":"function","function":{"name":"Read","arguments":"{\"Path\":\"input.txt\"}"}},
             {"index":1,"id":"read-b","type":"function","function":{"name":"Read","arguments":"{\"Path\":\"input.txt\"}"}}
         ]})
     } else {
-        json!({"Content":"Done"})
+        json!({"content":"Done"})
     };
     (
         [(header::CONTENT_TYPE, "text/event-stream")],
         format!(
             "data: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
-            json!({"choices":[{"index":0,"delta":Delta,"finish_reason":if Tools{"tool_calls"}else{"Stop"}}]}),
+            json!({"choices":[{"index":0,"delta":Delta,"finish_reason":if Tools{"tool_calls"}else{"stop"}}]}),
             json!({"choices":[],"usage":{"completion_tokens":4}})
         ),
     )
@@ -70,22 +70,22 @@ impl Fixture {
             .await
             .unwrap();
         });
-        let Config:HostConfig=serde_json::from_value(json!({"DataDir":Dir.path().join("data"),"Workspaces":{"work":Dir.path()},"readDescription":"Read text"})).unwrap();
+        let Config:HostConfig=serde_json::from_value(json!({"DataDir":Dir.path().join("data"),"Workspaces":{"work":Dir.path()},"ReadDescription":"Read text"})).unwrap();
         let Host = Host::Open(Config, ArmillaryHost::HostExtensions::default())
             .await
             .unwrap();
         for (Kind, Body) in [
             (
                 "Instances",
-                json!({"Id":"local","Revision":1,"Driver":"vLLM","Endpoint":Endpoint,"ResourceGroup":"g","MaxConcurrency":4,"Parameters":{"contextMeter":"Utf8Estimate"}}),
+                json!({"Id":"local","Revision":1,"Driver":"vLLM","Endpoint":Endpoint,"ResourceGroup":"g","MaxConcurrency":4,"Parameters":{"ContextMeter":"Utf8Estimate"}}),
             ),
             (
                 "Bindings",
-                json!({"Id":"brain","Revision":1,"Instance":{"Id":"local","Revision":1},"ProviderModel":"Fixture","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}}),
+                json!({"Id":"brain","Revision":1,"Instance":{"Id":"local"},"ProviderModel":"Fixture","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}}),
             ),
             (
                 "Recipes",
-                json!({"Id":"Agent","Revision":1,"ModelRoute":{"Id":"brain","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Read"],"RequireApproval":["Read"]},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":20}}),
+                json!({"Id":"Agent","Revision":1,"ModelRoute":{"Id":"brain"},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Read"],"RequireApproval":["Read"]},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":20}}),
             ),
         ] {
             if Kind == "Recipes" {
@@ -298,8 +298,8 @@ async fn PausedBatchIsFifoDistinctAtomicReplayableAndWithdrawable() {
     assert_eq!(LaterInput.RunId, NowInput.RunId);
     assert_ne!(LaterInput.MessageId, NowInput.MessageId);
     let Request = &Fixture.Backend.Requests.lock().await[0];
-    assert_eq!(Request["Messages"][0]["Content"], "First");
-    assert_eq!(Request["Messages"][1]["Content"], "Second");
+    assert_eq!(Request["messages"][0]["content"], "First");
+    assert_eq!(Request["messages"][1]["content"], "Second");
     assert_eq!(
         Fixture
             .Host
@@ -412,17 +412,17 @@ async fn NextFollowsEntireToolBatchWhileLaterGetsNewRun() {
         Some(Run.Id.as_str())
     );
     let Requests = Fixture.Backend.Requests.lock().await;
-    let Messages = Requests[1]["Messages"].as_array().unwrap();
+    let Messages = Requests[1]["messages"].as_array().unwrap();
     let Pos = Messages
         .iter()
-        .position(|Message| Message["Content"] == "steering")
+        .position(|Message| Message["content"] == "steering")
         .unwrap();
-    assert_eq!(Messages[Pos - 1]["Role"], "Tool");
-    assert_eq!(Messages[Pos - 2]["Role"], "Tool");
+    assert_eq!(Messages[Pos - 1]["role"], "tool");
+    assert_eq!(Messages[Pos - 2]["role"], "tool");
     assert!(
         !Messages
             .iter()
-            .any(|Message| Message["Content"] == "follow-up")
+            .any(|Message| Message["content"] == "follow-up")
     );
     assert_eq!(Requests.len(), 3);
     drop(Requests);
@@ -1047,23 +1047,23 @@ async fn NamedRecipeBranchesFollowAtAdmissionAndKeepAcceptedSnapshots() {
             .is_empty()
     );
     assert_eq!(
-        F.Host.Recipe(&Owner, "agent@Coding").await.unwrap().Tools,
+        F.Host.Recipe(&Owner, "Agent@Coding").await.unwrap().Tools,
         ["Read"]
     );
-    let Root = F.Host.Recipe(&Owner, "agent@root").await.unwrap();
+    let Root = F.Host.Recipe(&Owner, "Agent@root").await.unwrap();
     assert_eq!(Root, F.Host.Recipe(&Owner, "Agent").await.unwrap());
-    assert_eq!(Root.Recipe.Id, "agent@root");
+    assert_eq!(Root.Recipe.Id, "Agent@root");
     let FirstPage = F.Host.Recipes(&Owner, None).await.unwrap();
     assert_eq!(FirstPage.Items[0], Root);
-    let Page = F.Host.Recipes(&Owner, Some("agent@root")).await.unwrap();
+    let Page = F.Host.Recipes(&Owner, Some("Agent@root")).await.unwrap();
     assert_eq!(
         Page.Items,
-        [F.Host.Recipe(&Owner, "agent@Coding").await.unwrap()]
+        [F.Host.Recipe(&Owner, "Agent@Coding").await.unwrap()]
     );
     assert_eq!(Page, F.Host.Recipes(&Owner, Some("Agent")).await.unwrap());
     let mut Reserved = Family.clone();
     Reserved["Revision"] = json!(2);
-    Reserved["Branches"]["Root"] = json!({});
+    Reserved["Branches"]["root"] = json!({});
     assert_eq!(
         F.Host
             .PublishConfig(
@@ -1087,7 +1087,7 @@ async fn NamedRecipeBranchesFollowAtAdmissionAndKeepAcceptedSnapshots() {
     F.Completed(&Session, 1).await;
     F.Enqueue(&Session, "Next", InputPriority::Next).await;
     let Resumed = F.Completed(&Session, 2).await;
-    assert_eq!(Resumed["Session"]["Recipe"]["Id"], "agent@Coding");
+    assert_eq!(Resumed["Session"]["Recipe"]["Id"], "Agent@Coding");
     Family["Revision"] = json!(2);
     Family["Root"]["Budget"]["MaxTurns"] = json!(6);
     F.Host
@@ -1160,18 +1160,18 @@ async fn ExplicitRootUsesTheFamilyGrantAndPreservesLegacyLiteralNames() {
     let Catalog = F.Host.Recipes(&Reader, None).await.unwrap();
     assert_eq!(
         Catalog.Items,
-        [F.Host.Recipe(&Reader, "agent@root").await.unwrap()]
+        [F.Host.Recipe(&Reader, "Agent@root").await.unwrap()]
     );
     assert_eq!(
         F.Host
-            .Recipe(&Reader, "agent@Coding")
+            .Recipe(&Reader, "Agent@Coding")
             .await
             .unwrap_err()
             .Code,
         "Recipe.NotFound"
     );
     let mut Literal = Root;
-    Literal["Id"] = json!("agent@root");
+    Literal["Id"] = json!("Agent@root");
     Literal["Revision"] = json!(1);
     assert_eq!(
         F.Host
@@ -1194,17 +1194,17 @@ async fn ExplicitRootUsesTheFamilyGrantAndPreservesLegacyLiteralNames() {
     )
     .await
     .unwrap();
-    sqlx::query("INSERT INTO Configs(Kind,Id,Revision,Body) VALUES('Recipes','agent@root',1,?)")
+    sqlx::query("INSERT INTO Configs(Kind,Id,Revision,Body) VALUES('Recipes','Agent@root',1,?)")
         .bind(Literal.to_string())
         .execute(&Database)
         .await
         .unwrap();
     assert_eq!(
-        F.Host.Recipe(&Owner, "agent@root").await.unwrap().Recipe.Id,
-        "agent@root"
+        F.Host.Recipe(&Owner, "Agent@root").await.unwrap().Recipe.Id,
+        "Agent@root"
     );
     assert_eq!(
-        F.Host.Recipe(&Reader, "agent@root").await.unwrap_err().Code,
+        F.Host.Recipe(&Reader, "Agent@root").await.unwrap_err().Code,
         "Recipe.NotFound"
     );
     assert_eq!(
@@ -1234,7 +1234,7 @@ async fn RenamingKeepsHistoryAndMovesGrants() {
         )
         .await
         .unwrap();
-    let Access = json!({"Scopes":["Sessions:Read"],"Grants":{"Models":{"Kind":"All"},"Recipes":{"Kind":"Ids","Ids":["agent@Coding","agent@Other"]},"Workspaces":{"Kind":"All"}}});
+    let Access = json!({"Scopes":["Sessions:Read"],"Grants":{"Models":{"Kind":"All"},"Recipes":{"Kind":"Ids","Ids":["Agent@Coding","Agent@Other"]},"Workspaces":{"Kind":"All"}}});
     F.Host
         .CreatePrincipal(
             &Owner,
@@ -1273,13 +1273,13 @@ async fn RenamingKeepsHistoryAndMovesGrants() {
     assert_eq!(Renamed["Branches"]["Code"]["Budget"]["MaxTurns"], 3);
     assert!(Renamed["Branches"].get("Coding").is_none());
     assert_eq!(Renamed["LegacyBranches"]["1"], "Code");
-    let Code = F.Host.Recipe(&Owner, "agent@Code").await.unwrap();
+    let Code = F.Host.Recipe(&Owner, "Agent@Code").await.unwrap();
     assert_eq!(Code.Recipe.Revision, 1);
     assert_eq!(
-        F.Host.Config("Recipes", "agent@Code", 1).await.unwrap()["Budget"]["MaxTurns"],
+        F.Host.Config("Recipes", "Agent@Code", 1).await.unwrap()["Budget"]["MaxTurns"],
         3
     );
-    assert!(F.Host.Recipe(&Owner, "agent@Coding").await.is_err());
+    assert!(F.Host.Recipe(&Owner, "Agent@Coding").await.is_err());
     assert_eq!(
         F.Host
             .Principal("reader")
@@ -1288,7 +1288,7 @@ async fn RenamingKeepsHistoryAndMovesGrants() {
             .Access
             .Grants
             .Recipes,
-        serde_json::from_value(json!({"Kind":"Ids","Ids":["agent@Code","agent@Other"]})).unwrap()
+        serde_json::from_value(json!({"Kind":"Ids","Ids":["Agent@Code","Agent@Other"]})).unwrap()
     );
 
     let Renamed = F
@@ -1310,7 +1310,7 @@ async fn RenamingKeepsHistoryAndMovesGrants() {
         F.Host.Recipe(&Owner, "bot@Code").await.unwrap().Recipe.Id,
         "bot@Code"
     );
-    assert!(F.Host.Recipe(&Owner, "agent@Other").await.is_err());
+    assert!(F.Host.Recipe(&Owner, "Agent@Other").await.is_err());
     assert_eq!(
         F.Host
             .Principal("reader")
@@ -1507,7 +1507,7 @@ async fn BindingsAndInstancesAreDeletedOnlyWhenNothingNamesThem() {
         .unwrap_err();
     assert_eq!(Refused.Code, "Config.InUse");
     assert_eq!(
-        Refused.Params["references"],
+        Refused.Params["References"],
         json!([{"Kind":"Routes","Id":"brain"}])
     );
     let mut Spare = F.Host.Config("Bindings", "brain", 1).await.unwrap();
@@ -1533,7 +1533,7 @@ async fn BindingsAndInstancesAreDeletedOnlyWhenNothingNamesThem() {
         .await
         .unwrap_err();
     assert_eq!(
-        Refused.Params["references"],
+        Refused.Params["References"],
         json!([{"Kind":"Bindings","Id":"brain"}])
     );
     // An instance takes its gateway policy with it; the name can be published again.
@@ -1550,9 +1550,9 @@ async fn BindingsAndInstancesAreDeletedOnlyWhenNothingNamesThem() {
         .unwrap();
     F.Host
         .GatewayOperation(&ArmillaryHost::Caller::LocalOwner,
-            "configurations/publish",
+            "Configurations/Publish",
             json!({"OperationId":"idle-policy","ExpectedRevision":0,"Configuration":{"Kind":"InstancePolicies","Value":{
-                "Id":"Idle","Revision":1,"Instance":{"Id":"Idle","Revision":1},"Enabled":true}}}),
+                "Id":"Idle","Revision":1,"Instance":{"Id":"Idle"},"Enabled":true}}}),
         )
         .await
         .unwrap();
@@ -1574,10 +1574,7 @@ async fn BindingsAndInstancesAreDeletedOnlyWhenNothingNamesThem() {
     assert!(
         F.Host
             .Store
-            .GatewayInstancePolicy(&VersionRef {
-                Id: "Idle".into(),
-                Revision: 1
-            })
+            .GatewayInstancePolicy("Idle")
             .await
             .unwrap()
             .is_none()
@@ -1589,9 +1586,9 @@ async fn BindingsAndInstancesAreDeletedOnlyWhenNothingNamesThem() {
         .unwrap();
     F.Host
         .GatewayOperation(&ArmillaryHost::Caller::LocalOwner,
-            "configurations/publish",
+            "Configurations/Publish",
             json!({"OperationId":"idle-policy-again","ExpectedRevision":1,"Configuration":{"Kind":"InstancePolicies","Value":{
-                "Id":"Idle","Revision":2,"Instance":{"Id":"Idle","Revision":2},"Enabled":true}}}),
+                "Id":"Idle","Revision":2,"Instance":{"Id":"Idle"},"Enabled":true}}}),
         )
         .await
         .unwrap();
@@ -1603,7 +1600,7 @@ async fn BindingsAndInstancesAreDeletedOnlyWhenNothingNamesThem() {
     assert!(Listed(&F.Host.Configs("Bindings").await.unwrap(), "spare"));
     assert_eq!(
         F.Host
-            .DeleteConfig(&Owner, "Prompts", "spare", 1)
+            .DeleteConfig(&Owner, "Workflows", "spare", 1)
             .await
             .unwrap_err()
             .Code,
@@ -1620,7 +1617,7 @@ async fn ARouteIsDeletedAndPublishedAgain() {
     F.Host
         .GatewayOperation(
             &ArmillaryHost::Caller::LocalOwner,
-            "configurations/publish",
+            "Configurations/Publish",
             Publish(
                 "policy",
                 0,
@@ -1632,14 +1629,14 @@ async fn ARouteIsDeletedAndPublishedAgain() {
         .unwrap();
     let Route = |Revision: u64| {
         json!({"Id":"Brain","Revision":Revision,"Enabled":true,"Aliases":[],"Strategy":"Priority",
-            "Policy":{"Id":"local","Revision":1},
+            "Policy":{"Id":"local"},
             "Requirements":{"Capabilities":["Chat"],"Profiles":["Agent"],"ContinuationFormats":[]},
-            "Candidates":[{"Id":"brain","Target":{"Kind":"Model","Reference":{"Id":"brain","Revision":1}},"Priority":0,"Weight":1}]})
+            "Candidates":[{"Id":"brain","Target":{"Kind":"Model","Reference":{"Id":"brain"}},"Priority":0,"Weight":1}]})
     };
     F.Host
         .GatewayOperation(
             &ArmillaryHost::Caller::LocalOwner,
-            "configurations/publish",
+            "Configurations/Publish",
             Publish("route", 0, "Routes", Route(1)),
         )
         .await
@@ -1650,7 +1647,7 @@ async fn ARouteIsDeletedAndPublishedAgain() {
         .await
         .unwrap_err();
     assert_eq!(
-        Refused.Params["references"],
+        Refused.Params["References"],
         json!([{"Kind":"Routes","Id":"Brain"},{"Kind":"Routes","Id":"brain"}])
     );
     let Deletion = F
@@ -1663,7 +1660,7 @@ async fn ARouteIsDeletedAndPublishedAgain() {
         .Host
         .GatewayOperation(
             &ArmillaryHost::Caller::LocalOwner,
-            "configurations/list",
+            "Configurations/List",
             json!({"Kind":"Routes","Limit":10}),
         )
         .await
@@ -1681,7 +1678,7 @@ async fn ARouteIsDeletedAndPublishedAgain() {
     F.Host
         .GatewayOperation(
             &ArmillaryHost::Caller::LocalOwner,
-            "configurations/publish",
+            "Configurations/Publish",
             Publish("route-again", 1, "Routes", Route(2)),
         )
         .await

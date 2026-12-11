@@ -22,18 +22,27 @@ impl Host {
                 "Operation identity belongs to Run context selection",
             ));
         }
-        self.RecallMemoryOwned(Archive, Workspace, Request).await
+        // A recall outside a Session reranks with the newest binding revision.
+        let Rerank = match &Request.Plan.Rerank {
+            Some(Rerank) => Some(self.Store.Exact("CapabilityBindings", Rerank).await?),
+            None => None,
+        };
+        self.RecallMemoryOwned(Archive, Workspace, Request, Rerank.as_ref())
+            .await
     }
+    /// A recall of `Archive`, reranked with the binding revision `Rerank`
+    /// when its plan names a reranker.
     pub(crate) async fn RecallMemoryOwned(
         &self,
         Archive: &VersionRef,
         Workspace: &str,
         Request: MemoryRecallRequest,
+        Rerank: Option<&VersionRef>,
     ) -> Result<MemoryQueryView> {
         ValidateRequest(&Request)?;
         let Archive = self.MemoryArchiveConfig(Archive, Workspace).await?;
-        let Reranker = match &Request.Plan.Rerank {
-            Some(Rerank) => Some(self.MemoryCapabilityBinding(Rerank).await?),
+        let Reranker = match Rerank {
+            Some(Rerank) => Some(self.ExactCapabilityBinding(Rerank).await?),
             None => None,
         };
         self.Store

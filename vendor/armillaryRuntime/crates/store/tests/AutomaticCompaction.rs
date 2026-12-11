@@ -36,9 +36,9 @@ impl ToolHost for Tools {
 }
 async fn Seed(Store: &Store, Automatic: bool, Budget: u64, Headroom: u64) -> SessionSnapshot {
     let mut Value = json!({
-        "Recipe":{"Id":"r","Revision":1,"ModelBinding":{"Id":"b","Revision":1},"Prompts":{"System":{"Mode":"None"},"Compact":{"Mode":"Reference","Reference":{"Id":"Summary","Revision":1}}},"Permissions":{"AllowedTools":["Read"],"RequireApproval":[]},"Budget":{"MaxTurns":6,"MaxOutputTokens":Budget,"TimeoutSeconds":10},"Compaction":{"KeepRecentRounds":1,"MaxSummaryTokens":256}},
-        "Binding":{"Id":"b","Revision":1,"Instance":{"Id":"i","Revision":1},"ProviderModel":"m","ContextTokens":8000,"MaxOutputTokens":500,"Capabilities":["Chat","Tools"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}},
-        "Instance":{"Id":"i","Revision":1,"Driver":"vLLM","Endpoint":"http://localhost:1","ResourceGroup":"g","MaxConcurrency":1,"Parameters":{"contextMeter":"Utf8Estimate"}},
+        "Recipe":{"Id":"r","Revision":1,"ModelBinding":{"Id":"b"},"Prompts":{"System":{"Mode":"None"},"Compact":{"Mode":"Reference","Reference":{"Id":"Summary"}}},"Permissions":{"AllowedTools":["Read"],"RequireApproval":[]},"Budget":{"MaxTurns":6,"MaxOutputTokens":Budget,"TimeoutSeconds":10},"Compaction":{"KeepRecentRounds":1,"MaxSummaryTokens":256}},
+        "Binding":{"Id":"b","Revision":1,"Instance":{"Id":"i"},"ProviderModel":"m","ContextTokens":8000,"MaxOutputTokens":500,"Capabilities":["Chat","Tools"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}},
+        "Instance":{"Id":"i","Revision":1,"Driver":"vLLM","Endpoint":"http://localhost:1","ResourceGroup":"g","MaxConcurrency":1,"Parameters":{"ContextMeter":"Utf8Estimate"}},
         "Prompts":{"Compact":{"Reference":{"Id":"Summary","Revision":1},"Sha256":Digest(b"External summary instruction"),"Content":"External summary instruction","Variables":{}}},"ToolDefinitions":Tools.Describe(),"ConfigurationDigest":"Fixture"
     });
     if Automatic {

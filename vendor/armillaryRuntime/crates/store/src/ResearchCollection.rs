@@ -101,6 +101,7 @@ impl Store {
             ExpectedRevision: 0,
             Actor: MemorySourceActor::External,
             Provenance: MemorySourceProvenance {
+                Agent: None,
                 Kind: MemorySourceKind::Document,
                 RecordId: Evidence.Id.clone(),
                 SessionId: Some(Request.SessionId.clone()),

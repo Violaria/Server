@@ -19,7 +19,7 @@ async fn ManyBindings(Fixture: &Fixture) -> SessionContext {
             10..=13 => (format!("rank{Index}"), "rank"),
             _ => (format!("features{Index}"), "custom"),
         };
-        Bindings.insert(Alias, json!({"Id":Binding,"Revision":1}));
+        Bindings.insert(Alias, json!({"Id":Binding}));
     }
     Recipe["CapabilityBindings"] = Value::Object(Bindings);
     Fixture
@@ -68,14 +68,14 @@ async fn CapabilityToolsHoldEachInputSchemaOnce() {
         .unwrap();
     for Index in 0..10 {
         assert!(
-            Embedding["Description"]
+            Embedding["description"]
                 .as_str()
                 .unwrap()
                 .contains(&format!("embed{Index}"))
         );
     }
     // Each property is defined once; `required` lists it once more.
-    for Property in ["\"texts\":", "\"documents\":", "\"values\":"] {
+    for Property in ["\"Texts\":", "\"Documents\":", "\"Values\":"] {
         assert_eq!(Occurrences(&Call.InputSchema, Property), 1, "{Property}");
         assert_eq!(Occurrences(&Start.InputSchema, Property), 0, "{Property}");
     }

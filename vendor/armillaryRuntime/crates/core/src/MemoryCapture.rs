@@ -34,7 +34,6 @@ pub fn ValidatePolicy(
         ValidateDocument("MemoryArchiveDefinition", &json!(Archive))
             .map_err(MemoryArchiveAccess::Invalid)?;
         if Archive.Id != Binding.Archive.Id
-            || Archive.Revision != Binding.Archive.Revision
             || Binding.Policy.MaxRecordBytes > Archive.MaxSourceBytes
             || Archive.MaxSourceBytes > Archive.MaxTotalBytes
         {
@@ -83,6 +82,12 @@ pub fn SourceId(Session: &str, Run: &str, Kind: &str, Record: &str, Block: Optio
     )
 }
 
+/// Whether the Host put this message into the conversation: a notice of a Job
+/// or a Subagent, or a scheduled input.
+fn Delivered(Message: &Message) -> bool {
+    Message.Source.is_some() || Message.Id.starts_with("agentResult:")
+}
+
 pub fn MessageSource(
     Session: &str,
     Run: &str,
@@ -90,6 +95,7 @@ pub fn MessageSource(
     Index: usize,
 ) -> Option<MemorySourceWrite> {
     let Actor = match Message.Role.as_str() {
+        "User" if Delivered(Message) => MemorySourceActor::System,
         "User" => MemorySourceActor::User,
         "Assistant" => MemorySourceActor::Assistant,
         _ => return None,
@@ -119,6 +125,7 @@ pub fn MessageSource(
         Actor,
         Provenance: MemorySourceProvenance {
             Web: None,
+            Agent: None,
             Execution: None,
             Kind: MemorySourceKind::Message,
             RecordId: Message.Id.clone(),
@@ -152,6 +159,7 @@ pub fn ToolSource(
         Actor: MemorySourceActor::Tool,
         Provenance: MemorySourceProvenance {
             Web: None,
+            Agent: None,
             Execution: None,
             Kind: MemorySourceKind::ToolResult,
             RecordId: Call.Id.clone(),

@@ -355,11 +355,11 @@ mod Tests {
     }
     fn ExecCall(Program: &str, Arguments: &[&str]) -> (ToolCall, ToolPreview) {
         let Digest = "0".repeat(64);
-        let Preview = json!({"kind":"command","digest":Digest,"command":{
-            "programId":Program,"program":format!("/usr/bin/{Program}"),"programSha256":Digest,
-            "arguments":Arguments,"workspaceId":"w","cwd":".","directoryFingerprint":Digest,
-            "executorDigest":Digest,"isolation":"bubblewrap","network":"disabled",
-            "environment":{},"timeoutSeconds":10,"outputLimitBytes":1024}});
+        let Preview = json!({"Kind":"Command","Digest":Digest,"Command":{
+            "ProgramId":Program,"Program":format!("/usr/bin/{Program}"),"ProgramSha256":Digest,
+            "Arguments":Arguments,"WorkspaceId":"w","Cwd":".","DirectoryFingerprint":Digest,
+            "ExecutorDigest":Digest,"Isolation":"Bubblewrap","Network":"Disabled",
+            "Environment":{},"TimeoutSeconds":10,"OutputLimitBytes":1024}});
         let Call = ToolCall {
             Id: "c".into(),
             Name: Exec.into(),
@@ -369,9 +369,9 @@ mod Tests {
     }
     fn File(Tool: &str, Path: &str) -> (ToolCall, ToolPreview) {
         let Digest = "0".repeat(64);
-        let Preview = json!({"kind":"fileChange","digest":Digest,"fileChange":{
-            "path":Path,"operation":"edit","beforeVersion":Digest,"beforeSha256":Digest,
-            "afterSha256":Digest,"beforeSize":"1","afterSize":"1","diff":""}});
+        let Preview = json!({"Kind":"FileChange","Digest":Digest,"FileChange":{
+            "Path":Path,"Operation":"Edit","BeforeVersion":Digest,"BeforeSha256":Digest,
+            "AfterSha256":Digest,"BeforeSize":"1","AfterSize":"1","Diff":""}});
         let Call = ToolCall {
             Id: "c".into(),
             Name: Tool.into(),
@@ -399,9 +399,9 @@ mod Tests {
     #[test]
     fn ScriptsAreCoveredCommandByCommand() {
         let Rules = [
-            Rule(json!({"tool":"Exec","readOnly":true})),
-            Rule(json!({"tool":"Exec","program":"cargo","arguments":["test"],"more":true})),
-            Rule(json!({"tool":"Exec","program":"make","arguments":["build"]})),
+            Rule(json!({"Tool":"Exec","ReadOnly":true})),
+            Rule(json!({"Tool":"Exec","Program":"cargo","Arguments":["test"],"More":true})),
+            Rule(json!({"Tool":"Exec","Program":"make","Arguments":["build"]})),
         ];
         for Script in [
             "ls",
@@ -450,8 +450,8 @@ mod Tests {
             (Call, Preview)
         };
         let Rules = [
-            Rule(json!({"tool":"Exec","readOnly":true})),
-            Rule(json!({"tool":"Exec","program":"cargo","arguments":["test"],"more":true})),
+            Rule(json!({"Tool":"Exec","ReadOnly":true})),
+            Rule(json!({"Tool":"Exec","Program":"cargo","Arguments":["test"],"More":true})),
         ];
         assert!(Covers(&Rules, &Folder("cargo test -p core")));
         assert!(!Covers(&Rules, &Folder("cargo test; rm a")));
@@ -463,7 +463,7 @@ mod Tests {
 
     #[test]
     fn WholeToolsAndOtherTools() {
-        let All = [Rule(json!({"tool":"Exec"}))];
+        let All = [Rule(json!({"Tool":"Exec"}))];
         assert!(Covers(&All, &ExecCall("bash", &["-c", "x $(y)"])));
         assert!(!Covers(&All, &File("Edit", "a")));
         let Call = ToolCall {
@@ -489,7 +489,7 @@ mod Tests {
             ("a?c*", "abcd", true),
             ("src/**", "src/../x", false),
         ] {
-            let Rules = [Rule(json!({"tool":"Edit","path":Pattern}))];
+            let Rules = [Rule(json!({"Tool":"Edit","Path":Pattern}))];
             assert_eq!(
                 Covers(&Rules, &File("Edit", Path)),
                 Matches,
@@ -519,20 +519,20 @@ mod Tests {
         assert_eq!(
             Rules(Script("ls; cargo test -p a; cargo test -p b")),
             [
-                Rule(json!({"tool":"Exec","readOnly":true})),
-                Rule(json!({"tool":"Exec","program":"cargo","arguments":["test"],"more":true})),
+                Rule(json!({"Tool":"Exec","ReadOnly":true})),
+                Rule(json!({"Tool":"Exec","Program":"cargo","Arguments":["test"],"More":true})),
             ]
         );
         assert_eq!(
             Rules(Script("rm -r a")),
             [Rule(
-                json!({"tool":"Exec","program":"rm","arguments":["-r","a"]})
+                json!({"Tool":"Exec","Program":"rm","Arguments":["-r","a"]})
             )]
         );
         assert_eq!(
             Rules(Script("for f in a; do rm $f; done")),
             [Rule(
-                json!({"tool":"Exec","program":"bash","arguments":["-c","for f in a; do rm $f; done"]})
+                json!({"Tool":"Exec","Program":"bash","Arguments":["-c","for f in a; do rm $f; done"]})
             )]
         );
         assert!(Rules(Script(&"rm $x;".repeat(1000))).is_empty());
@@ -541,13 +541,13 @@ mod Tests {
     #[test]
     fn RulesNameOneLimit() {
         for Value in [
-            json!({"tool":"Exec","readOnly":true,"program":"ls"}),
-            json!({"tool":"Exec","readOnly":false}),
-            json!({"tool":"Edit","program":"ls"}),
-            json!({"tool":"Exec","arguments":["x"]}),
-            json!({"tool":"Exec","program":"x","more":true}),
-            json!({"tool":"Edit","path":"/etc/**"}),
-            json!({"tool":"Edit","path":"../x"}),
+            json!({"Tool":"Exec","ReadOnly":true,"Program":"ls"}),
+            json!({"Tool":"Exec","ReadOnly":false}),
+            json!({"Tool":"Edit","Program":"ls"}),
+            json!({"Tool":"Exec","Arguments":["x"]}),
+            json!({"Tool":"Exec","Program":"x","More":true}),
+            json!({"Tool":"Edit","Path":"/etc/**"}),
+            json!({"Tool":"Edit","Path":"../x"}),
         ] {
             let Rule: PermissionRule = serde_json::from_value(Value.clone()).unwrap();
             assert!(Validate(&Rule).is_err(), "{Value}");

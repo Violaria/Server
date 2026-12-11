@@ -43,7 +43,7 @@ impl Host {
         Workspace: &str,
         Operation: &str,
         Chunking: Option<Chunking>,
-        Embedding: Option<(&VersionRef, usize)>,
+        Embedding: Option<(&ConfigRef, usize)>,
     ) -> Result<GenerationBuild> {
         if Operation.starts_with("follow:") {
             return Err(Fault::New(
@@ -108,7 +108,7 @@ impl Host {
     async fn IndexSpec(
         &self,
         Chunking: Chunking,
-        Embedding: Option<(&VersionRef, usize)>,
+        Embedding: Option<(&ConfigRef, usize)>,
     ) -> Result<(IndexSpec, Option<ResolvedCapability>)> {
         let (Resolved, Embedding) = match Embedding {
             Some((Binding, Dimensions)) => {

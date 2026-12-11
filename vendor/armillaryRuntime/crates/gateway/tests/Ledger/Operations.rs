@@ -21,7 +21,7 @@ async fn FixtureWithQuota(
     let Run = Run(&Store).await;
     let Attempt = Prepare(
         &Store,
-        &RunSpec(&Route, &Run, "Background"),
+        &RunSpec(&Route, &Run, "background"),
         Quota.then_some("60"),
         Some(ExecutionReservation::ReserveRun {
             Kind: SamplingKind::Main,
@@ -31,7 +31,7 @@ async fn FixtureWithQuota(
     .await
     .unwrap();
     let Target = &Attempt.Decision.Target;
-    let (_, Binding) = ArmillaryCore::Gateway::TargetReference(&Target.Target);
+    let (_, Binding) = ArmillaryCore::Gateway::TargetVersion(&Target.Target);
     let Operation = serde_json::from_value(json!({
         "Kind":"Operation", "RemoteId":"resp_original", "State":"Queued",
         "Origin": {"Version":"1", "Driver":Target.Driver, "Instance":Target.Instance,
@@ -56,12 +56,6 @@ async fn BackgroundRoute(Store: &Store, Route: &mut GatewayRouteSnapshot) {
             .unwrap();
     }
     Route.Route.Revision = 2;
-    for Candidate in &mut Route.Route.Candidates {
-        let GatewayTargetRef::Model(Target) = &mut Candidate.Target else {
-            unreachable!()
-        };
-        Target.Reference.Revision = 2;
-    }
     Store
         .PublishGatewayConfiguration(&Publish("background-route", "Routes", json!(Route.Route)))
         .await
@@ -457,7 +451,7 @@ async fn LateRemoteChildReceiptRefundsASealedParentWithoutReopeningExecution() {
     let (Dir, Store, mut Route) = Setup("Priority", false).await;
     BackgroundRoute(&Store, &mut Route).await;
     let Run = Run(&Store).await;
-    let Request:AgentStartRequest=serde_json::from_value(json!({"Agent":"Research","Input":"work","Origin":{"Kind":"Run","RunId":Run.Id},"Budget":{"MaxTurns":4,"MaxOutputTokens":100,"MaxTokensPerTurn":60,"TimeoutSeconds":300},"ContextMode":"Empty","Mode":"Background"})).unwrap();
+    let Request:AgentStartRequest=serde_json::from_value(json!({"Agent":"research","Input":"work","Origin":{"Kind":"Run","RunId":Run.Id},"Budget":{"MaxTurns":4,"MaxOutputTokens":100,"MaxTokensPerTurn":60,"TimeoutSeconds":300},"ContextMode":"Empty","Mode":"Background"})).unwrap();
     let Agent = Store
         .AcceptAgent("s", "remote-child", &Request)
         .await
@@ -487,7 +481,7 @@ async fn LateRemoteChildReceiptRefundsASealedParentWithoutReopeningExecution() {
     .await
     .unwrap();
     let Target = &Attempt.Decision.Target;
-    let (_, Binding) = ArmillaryCore::Gateway::TargetReference(&Target.Target);
+    let (_, Binding) = ArmillaryCore::Gateway::TargetVersion(&Target.Target);
     let Operation:ModelOperationResult = serde_json::from_value(json!({"Kind":"Operation","RemoteId":"remote_child","State":"Running","Origin":{"Version":"1","Driver":Target.Driver,"Instance":Target.Instance,"Binding":Binding,"Model":Target.Model,"Profile":Target.Profile,"Format":"responsesItems","RunId":Run.Id}})).unwrap();
     Store
         .DispatchGatewayAttempt(&Attempt.AttemptId, 1050)
@@ -754,7 +748,7 @@ async fn WorkflowTerminalReceiptChargesItsRunOnceWithoutAddingTranscript() {
     .await
     .unwrap();
     let Target = &Attempt.Decision.Target;
-    let (_, Binding) = ArmillaryCore::Gateway::TargetReference(&Target.Target);
+    let (_, Binding) = ArmillaryCore::Gateway::TargetVersion(&Target.Target);
     let Operation:ModelOperationResult = serde_json::from_value(json!({"Kind":"Operation","RemoteId":"remote_workflow","State":"Running","Origin":{"Version":"1","Driver":Target.Driver,"Instance":Target.Instance,"Binding":Binding,"Model":Target.Model,"Profile":Target.Profile,"Format":"responsesItems","RunId":Run.Id}})).unwrap();
     Store
         .DispatchGatewayAttempt(&Attempt.AttemptId, 1050)

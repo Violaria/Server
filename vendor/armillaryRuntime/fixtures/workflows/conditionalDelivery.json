@@ -4,16 +4,16 @@
   "InputSchema": {
     "type": "object",
     "properties": {
-      "approved": {
+      "Approved": {
         "type": "boolean"
       },
-      "title": {
+      "Title": {
         "type": "string"
       }
     },
     "required": [
-      "approved",
-      "title"
+      "Approved",
+      "Title"
     ]
   },
   "OutputSchema": {
@@ -42,7 +42,7 @@
       },
       "Input": {
         "$Step": "content",
-        "Pointer": "/title"
+        "Pointer": "/Title"
       },
       "When": {
         "$Step": "approval",
@@ -65,9 +65,9 @@
         }
       },
       "Input": {
-        "kind": "value",
-        "value": {
-          "$Input": "/approved"
+        "Kind": "Value",
+        "Value": {
+          "$Input": "/Approved"
         }
       },
       "DependsOn": [],
@@ -81,17 +81,17 @@
         "Schema": {
           "type": "object",
           "properties": {
-            "title": {
+            "Title": {
               "type": "string"
             }
           }
         }
       },
       "Input": {
-        "kind": "value",
-        "value": {
-          "title": {
-            "$Input": "/title"
+        "Kind": "Value",
+        "Value": {
+          "Title": {
+            "$Input": "/Title"
           }
         }
       },
@@ -101,10 +101,10 @@
     },
     {
       "Id": "checkpoint",
-      "Kind": "mergeState",
+      "Kind": "MergeState",
       "Config": {},
       "Input": {
-        "patches": [
+        "Patches": [
           {}
         ]
       },

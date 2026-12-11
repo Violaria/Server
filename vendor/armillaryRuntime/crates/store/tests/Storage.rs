@@ -35,11 +35,11 @@ async fn Seed(Store: &Store) -> SessionSnapshot {
     for (Kind, Value) in [
         (
             "Instances",
-            json!({"Id":"local","Revision":1,"Driver":"vLLM","Endpoint":"http://127.0.0.1:1","ResourceGroup":"g","MaxConcurrency":2,"Parameters":{"contextMeter":"Utf8Estimate"}}),
+            json!({"Id":"local","Revision":1,"Driver":"vLLM","Endpoint":"http://127.0.0.1:1","ResourceGroup":"g","MaxConcurrency":2,"Parameters":{"ContextMeter":"Utf8Estimate"}}),
         ),
         (
             "Bindings",
-            json!({"Id":"brain","Revision":1,"Instance":{"Id":"local","Revision":1},"ProviderModel":"Fixture","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}}),
+            json!({"Id":"brain","Revision":1,"Instance":{"Id":"local"},"ProviderModel":"Fixture","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}}),
         ),
         (
             "Prompts",
@@ -47,7 +47,7 @@ async fn Seed(Store: &Store) -> SessionSnapshot {
         ),
         (
             "Recipes",
-            json!({"Id":"Agent","Revision":1,"ModelBinding":{"Id":"brain","Revision":1},"Prompts":{"System":{"Mode":"Reference","Reference":{"Id":"main","Revision":1}}},"Permissions":{"AllowedTools":["Read"],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":20}}),
+            json!({"Id":"Agent","Revision":1,"ModelBinding":{"Id":"brain"},"Prompts":{"System":{"Mode":"Reference","Reference":{"Id":"main"}}},"Permissions":{"AllowedTools":["Read"],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":20}}),
         ),
     ] {
         Store.PublishConfig(Kind, 0, Value).await.unwrap();
@@ -1172,7 +1172,7 @@ async fn ScopedLookupsUseIndexesAndCancellationFindsOwnedProviderWork() {
             .await
             .unwrap()
             .iter()
-            .map(|Row| Row.get("Detail"))
+            .map(|Row| Row.get("detail"))
             .collect();
         assert!(
             Plan.iter().any(|Step| Step.contains(Index)),
@@ -1198,7 +1198,7 @@ async fn ScopedLookupsUseIndexesAndCancellationFindsOwnedProviderWork() {
             "INSERT INTO GatewayCalls(Id,Request,Body,Consumer,CreatedMs) VALUES(?,'{}',?,'c',1)",
         )
         .bind(Call)
-        .bind(json!({"Spec":{"intent":{"Owner":Owner}}}).to_string())
+        .bind(json!({"Spec":{"Intent":{"Owner":Owner}}}).to_string())
         .execute(&Pool)
         .await
         .unwrap();
@@ -1809,7 +1809,7 @@ async fn LanguageSelectionsAreAtomicExactAndFrozen() {
             .Revision,
         1
     );
-    let Slot = json!({"Mode":"Reference","Reference":{"Id":"Review","Revision":1,"Language":"en"}});
+    let Slot = json!({"Mode":"Reference","Reference":{"Id":"Review","Language":"en"}});
     let mut Recipe = serde_json::to_value(&Legacy.Recipe).unwrap();
     {
         let Obj = Recipe.as_object_mut().unwrap();
@@ -1870,10 +1870,12 @@ async fn LanguageSelectionsAreAtomicExactAndFrozen() {
     Next["Revision"] = 2.into();
     Next["Variants"]["en"] = "Revised".into();
     Store.PublishConfig("Prompts", 1, Next).await.unwrap();
-    assert_eq!(
-        Store.Resolve(&Key("check"), &Empty).await.unwrap().Prompts,
-        En.Prompts
-    );
+    // The family names its prompt by ID: a new resolution takes the newest revision in the same language.
+    let Revised = Store.Resolve(&Key("check"), &Empty).await.unwrap().Prompts;
+    assert_eq!(Revised["System"].Reference.Revision, 2);
+    assert_eq!(Revised["System"].Reference.Language.as_deref(), Some("en"));
+    assert_eq!(Revised["System"].Content, "Revised");
+    assert_eq!(Revised["Compact"], Revised["System"]);
     assert_eq!(
         Store
             .PublishConfig("Prompts", 0, Def)
@@ -1919,4 +1921,100 @@ async fn KeyStatusSurvivesIssueLookupAndRevocation() {
         Store.RevokeKey("owner", "k1").await.unwrap().Status,
         KeyStatus::Revoked
     );
+}
+
+#[tokio::test]
+async fn SchemaStepMovesReferenceRevisionsIntoTheSnapshotTable() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Snapshot = Seed(&Store).await;
+    for Id in ["s", "t"] {
+        Store
+            .CreateSession(
+                Id,
+                "a",
+                &Snapshot,
+                &ArmillaryStore::SessionTerms::Persistent(),
+            )
+            .await
+            .unwrap();
+    }
+    let (Run, _) = Store.AcceptRun("s", "k", &Input("Ask")).await.unwrap();
+    Store.Close().await;
+    let Pool = Connect(Dir.path()).await;
+    // Before step 39 a stored snapshot named the revision in each reference.
+    for (Table, Rows) in [("Sessions", "Id='s'"), ("Runs", "SessionId='s'")] {
+        sqlx::raw_sql(&format!(
+            r#"UPDATE {Table} SET Snapshot=json_set(Snapshot,
+                '$.Binding.Instance',json('{{"Id":"local","Revision":1}}'),
+                '$.Recipe.ModelBinding',json('{{"Id":"brain","Revision":1}}'),
+                '$.Recipe.Prompts.System.Reference',json('{{"Id":"main","Revision":1}}'),
+                '$.ConfigurationRevisions',json('{{"Instances":{{"local":1}}}}')) WHERE {Rows}"#
+        ))
+        .execute(&Pool)
+        .await
+        .unwrap();
+    }
+    // A reference whose revision differs from the recorded one: step 39 leaves
+    // it, step 40 keeps the recorded revision.
+    sqlx::raw_sql(
+        r#"UPDATE Sessions SET Snapshot=json_set(Snapshot,
+            '$.Binding.Instance',json('{"Id":"local","Revision":1}'),
+            '$.ConfigurationRevisions',json('{"Instances":{"local":2}}')) WHERE Id='t'"#,
+    )
+    .execute(&Pool)
+    .await
+    .unwrap();
+    sqlx::raw_sql("PRAGMA user_version=38")
+        .execute(&Pool)
+        .await
+        .unwrap();
+    Pool.close().await;
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    Store.Close().await;
+    let Pool = Connect(Dir.path()).await;
+    let Version: i64 = sqlx::query_scalar("PRAGMA user_version")
+        .fetch_one(&Pool)
+        .await
+        .unwrap();
+    assert_eq!(Version, 40);
+    let Stored = |Query: String| {
+        let Pool = Pool.clone();
+        async move {
+            let Text: String = sqlx::query_scalar(&Query).fetch_one(&Pool).await.unwrap();
+            serde_json::from_str::<Value>(&Text).unwrap()
+        }
+    };
+    for Query in [
+        "SELECT Snapshot FROM Sessions WHERE Id='s'".to_owned(),
+        format!("SELECT Snapshot FROM Runs WHERE Id='{}'", Run.Id),
+    ] {
+        let Migrated = Stored(Query).await;
+        assert_eq!(Migrated["Binding"]["Instance"], json!({"Id":"local"}));
+        assert_eq!(Migrated["Recipe"]["ModelBinding"], json!({"Id":"brain"}));
+        assert_eq!(
+            Migrated["Recipe"]["Prompts"]["System"]["Reference"],
+            json!({"Id":"main"})
+        );
+        assert_eq!(
+            Migrated["ConfigurationRevisions"],
+            json!({"Instances":{"local":1},"Bindings":{"brain":1},"Prompts":{"main":1}})
+        );
+        let Typed: SessionSnapshot = serde_json::from_value(Migrated.clone()).unwrap();
+        assert_eq!(
+            ArmillaryCore::Configuration::FrozenRevision(
+                &Typed,
+                "Instances",
+                &Typed.Binding.Instance
+            )
+            .unwrap()
+            .Revision,
+            1
+        );
+        ValidateDocument("SessionSnapshot", &Migrated).unwrap();
+    }
+    let Kept = Stored("SELECT Snapshot FROM Sessions WHERE Id='t'".into()).await;
+    assert_eq!(Kept["Binding"]["Instance"], json!({"Id":"local"}));
+    assert_eq!(Kept["ConfigurationRevisions"]["Instances"]["local"], 2);
+    Pool.close().await;
 }

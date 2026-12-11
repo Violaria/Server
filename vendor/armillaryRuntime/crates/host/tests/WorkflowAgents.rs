@@ -24,22 +24,22 @@ impl Default for Backend {
 }
 async fn Chat(State(Backend): State<Arc<Backend>>, Json(Body): Json<Value>) -> impl IntoResponse {
     Backend.Requests.lock().await.push(Body.clone());
-    let Messages = Body["Messages"].as_array().unwrap();
+    let Messages = Body["messages"].as_array().unwrap();
     let Last = Messages.last().unwrap();
     let First = Messages
         .iter()
-        .find(|Message| Message["Role"] == "User")
-        .unwrap()["Content"]
+        .find(|Message| Message["role"] == "user")
+        .unwrap()["content"]
         .as_str()
         .unwrap();
     let mut Calls = vec![];
     let Text;
-    if Body["Model"] == "root" {
-        if Last["Role"] == "Tool" {
+    if Body["model"] == "root" {
+        if Last["role"] == "tool" {
             Text = "Submitted".to_owned();
         } else {
             Text = String::new();
-            Calls.push(json!({"Index":0,"Id":"Launch","type":"function","function":{"Name":"StartJob","Arguments":json!({"Kind":"Escapement","Input":{"Workflow":"flow","Input":{}}}).to_string()}}));
+            Calls.push(json!({"index":0,"id":"Launch","type":"function","function":{"name":"StartJob","arguments":json!({"Kind":"Escapement","Input":{"Workflow":"flow","Input":{}}}).to_string()}}));
         }
     } else {
         if First == "Blocked" || First == "pause" {
@@ -47,7 +47,7 @@ async fn Chat(State(Backend): State<Arc<Backend>>, Json(Body): Json<Value>) -> i
         }
         let Count = Messages
             .iter()
-            .filter(|Message| Message["Role"] == "Assistant")
+            .filter(|Message| Message["role"] == "assistant")
             .count();
         if First == "crash" && Count > 0 {
             Backend.Gate.acquire().await.unwrap().forget();
@@ -61,13 +61,13 @@ async fn Chat(State(Backend): State<Arc<Backend>>, Json(Body): Json<Value>) -> i
         };
         if Count < Rounds {
             Text = String::new();
-            Calls.push(json!({"Index":0,"Id":format!("read-{Count}"),"type":"function","function":{"Name":if First == "Denied" {"Write"} else {"Read"},"Arguments":json!({"Path":"input.txt"}).to_string()}}));
+            Calls.push(json!({"index":0,"id":format!("read-{Count}"),"type":"function","function":{"name":if First == "Denied" {"Write"} else {"Read"},"arguments":json!({"Path":"input.txt"}).to_string()}}));
             if First == "Effect" {
-                Calls[0]["function"]["Name"] = json!("Write");
-                Calls[0]["function"]["Arguments"]=json!(json!({"Path":"agent.txt","ExpectedVersion":"missing","Content":"agent effect"}).to_string());
+                Calls[0]["function"]["name"] = json!("Write");
+                Calls[0]["function"]["arguments"]=json!(json!({"Path":"agent.txt","ExpectedVersion":"Missing","Content":"agent effect"}).to_string());
             }
             if First == "Partial" {
-                Calls.push(json!({"Index":1,"Id":"Pending","type":"function","function":{"Name":"CallCapability","Arguments":json!({"Binding":"slow","Input":{"Texts":["pause"]}}).to_string()}}));
+                Calls.push(json!({"index":1,"id":"Pending","type":"function","function":{"name":"CallCapability","arguments":json!({"Binding":"slow","Input":{"Texts":["pause"]}}).to_string()}}));
             }
         } else {
             Text = if First == "accepted-once" {
@@ -75,15 +75,15 @@ async fn Chat(State(Backend): State<Arc<Backend>>, Json(Body): Json<Value>) -> i
             } else {
                 Messages
                     .iter()
-                    .filter(|Message| Message["Role"] == "Tool")
-                    .map(|Message| Message["Content"].as_str().unwrap())
+                    .filter(|Message| Message["role"] == "tool")
+                    .map(|Message| Message["content"].as_str().unwrap())
                     .collect::<Vec<_>>()
                     .join("\n")
             };
         }
     }
     let Delta = if Calls.is_empty() {
-        json!({"Content":Text})
+        json!({"content":Text})
     } else {
         json!({"tool_calls":Calls})
     };
@@ -91,7 +91,7 @@ async fn Chat(State(Backend): State<Arc<Backend>>, Json(Body): Json<Value>) -> i
         [(header::CONTENT_TYPE, "text/event-stream")],
         format!(
             "data: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
-            json!({"choices":[{"index":0,"delta":Delta,"finish_reason":if Calls.is_empty(){"Stop"}else{"tool_calls"}}]}),
+            json!({"choices":[{"index":0,"delta":Delta,"finish_reason":if Calls.is_empty(){"stop"}else{"tool_calls"}}]}),
             json!({"choices":[],"usage":{"completion_tokens":7}})
         ),
     )
@@ -103,7 +103,7 @@ async fn Embed(State(Backend): State<Arc<Backend>>, Json(Body): Json<Value>) -> 
         .await
         .push(json!({"Embedding":true}));
     Backend.Gate.acquire().await.unwrap().forget();
-    Json(json!({"Model":Body["Model"],"Data":[{"Index":0,"Embedding":[1.0,2.0]}]}))
+    Json(json!({"model":Body["model"],"data":[{"index":0,"embedding":[1.0,2.0]}]}))
 }
 fn Node(Name: &str, Kind: &str, Input: Value, Config: Value) -> Value {
     json!({"Id":Name,"Kind":Kind,"Config":Config,"Input":Input,"DependsOn":[],"TimeoutSeconds":30,"MaxAttempts":3})
@@ -113,7 +113,7 @@ fn Agent(Input: &str) -> Value {
         "Agent",
         "Agent",
         json!(Input),
-        json!({"Model":"helper","Prompt":"Review","Tools":["Read"],"MaxTurns":8,"MaxOutputTokens":2048,"MaxTokensPerTurn":128}),
+        json!({"Model":"helper","Prompt":"review","Tools":["Read"],"MaxTurns":8,"MaxOutputTokens":2048,"MaxTokensPerTurn":128}),
     )
 }
 struct Fixture {
@@ -141,13 +141,13 @@ impl Fixture {
             .await
             .unwrap();
         });
-        let Config:HostConfig = serde_json::from_value(json!({"toolDescriptions":{"Write":"Write a versioned file.","Edit":"Edit a versioned file."},"capabilityDescription":"Invoke a bound capability.","DataDir":Dir.path().join("data"),"Workspaces":{"work":Dir.path()},"Jobs":{"workflowDescription":"Submit a workflow.","MaxConcurrent":2,"MaxActivePerSession":4,"Descriptions":{"StartJob":"Submit.","GetJob":"Inspect.","CancelJob":"Cancel."}}})).unwrap();
+        let Config:HostConfig = serde_json::from_value(json!({"ToolDescriptions":{"Write":"Write a versioned file.","Edit":"Edit a versioned file."},"CapabilityDescription":"Invoke a bound capability.","DataDir":Dir.path().join("data"),"Workspaces":{"work":Dir.path()},"Jobs":{"WorkflowDescription":"Submit a workflow.","MaxConcurrent":2,"MaxActivePerSession":4,"Descriptions":{"StartJob":"Submit.","GetJob":"Inspect.","CancelJob":"Cancel."}}})).unwrap();
         let Host = Host::Open(Config, ArmillaryHost::HostExtensions::default())
             .await
             .unwrap();
         for Name in ["root", "helper"] {
-            Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Instances",0,json!({"Id":Name,"Revision":1,"Driver":"vLLM","Endpoint":Endpoint,"ResourceGroup":Name,"MaxConcurrency":2,"Parameters":{"contextMeter":"Utf8Estimate"}})).await.unwrap();
-            Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Bindings",0,json!({"Id":Name,"Revision":1,"Instance":{"Id":Name,"Revision":1},"ProviderModel":Name,"Parameters":{},"ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Recipe":{"Version":"1","Profile":"Agent"}})).await.unwrap();
+            Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Instances",0,json!({"Id":Name,"Revision":1,"Driver":"vLLM","Endpoint":Endpoint,"ResourceGroup":Name,"MaxConcurrency":2,"Parameters":{"ContextMeter":"Utf8Estimate"}})).await.unwrap();
+            Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Bindings",0,json!({"Id":Name,"Revision":1,"Instance":{"Id":Name},"ProviderModel":Name,"Parameters":{},"ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Recipe":{"Version":"1","Profile":"Agent"}})).await.unwrap();
         }
         Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner,
             "Prompts",
@@ -159,7 +159,7 @@ impl Fixture {
         Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Workflows",0,json!({"Id":"flow","Revision":1,"InputSchema":{"type":"object"},"OutputSchema":{},"Nodes":Nodes,"Output":{"$Step":Nodes[0]["Id"],"Pointer":""},"MaxConcurrent":2,"TimeoutSeconds":120})).await.unwrap();
         crate::ModelRoutes::Single(&Host.Store, "root", 1).await;
         crate::ModelRoutes::Single(&Host.Store, "helper", 1).await;
-        let mut Recipe = json!({"Id":"r","Revision":1,"ModelRoute":{"Id":"root","Revision":1},"ModelRoutes":[{"ModelBinding":{"Id":"helper","Revision":1},"Route":{"Id":"helper","Revision":1}}],"ModelBindings":{"helper":{"Id":"helper","Revision":1}},"WorkflowBindings":{"flow":{"Id":"flow","Revision":1}},"Prompts":{"System":{"Mode":"None"},"review":{"Mode":"Reference","Reference":{"Id":"Review","Revision":1}}},"Permissions":{"AllowedTools":["Read","StartJob","GetJob","CancelJob"],"RequireApproval":["StartJob"]},"Budget":{"MaxTurns":8,"MaxOutputTokens":4096,"TimeoutSeconds":30}});
+        let mut Recipe = json!({"Id":"r","Revision":1,"ModelRoute":{"Id":"root"},"ModelRoutes":[{"ModelBinding":{"Id":"helper"},"Route":{"Id":"helper"}}],"ModelBindings":{"helper":{"Id":"helper"}},"WorkflowBindings":{"flow":{"Id":"flow"}},"Prompts":{"System":{"Mode":"None"},"review":{"Mode":"Reference","Reference":{"Id":"Review"}}},"Permissions":{"AllowedTools":["Read","StartJob","GetJob","CancelJob"],"RequireApproval":["StartJob"]},"Budget":{"MaxTurns":8,"MaxOutputTokens":4096,"TimeoutSeconds":30}});
         if Nodes
             .iter()
             .any(|Node| Node["Kind"] == "ToolWithEffects" || Node["Kind"] == "AgentWithEffects")
@@ -176,8 +176,8 @@ impl Fixture {
         if Nodes.iter().any(|Node| Node["Input"] == "Partial") {
             Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Instances",0,json!({"Id":"slow","Revision":1,"Driver":"OpenAI-Embeddings","Endpoint":Endpoint,"ResourceGroup":"slow","MaxConcurrency":1,"Parameters":{}})).await.unwrap();
             Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Capabilities",0,json!({"Id":"Text.Embedding","Revision":1,"Version":"1.0.0","InputSchema":{"type":"object","required":["Texts"]},"OutputSchema":{"type":"object","required":["Vectors","Dimensions"]},"ParametersSchema":{"type":"object","additionalProperties":false},"Streaming":false,"SideEffect":"None"})).await.unwrap();
-            Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "CapabilityBindings",0,json!({"Id":"slow","Revision":1,"Capability":{"Id":"Text.Embedding","Revision":1},"Instance":{"Id":"slow","Revision":1},"Model":"Fixture","Parameters":{},"TimeoutSeconds":30,"MaxOutputBytes":4096})).await.unwrap();
-            Recipe["CapabilityBindings"] = json!({"slow":{"Id":"slow","Revision":1}});
+            Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "CapabilityBindings",0,json!({"Id":"slow","Revision":1,"Capability":{"Id":"Text.Embedding"},"Instance":{"Id":"slow"},"Model":"Fixture","Parameters":{},"TimeoutSeconds":30,"MaxOutputBytes":4096})).await.unwrap();
+            Recipe["CapabilityBindings"] = json!({"slow":{"Id":"slow"}});
             Recipe["Permissions"]["AllowedTools"]
                 .as_array_mut()
                 .unwrap()
@@ -185,9 +185,8 @@ impl Fixture {
         }
         Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "MemorySpaces",0,json!({"Id":"parent-memory","Revision":1,"Store":"SqliteMemory","Retriever":"TextMemory","Namespace":"Parent","WorkspaceIds":["work"],"MaxDocumentBytes":131072,"MaxTotalBytes":16777216,"MaxDocuments":1024})).await.unwrap();
         Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Prompts",0,json!({"Id":"memory","Revision":1,"Content":"PRIVATE MAIN AGENT MEMORY INSTRUCTIONS","Variables":[]})).await.unwrap();
-        Recipe["Memory"] = json!({"Bindings":{"Project":{"Space":{"Id":"parent-memory","Revision":1},"Writable":false}},"IndexMaxLines":200,"IndexMaxBytes":25000});
-        Recipe["Prompts"]["Memory"] =
-            json!({"Mode":"Reference","Reference":{"Id":"memory","Revision":1}});
+        Recipe["Memory"] = json!({"Bindings":{"Project":{"Space":{"Id":"parent-memory"},"Writable":false}},"IndexMaxLines":200,"IndexMaxBytes":25000});
+        Recipe["Prompts"]["Memory"] = json!({"Mode":"Reference","Reference":{"Id":"memory"}});
         Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes", 0, Recipe)
             .await
             .unwrap();
@@ -328,7 +327,7 @@ impl Fixture {
                     .lock()
                     .await
                     .iter()
-                    .filter(|Request| Request["Model"] == "helper")
+                    .filter(|Request| Request["model"] == "helper")
                     .count()
                     >= Count
                 {
@@ -460,16 +459,16 @@ async fn AgentAndToolNodesPinDependenciesAndKeepTranscriptsPrivate() {
     let Requests = Fixture.Backend.Requests.lock().await;
     for Request in Requests
         .iter()
-        .filter(|Request| Request["Model"] == "helper")
+        .filter(|Request| Request["model"] == "helper")
     {
         assert_eq!(
-            Request["Messages"][0]["Content"],
+            Request["messages"][0]["content"],
             "Configured review prompt."
         );
         assert!(!Request.to_string().contains("PRIVATE MAIN AGENT MEMORY"));
-        assert!(!Request.to_string().contains("memoryContext"));
-        assert_eq!(Request["Tools"].as_array().unwrap().len(), 1);
-        assert_eq!(Request["Tools"][0]["function"]["Name"], "Read");
+        assert!(!Request.to_string().contains("MemoryContext"));
+        assert_eq!(Request["tools"].as_array().unwrap().len(), 1);
+        assert_eq!(Request["tools"][0]["function"]["name"], "Read");
     }
     drop(Requests);
     Fixture.Host.Stop().await;
@@ -539,9 +538,9 @@ async fn RejectsUnknownModelsPromptsToolsAndExpandedBudgetsAtSessionBinding() {
         ("Prompt", json!("missing")),
         ("Tools", json!(["StartJob"])),
         ("Tools", json!(["Write"])),
-        ("maxTurns", json!(9)),
-        ("maxOutputTokens", json!(8192)),
-        ("maxTokensPerTurn", json!(2048)),
+        ("MaxTurns", json!(9)),
+        ("MaxOutputTokens", json!(8192)),
+        ("MaxTokensPerTurn", json!(2048)),
     ] {
         let mut Node = Agent("ordinary");
         Node["Config"][Key] = Value;
@@ -619,7 +618,7 @@ async fn InterruptedSamplingKeepsReservationsAndPinnedConfiguration() {
         .SessionSnapshot(&SessionId)
         .await
         .unwrap();
-    Fixture.Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Bindings",1,json!({"Id":"helper","Revision":2,"Instance":{"Id":"helper","Revision":1},"ProviderModel":"replacement","Parameters":{},"ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Recipe":{"Version":"1","Profile":"Agent"}})).await.unwrap();
+    Fixture.Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Bindings",1,json!({"Id":"helper","Revision":2,"Instance":{"Id":"helper"},"ProviderModel":"replacement","Parameters":{},"ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Recipe":{"Version":"1","Profile":"Agent"}})).await.unwrap();
     let Config = Fixture.Host.Config.clone();
     Fixture.Host.Stop().await;
     drop(Fixture.Host);
@@ -667,7 +666,7 @@ async fn InterruptedSamplingKeepsReservationsAndPinnedConfiguration() {
             .lock()
             .await
             .iter()
-            .filter(|Request| Request["Model"] == "helper")
+            .filter(|Request| Request["model"] == "helper")
             .count(),
         1
     );
@@ -756,7 +755,7 @@ async fn AcceptedGatewayResultSurvivesJournalFailureWithoutAnotherModelRequest()
             .lock()
             .await
             .iter()
-            .filter(|Request| Request["Model"] == "helper")
+            .filter(|Request| Request["model"] == "helper")
             .count(),
         1
     );
@@ -972,7 +971,7 @@ async fn AssertRecoveryAfterProcessExit(Mode: &str) {
                 .lock()
                 .await
                 .iter()
-                .filter(|Request| Request["Model"] == "helper")
+                .filter(|Request| Request["model"] == "helper")
                 .count(),
             1
         );

@@ -8,17 +8,17 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 fn Manifest(Api: &str) -> DriverManifest {
-    serde_json::from_value(json!({"id":Api,"version":"1.0.0","protocol":"native-test","capabilities":["chat"],"remoteCancellation":false,
-        "modelRecipes":{"version":"1","profiles":["agent"],"catalog":{"id":Api,"revision":"pinned-catalog","parameters":Parameters::Catalog()["apis"][Api]["parameters"]}}})).unwrap()
+    serde_json::from_value(json!({"Id":Api,"Version":"1.0.0","Protocol":"native-test","Capabilities":["Chat"],"RemoteCancellation":false,
+        "ModelRecipes":{"Version":"1","Profiles":["Agent"],"Catalog":{"Id":Api,"Revision":"pinned-catalog","Parameters":Parameters::Catalog()["apis"][Api]["parameters"]}}})).unwrap()
 }
 fn Instance(Api: &str) -> BackendInstance {
-    serde_json::from_value(json!({"id":"i","revision":1,"driver":Api,"endpoint":"http://127.0.0.1:1","resourceGroup":"g","maxConcurrency":1,"parameters":{}})).unwrap()
+    serde_json::from_value(json!({"Id":"i","Revision":1,"Driver":Api,"Endpoint":"http://127.0.0.1:1","ResourceGroup":"g","MaxConcurrency":1,"Parameters":{}})).unwrap()
 }
 fn Binding(Parameters: Value) -> ModelBinding {
-    serde_json::from_value(json!({"id":"b","revision":1,"instance":{"id":"i","revision":1},"providerModel":"opaque","contextTokens":8192,"maxOutputTokens":512,"capabilities":["chat"],"parameters":Parameters,
-        "recipe":{"version":"1","profile":"agent","catalogRevision":"pinned-catalog","controls":{
-            "effort":{"kind":"enum","values":["low","high"],"default":"low","native":{"low":{"reasoning":{"effort":"low"}},"high":{"reasoning":{"effort":"high"}}}},
-            "futureCount":{"kind":"integer","minimum":0,"maximum":9,"default":0,"path":"/future/count"}}}})).unwrap()
+    serde_json::from_value(json!({"Id":"b","Revision":1,"Instance":{"Id":"i","Revision":1},"ProviderModel":"opaque","ContextTokens":8192,"MaxOutputTokens":512,"Capabilities":["Chat"],"Parameters":Parameters,
+        "Recipe":{"Version":"1","Profile":"Agent","CatalogRevision":"pinned-catalog","Controls":{
+            "effort":{"Kind":"Enum","Values":["low","high"],"Default":"low","Native":{"low":{"reasoning":{"effort":"low"}},"high":{"reasoning":{"effort":"high"}}}},
+            "futureCount":{"Kind":"Integer","Minimum":0,"Maximum":9,"Default":0,"Path":"/future/count"}}}})).unwrap()
 }
 fn Resolve(
     Api: &str,
@@ -43,8 +43,8 @@ fn Finish(
 fn NativeLayersKeepAllSevenProviderExtensionsAndRedactEvidence() {
     for Api in Parameters::Catalog()["apis"].as_object().unwrap().keys() {
         let mut Instance = Instance(Api);
-        Instance.ModelDefaults = Some(serde_json::from_value(json!({"parameters":{"future":{"private":"private config","other":9},"stop":["x"]},
-            "requestOptions":{"headers":{"X-Custom":{"value":"private header"}},"query":[{"name":"metadata","value":{"value":"private query"}}]}})).unwrap());
+        Instance.ModelDefaults = Some(serde_json::from_value(json!({"Parameters":{"future":{"private":"private config","other":9},"stop":["x"]},
+            "RequestOptions":{"Headers":{"X-Custom":{"Value":"private header"}},"Query":[{"Name":"metadata","Value":{"Value":"private query"}}]}})).unwrap());
         let Binding = Binding(
             json!({"future":{"enabled":false,"count":0,"empty":[],"nil":null},"reasoning":{"effort":"low","summary":"auto"}}),
         );
@@ -78,13 +78,13 @@ fn NativeLayersKeepAllSevenProviderExtensionsAndRedactEvidence() {
             Request.Evidence["Controls"],
             json!(["effort", "futureCount"])
         );
-        assert_eq!(Request.Sources["/future/private"], "instanceDefaults");
-        assert_eq!(Request.Sources["/future/enabled"], "recipe");
-        assert_eq!(Request.Sources["/future/count"], "control");
-        assert_eq!(Request.Sources["/reasoning/effort"], "control");
-        assert_eq!(Request.Sources["/reasoning/summary"], "recipe");
-        assert_eq!(Request.Sources["/model"], "runtime");
-        assert_eq!(Request.Sources["/max_tokens"], "runtime");
+        assert_eq!(Request.Sources["/future/private"], "InstanceDefaults");
+        assert_eq!(Request.Sources["/future/enabled"], "Recipe");
+        assert_eq!(Request.Sources["/future/count"], "Control");
+        assert_eq!(Request.Sources["/reasoning/effort"], "Control");
+        assert_eq!(Request.Sources["/reasoning/summary"], "Recipe");
+        assert_eq!(Request.Sources["/model"], "Runtime");
+        assert_eq!(Request.Sources["/max_tokens"], "Runtime");
     }
 }
 
@@ -117,7 +117,7 @@ fn RecipeControlsThatWriteOwnedFieldsFailPublication() {
     let Api = "vLLM";
     let mut Binding = Binding(json!({}));
     Binding.Recipe.as_mut().unwrap().Controls = Some(
-        serde_json::from_value(json!({"swap":{"kind":"boolean","default":false,"whenTrue":{"model":"other"},"whenFalse":{}}})).unwrap(),
+        serde_json::from_value(json!({"swap":{"Kind":"Boolean","Default":false,"WhenTrue":{"model":"other"},"WhenFalse":{}}})).unwrap(),
     );
     let Values: ControlValues = serde_json::from_value(json!({"swap":true})).unwrap();
     let Recipe = Resolve(Api, &Instance(Api), &Binding, Some(&Values)).unwrap();
@@ -145,7 +145,7 @@ fn RuntimeAuthorityAndProfileConflictsAreNotOverwritten() {
         );
     }
     let mut Binding = Binding(json!({}));
-    Binding.Recipe.as_mut().unwrap().Profile = "background".into();
+    Binding.Recipe.as_mut().unwrap().Profile = "Background".into();
     assert_eq!(
         Resolve(Api, &Instance(Api), &Binding, None)
             .err()
@@ -237,7 +237,7 @@ fn OldDriverCannotSilentlyIgnoreRecipeFields() {
     Binding.Recipe = None;
     Recipes::ValidateBinding(&Driver, &Instance(&Driver.Id), &Binding).unwrap();
     let mut Instance = Instance(&Driver.Id);
-    Instance.ModelDefaults = Some(serde_json::from_value(json!({"parameters":{}})).unwrap());
+    Instance.ModelDefaults = Some(serde_json::from_value(json!({"Parameters":{}})).unwrap());
     assert_eq!(
         Recipes::ValidateBinding(&Driver, &Instance, &Binding)
             .unwrap_err()
@@ -270,7 +270,7 @@ fn BoundedEvidenceReportsTruncationWithoutTruncatingNativeParameters() {
         *Value = json!(0);
     }
     let mut Instance = Instance(Api);
-    Instance.ModelDefaults = Some(serde_json::from_value(json!({"parameters":Defaults})).unwrap());
+    Instance.ModelDefaults = Some(serde_json::from_value(json!({"Parameters":Defaults})).unwrap());
     let Request = Finish(
         Resolve(Api, &Instance, &Binding(json!(Parameters)), None).unwrap(),
         64,
@@ -304,9 +304,9 @@ async fn RequestOptionsMergeAndResolveReferencesWithoutLeakingValues() {
     let Transport =
         HttpTransport::New(BTreeMap::from([("credential".into(), Path.clone())])).unwrap();
     let mut Instance = Instance(Api);
-    Instance.ModelDefaults=Some(serde_json::from_value(json!({"parameters":{},"requestOptions":{"headers":{"X-API-Version":{"value":"old"},"x-remove":{"value":"obsolete"}},"query":[{"name":"obsolete","value":{"value":"old"}}]}})).unwrap());
+    Instance.ModelDefaults=Some(serde_json::from_value(json!({"Parameters":{},"RequestOptions":{"Headers":{"X-API-Version":{"Value":"old"},"x-remove":{"Value":"obsolete"}},"Query":[{"Name":"obsolete","Value":{"Value":"old"}}]}})).unwrap());
     let mut Binding = Binding(json!({}));
-    Binding.Recipe.as_mut().unwrap().RequestOptions=Some(serde_json::from_value(json!({"headers":{"x-api-version":{"value":"new"},"Authorization":{"secretRef":"credential","prefix":"Bearer "}},"removeHeaders":["X-Remove"],"query":[{"name":"tag","value":{"value":"a"}},{"name":"tag","value":{"value":"b"}},{"name":"key","value":{"secretRef":"credential"}}]})).unwrap());
+    Binding.Recipe.as_mut().unwrap().RequestOptions=Some(serde_json::from_value(json!({"Headers":{"x-api-version":{"Value":"new"},"Authorization":{"SecretRef":"credential","Prefix":"Bearer "}},"RemoveHeaders":["X-Remove"],"Query":[{"Name":"tag","Value":{"Value":"a"}},{"Name":"tag","Value":{"Value":"b"}},{"Name":"key","Value":{"SecretRef":"credential"}}]})).unwrap());
     let Effective = Finish(Resolve(Api, &Instance, &Binding, None).unwrap(), 64).unwrap();
     assert_eq!(Effective.Headers.len(), 2);
     let Request = reqwest::Client::new()
@@ -367,11 +367,11 @@ async fn RequestOptionsMergeAndResolveReferencesWithoutLeakingValues() {
 fn MalformedOrUnsafeRequestOptionsFailBeforeDispatch() {
     let Api = "vLLM";
     for Options in [
-        json!({"headers":{"X-Test":{"value":"a"},"x-test":{"value":"b"}}}),
-        json!({"headers":{"Authorization":{"value":"private credential"}}}),
-        json!({"headers":{"Host":{"value":"different"}}}),
-        json!({"headers":{"X-Test":{"value":"private\r\ninjected"}}}),
-        json!({"query":[{"name":"key","value":{"value":"private"}}]}),
+        json!({"Headers":{"X-Test":{"Value":"a"},"x-test":{"Value":"b"}}}),
+        json!({"Headers":{"Authorization":{"Value":"private credential"}}}),
+        json!({"Headers":{"Host":{"Value":"different"}}}),
+        json!({"Headers":{"X-Test":{"Value":"private\r\ninjected"}}}),
+        json!({"Query":[{"Name":"key","Value":{"Value":"private"}}]}),
     ] {
         let mut Binding = Binding(json!({}));
         Binding.Recipe.as_mut().unwrap().RequestOptions =

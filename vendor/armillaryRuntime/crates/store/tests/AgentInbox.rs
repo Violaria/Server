@@ -10,7 +10,7 @@ fn Snapshot() -> SessionSnapshot {
     Snapshot
 }
 fn Request() -> AgentStartRequest {
-    serde_json::from_value(json!({"Agent":"Research","Input":"task","Origin":{"Kind":"Host"},"Budget":{"MaxTurns":8,"MaxOutputTokens":4096,"MaxTokensPerTurn":512,"TimeoutSeconds":300},"ContextMode":"Empty","Mode":"Background"})).unwrap()
+    serde_json::from_value(json!({"Agent":"research","Input":"task","Origin":{"Kind":"Host"},"Budget":{"MaxTurns":8,"MaxOutputTokens":4096,"MaxTokensPerTurn":512,"TimeoutSeconds":300},"ContextMode":"Empty","Mode":"Background"})).unwrap()
 }
 async fn Seed() -> (tempfile::TempDir, Store, AgentAcceptance) {
     let Dir = tempfile::tempdir().unwrap();
@@ -314,14 +314,14 @@ async fn AnAgentExecutionReceivesTheNoticeOfItsJobOnce() {
     ))
     .await
     .unwrap();
-    let Body = json!({"NotificationId":"jobResult:job","JobId":"Job","Kind":"Fixture","State":"Completed","Summary":"Done"});
-    sqlx::raw_sql("INSERT INTO Runs(Id,SessionId,State,Request,Snapshot,IdemKey,RequestHash) VALUES('Owner','s','Completed','{}','{}','Owner','Hash');
-        INSERT INTO Calls(RunId,CallId,Intent,Effect,Capture) VALUES('Owner','Call','{}','\"none\"',0);
-        INSERT INTO Jobs(Id,SessionId,RunId,CallId,Kind,State,Preview) VALUES('Job','s','Owner','Call','Fixture','Completed','{}');")
+    let Body = json!({"NotificationId":"jobResult:job","JobId":"job","Kind":"Fixture","State":"Completed","Summary":"Done"});
+    sqlx::raw_sql("INSERT INTO Runs(Id,SessionId,State,Request,Snapshot,IdemKey,RequestHash) VALUES('owner','s','Completed','{}','{}','owner','Hash');
+        INSERT INTO Calls(RunId,CallId,Intent,Effect,Capture) VALUES('owner','call','{}','\"none\"',0);
+        INSERT INTO Jobs(Id,SessionId,RunId,CallId,Kind,State,Preview) VALUES('job','s','owner','call','Fixture','Completed','{}');")
         .execute(&Pool)
         .await
         .unwrap();
-    sqlx::query("INSERT INTO JobNotifications(JobId,SessionId,OwnerKind,OwnerId,Body) VALUES('Job','s','Agent',?,?)")
+    sqlx::query("INSERT INTO JobNotifications(JobId,SessionId,OwnerKind,OwnerId,Body) VALUES('job','s','Agent',?,?)")
         .bind(&Acceptance.ExecutionId)
         .bind(Body.to_string())
         .execute(&Pool)

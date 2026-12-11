@@ -14,9 +14,9 @@ async fn Chat(
     Json(Body): Json<Value>,
 ) -> impl axum::response::IntoResponse {
     Backend.Requests.lock().await.push(Body.clone());
-    let Last = Body["Messages"].as_array().unwrap().last().unwrap();
-    let Text = Last["Content"].as_str().unwrap_or("");
-    let Calls = if Last["Role"] == "User" && Text.starts_with("invoke ") {
+    let Last = Body["messages"].as_array().unwrap().last().unwrap();
+    let Text = Last["content"].as_str().unwrap_or("");
+    let Calls = if Last["role"] == "user" && Text.starts_with("invoke ") {
         vec![
             (
                 "skill",
@@ -25,18 +25,18 @@ async fn Chat(
             ),
             ("Read", "Read", json!({"Path":"missing.txt"})),
         ]
-    } else if Last["Role"] == "User" && Text.starts_with("Expanded:") {
+    } else if Last["role"] == "user" && Text.starts_with("Expanded:") {
         vec![("Forbidden", "Exec", json!({"Command":"whoami"}))]
     } else {
         vec![]
     };
     let Delta = if Calls.is_empty() {
-        json!({"Content":"Done"})
+        json!({"content":"Done"})
     } else {
-        json!({"tool_calls":Calls.iter().enumerate().map(|(Index,(Id,Name,Args))|json!({"Index":Index,"Id":Id,"type":"function","function":{"Name":Name,"Arguments":Args.to_string()}})).collect::<Vec<_>>()})
+        json!({"tool_calls":Calls.iter().enumerate().map(|(Index,(Id,Name,Args))|json!({"index":Index,"id":Id,"type":"function","function":{"name":Name,"arguments":Args.to_string()}})).collect::<Vec<_>>()})
     };
     let Finish = if Calls.is_empty() {
-        "Stop"
+        "stop"
     } else {
         "tool_calls"
     };
@@ -79,18 +79,18 @@ impl Fixture {
             .await
             .unwrap()
         });
-        let Config:HostConfig=serde_json::from_value(json!({"DataDir":Dir.path().join("data"),"Workspaces":{"work":Dir.path()},"readDescription":"Read file","toolDescriptions":{"Skill":"Load a configured skill from this catalog."}})).unwrap();
+        let Config:HostConfig=serde_json::from_value(json!({"DataDir":Dir.path().join("data"),"Workspaces":{"work":Dir.path()},"ReadDescription":"Read file","ToolDescriptions":{"Skill":"Load a configured skill from this catalog."}})).unwrap();
         let Host = Host::Open(Config, ArmillaryHost::HostExtensions::default())
             .await
             .unwrap();
         for (Kind, Body) in [
             (
                 "Instances",
-                json!({"Id":"local","Revision":1,"Driver":"vLLM","Endpoint":Endpoint,"ResourceGroup":"g","MaxConcurrency":2,"Parameters":{"contextMeter":"Utf8Estimate"}}),
+                json!({"Id":"local","Revision":1,"Driver":"vLLM","Endpoint":Endpoint,"ResourceGroup":"g","MaxConcurrency":2,"Parameters":{"ContextMeter":"Utf8Estimate"}}),
             ),
             (
                 "Bindings",
-                json!({"Id":"brain","Revision":1,"Instance":{"Id":"local","Revision":1},"ProviderModel":"Fixture","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}}),
+                json!({"Id":"brain","Revision":1,"Instance":{"Id":"local"},"ProviderModel":"Fixture","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}}),
             ),
             (
                 "Skills",
@@ -102,7 +102,7 @@ impl Fixture {
             ),
             (
                 "Recipes",
-                json!({"Id":"Agent","Revision":1,"ModelRoute":{"Id":"brain","Revision":1},"SkillBindings":{"review":{"Id":"Review","Revision":1},"hidden":{"Id":"hidden","Revision":1}},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Skill","Read"],"RequireApproval":if Approval{vec!["Skill"]}else{vec![]}},"Budget":{"MaxTurns":4,"MaxOutputTokens":2048,"TimeoutSeconds":20}}),
+                json!({"Id":"Agent","Revision":1,"ModelRoute":{"Id":"brain"},"SkillBindings":{"review":{"Id":"Review"},"hidden":{"Id":"hidden"}},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Skill","Read"],"RequireApproval":if Approval{vec!["Skill"]}else{vec![]}},"Budget":{"MaxTurns":4,"MaxOutputTokens":2048,"TimeoutSeconds":20}}),
             ),
         ] {
             if Kind == "Recipes" {
@@ -214,18 +214,18 @@ async fn PinnedSkillInjectionFollowsWholeBatchAndPreservesPermissions() {
     assert_eq!(Requests.len(), 3);
     assert!(!Requests[0].to_string().contains("Secret catalog"));
     assert!(!Requests[0].to_string().contains("HIDDEN BODY"));
-    let Msgs = Requests[1]["Messages"].as_array().unwrap();
+    let Msgs = Requests[1]["messages"].as_array().unwrap();
     assert_eq!(
         Msgs.iter()
-            .map(|Message| Message["Role"].as_str().unwrap())
+            .map(|Message| Message["role"].as_str().unwrap())
             .collect::<Vec<_>>(),
-        vec!["User", "Assistant", "Tool", "Tool", "User"]
+        vec!["user", "assistant", "tool", "tool", "user"]
     );
     assert_eq!(
-        Msgs.last().unwrap()["Content"],
+        Msgs.last().unwrap()["content"],
         format!("Expanded: hello world / tail / {Session}")
     );
-    assert!(!Msgs[2]["Content"].as_str().unwrap().contains("Expanded:"));
+    assert!(!Msgs[2]["content"].as_str().unwrap().contains("Expanded:"));
     assert!(Requests[2].to_string().contains("Permission.Denied"));
     let Messages: Vec<Message> = serde_json::from_value(Value["Messages"].clone()).unwrap();
     let Projected = ArmillaryCore::Skills::ModelMessages(&Messages);
@@ -353,7 +353,8 @@ async fn UnsupportedFeaturesAndOversizedSnapshotAreRejected() {
         .unwrap();
     let mut Recipe = Fixture.Host.Config("Recipes", "Agent", 1).await.unwrap();
     Recipe["Id"] = json!("large");
-    Recipe["SkillBindings"] = json!({"a":{"Id":"large","Revision":1},"b":{"Id":"large","Revision":1},"c":{"Id":"large","Revision":1},"d":{"Id":"large","Revision":1}});
+    Recipe["SkillBindings"] =
+        json!({"a":{"Id":"large"},"b":{"Id":"large"},"c":{"Id":"large"},"d":{"Id":"large"}});
     Fixture
         .Host
         .PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes", 0, Recipe)
@@ -559,7 +560,7 @@ async fn ExplicitInputIsAtomicPinnedAndDoesNotGrantTools() {
     let Requests = Fixture.Backend.Requests.lock().await;
     assert_eq!(Requests.len(), 2);
     assert_eq!(
-        Requests[0]["Messages"][1]["Content"],
+        Requests[0]["messages"][1]["content"],
         format!("Expanded: hello world / tail / {Session}")
     );
     assert!(Requests[1].to_string().contains("Permission.Denied"));
@@ -601,8 +602,8 @@ async fn UserOnlySkillAndLiteralSlashAreDistinctAndEmptyBodyIsExternal() {
             .unwrap();
         let Value = Fixture.Done(&Session).await;
         let Requests = Fixture.Backend.Requests.lock().await;
-        let Messages = Requests.last().unwrap()["Messages"].as_array().unwrap();
-        assert_eq!(Messages.last().unwrap()["Content"], Expected);
+        let Messages = Requests.last().unwrap()["messages"].as_array().unwrap();
+        assert_eq!(Messages.last().unwrap()["content"], Expected);
         assert_eq!(Value["Messages"][0].get("Skill").is_some(), Selected);
     }
     Fixture.Host.Stop().await;

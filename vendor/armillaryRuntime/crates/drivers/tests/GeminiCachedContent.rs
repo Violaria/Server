@@ -144,7 +144,7 @@ async fn Setup(Parameters: Value) -> Setup {
     }
 }
 fn Caching() -> Value {
-    json!({"contextMeter":"utf8Estimate","stream":false,"idleTimeoutSeconds":5,"cachedContent":true})
+    json!({"ContextMeter":"Utf8Estimate","Stream":false,"IdleTimeoutSeconds":5,"CachedContent":true})
 }
 impl Setup {
     /// One request with `tools`; its usage as the sink last saw it.
@@ -176,11 +176,11 @@ impl Setup {
     }
 }
 fn Storage(Usage: &Value) -> Option<Value> {
-    Usage["quantities"]
+    Usage["Quantities"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|Quantity| Quantity["metric"] == "cacheStorage")
+        .find(|Quantity| Quantity["Metric"] == "CacheStorage")
         .cloned()
 }
 fn Other() -> ToolSpec {
@@ -212,7 +212,7 @@ async fn LaterRequestsNameTheCachedContentInPlaceOfItsFields() {
     }
     assert_eq!(
         Storage(&Usage).unwrap(),
-        json!({"metric":"cacheStorage","unit":"tokenHour","quantity":"2000","provenance":"estimated"})
+        json!({"Metric":"CacheStorage","Unit":"TokenHour","Quantity":"2000","Provenance":"Estimated"})
     );
     let Record = Setup.Record().unwrap();
     assert_eq!(Record.SessionId, "s");
@@ -227,13 +227,13 @@ async fn LaterRequestsNameTheCachedContentInPlaceOfItsFields() {
     assert_eq!(Calls[0]["body"]["cachedContent"], "cachedContents/c1");
     assert!(Calls[0]["body"].get("tools").is_none());
     assert!(Storage(&Usage).is_none());
-    let Cached = Usage["quantities"]
+    let Cached = Usage["Quantities"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|Quantity| Quantity["metric"] == "cacheRead")
+        .find(|Quantity| Quantity["Metric"] == "CacheRead")
         .unwrap();
-    assert_eq!(Cached["quantity"], "2000");
+    assert_eq!(Cached["Quantity"], "2000");
 }
 
 #[tokio::test]
@@ -282,7 +282,7 @@ async fn ALostCachedContentIsCreatedAgainAndTheRequestSentOnceMore() {
     assert_eq!(Calls[0]["body"]["cachedContent"], "cachedContents/c1");
     assert_eq!(Calls[2]["body"]["cachedContent"], "cachedContents/c2");
     assert!(Calls[2]["body"].get("tools").is_none());
-    assert_eq!(Storage(&Usage).unwrap()["quantity"], "2000");
+    assert_eq!(Storage(&Usage).unwrap()["Quantity"], "2000");
     assert_eq!(
         Setup.Record().unwrap().Name.as_deref(),
         Some("cachedContents/c2")
@@ -338,14 +338,14 @@ async fn ACachedContentNearExpiryIsExtendedAndMetered() {
     assert_eq!(Calls[0]["query"], "updateMask=ttl");
     assert_eq!(Calls[0]["body"], json!({"ttl":"3600s"}));
     assert_eq!(Calls[1]["body"]["cachedContent"], "cachedContents/c1");
-    assert_eq!(Storage(&Usage).unwrap()["quantity"], "2000");
+    assert_eq!(Storage(&Usage).unwrap()["Quantity"], "2000");
     assert!(Setup.Record().unwrap().ExpiresAtMs > Soon + 1_800_000);
 }
 
 #[tokio::test]
 async fn WithoutTheParameterRequestsGoInFull() {
     let mut Parameters = Caching();
-    Parameters["cachedContent"] = json!(false);
+    Parameters["CachedContent"] = json!(false);
     let Setup = Setup(Parameters).await;
     Setup.Infer(&[Tool()]).await.unwrap();
     let Calls = Setup.Calls();
@@ -362,9 +362,9 @@ async fn InstancesStateABooleanAndABoundedLifetime() {
     Instance.Parameters["CachedContentTtlSeconds"] = json!(7200);
     Setup.Driver.ValidateInstance(&Instance).unwrap();
     for (Name, Value) in [
-        ("cachedContent", json!("yes")),
-        ("cachedContentTtlSeconds", json!(10)),
-        ("cachedContentTtlSeconds", json!(1_000_000)),
+        ("CachedContent", json!("yes")),
+        ("CachedContentTtlSeconds", json!(10)),
+        ("CachedContentTtlSeconds", json!(1_000_000)),
     ] {
         let mut Invalid = Instance.clone();
         Invalid.Parameters[Name] = Value;
@@ -372,8 +372,8 @@ async fn InstancesStateABooleanAndABoundedLifetime() {
     }
     let Schema = Setup.Driver.Manifest().InstanceParametersSchema.unwrap();
     assert_eq!(
-        Schema["properties"]["cachedContentTtlSeconds"]["default"],
+        Schema["properties"]["CachedContentTtlSeconds"]["default"],
         3600
     );
-    assert_eq!(Schema["properties"]["cachedContent"]["type"], "boolean");
+    assert_eq!(Schema["properties"]["CachedContent"]["type"], "boolean");
 }

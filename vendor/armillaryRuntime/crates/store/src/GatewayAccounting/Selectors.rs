@@ -33,7 +33,7 @@ async fn ValidateLink(
         _ => return Err(Conflict()),
     };
     let Binding = &Value.Selector.Model.Binding;
-    let GatewayTargetRef::Model(Target) = &Decision.Target.Target else {
+    let GatewayTargetVersion::Model(Target) = &Decision.Target.Target else {
         return Err(Conflict());
     };
     if Value.Owner != Call.Spec.Intent.Owner
@@ -46,7 +46,11 @@ async fn ValidateLink(
                 Id: Binding.Id.clone(),
                 Revision: Binding.Revision,
             })
-        || Decision.Target.Instance != Binding.Instance
+        || Decision.Target.Instance
+            != (VersionRef {
+                Id: Value.Selector.Model.Instance.Id.clone(),
+                Revision: Value.Selector.Model.Instance.Revision,
+            })
         || Decision.Target.Model.as_ref() != Some(&Binding.ProviderModel)
         || Decision.Target.Driver != Value.Selector.Model.Instance.Driver
         || !Decision
@@ -67,7 +71,7 @@ async fn ValidateLink(
     }
     let Parent = AttemptTransaction(Transaction, Candidate).await?;
     let ParentCall = CallTransaction(Transaction, &Parent.CallId).await?;
-    if !matches!(&Parent.Decision.Target.Target, GatewayTargetRef::Model(Target) if Target.Reference == Value.Selector.SourceBinding)
+    if !matches!(&Parent.Decision.Target.Target, GatewayTargetVersion::Model(Target) if Target.Reference == Value.Selector.SourceBinding)
     {
         return Err(Conflict());
     }
@@ -101,7 +105,9 @@ async fn ValidateLink(
         || ParentCall.Spec.Intent.Owner != Value.Owner
         || Saved.ResultDigest != Digest
         || Saved.CandidateId.is_some()
-        || !matches!(&Saved.Policy, ModelCandidateSelection::Model(Selection) if Selection.Binding.Id==Binding.Id && Selection.Binding.Revision==Binding.Revision && Selection.Prompt==Value.Selector.Prompt.Reference)
+        || !matches!(&Saved.Policy, ModelCandidateSelection::Model(Selection)
+            if Selection.Binding.Id == Binding.Id
+                && ArmillaryCore::Prompts::Names(&Selection.Prompt, &Value.Selector.Prompt.Reference))
     {
         return Err(Conflict());
     }

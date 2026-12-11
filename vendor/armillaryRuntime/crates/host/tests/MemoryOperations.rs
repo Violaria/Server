@@ -4,7 +4,7 @@ use std::{sync::Arc, time::Duration};
 
 async fn Setup() -> (tempfile::TempDir, Arc<Host>, Value) {
     let Dir = tempfile::tempdir().unwrap();
-    let Config:HostConfig=serde_json::from_value(json!({"DataDir":Dir.path().join("data"),"Workspaces":{"w":Dir.path(),"other":Dir.path()},"readDescription":"Read workspace text."})).unwrap();
+    let Config:HostConfig=serde_json::from_value(json!({"DataDir":Dir.path().join("data"),"Workspaces":{"w":Dir.path(),"other":Dir.path()},"ReadDescription":"Read workspace text."})).unwrap();
     let Host = Host::Open(Config, ArmillaryHost::HostExtensions::default())
         .await
         .unwrap();
@@ -34,14 +34,14 @@ async fn Ready(Host: &Host, Access: &Value, Operation: &str, Request: Value) -> 
                 )
                 .await
                 .unwrap();
-            if Operation == "indexes/list" && Value["PublishedId"].is_string() {
+            if Operation == "Indexes/List" && Value["PublishedId"].is_string() {
                 return Value;
             }
             if Value["State"] == "Ready" {
                 return Value;
             }
             assert_ne!(Value["State"], "Failed", "{Value}");
-            if Operation == "indexes/list" {
+            if Operation == "Indexes/List" {
                 assert!(
                     !Value["Items"]
                         .as_array()
@@ -63,13 +63,13 @@ async fn ManagementFreezesReceiptsPagesAndRevokesOldEvidence() {
     let (_Dir, Host, Access) = Setup().await;
     let Write = With(
         &Access,
-        "source",
+        "Source",
         Source("a", "The relay listens on port 7315. 原文。"),
     );
     let Original = Host
         .MemoryOperation(
             &ArmillaryHost::Caller::LocalOwner,
-            "sources/import",
+            "Sources/Import",
             Write.clone(),
         )
         .await
@@ -77,7 +77,7 @@ async fn ManagementFreezesReceiptsPagesAndRevokesOldEvidence() {
     assert_eq!(
         Host.MemoryOperation(
             &ArmillaryHost::Caller::LocalOwner,
-            "sources/import",
+            "Sources/Import",
             Write.clone()
         )
         .await
@@ -89,7 +89,7 @@ async fn ManagementFreezesReceiptsPagesAndRevokesOldEvidence() {
     assert_eq!(
         Host.MemoryOperation(
             &ArmillaryHost::Caller::LocalOwner,
-            "sources/import",
+            "Sources/Import",
             Changed
         )
         .await
@@ -99,39 +99,40 @@ async fn ManagementFreezesReceiptsPagesAndRevokesOldEvidence() {
     );
     Host.MemoryOperation(
         &ArmillaryHost::Caller::LocalOwner,
-        "sources/import",
-        With(&Access, "source", Source("b", "Another fact, port 8612.")),
+        "Sources/Import",
+        With(&Access, "Source", Source("b", "Another fact, port 8612.")),
     )
     .await
     .unwrap();
     let Page = Host
         .MemoryOperation(
             &ArmillaryHost::Caller::LocalOwner,
-            "sources/list",
-            With(&Access, "page", json!({"Limit":1})),
+            "Sources/List",
+            With(&Access, "Page", json!({"Limit":1})),
         )
         .await
         .unwrap();
-    assert_eq!(Page["Items"][0], Original);
-    assert_eq!(Page["NextAfterId"], "a");
+    // The newest source comes first.
+    assert_eq!(Page["Items"][0]["Source"]["SourceId"], "b");
+    assert_eq!(Page["NextAfterId"], "b");
     let Tail = Host
         .MemoryOperation(
             &ArmillaryHost::Caller::LocalOwner,
-            "sources/list",
+            "Sources/List",
             With(
                 &Access,
-                "page",
+                "Page",
                 json!({"Limit":1,"AfterId":Page["NextAfterId"]}),
             ),
         )
         .await
         .unwrap();
-    assert_eq!(Tail["Items"][0]["Source"]["SourceId"], "b");
+    assert_eq!(Tail["Items"][0], Original);
     assert!(Tail.get("NextAfterId").is_none());
-    let Rebuilt=Host.MemoryOperation(&ArmillaryHost::Caller::LocalOwner, "indexes/rebuild",With(&Access,"rebuild",json!({"OperationId":"Index","Chunking":{"MaxBytes":128,"OverlapBytes":0,"MaxChunks":64}}))).await.unwrap();
+    let Rebuilt=Host.MemoryOperation(&ArmillaryHost::Caller::LocalOwner, "Indexes/Rebuild",With(&Access,"Rebuild",json!({"OperationId":"Index","Chunking":{"MaxBytes":128,"OverlapBytes":0,"MaxChunks":64}}))).await.unwrap();
     assert!(Rebuilt.get("Target").is_none());
     assert!(Rebuilt.get("Archive").is_none());
-    let Indexes = Ready(&Host, &Access, "indexes/list", Access.clone()).await;
+    let Indexes = Ready(&Host, &Access, "Indexes/List", Access.clone()).await;
     let Stats = &Indexes["Items"][0];
     assert_eq!(Stats["SourceCount"], 2);
     assert_eq!(Stats["PreparedSources"], 2);
@@ -139,13 +140,13 @@ async fn ManagementFreezesReceiptsPagesAndRevokesOldEvidence() {
     assert_eq!(Indexes["PublishedId"], Rebuilt["Id"]);
     let Recall = With(
         &Access,
-        "recall",
+        "Recall",
         json!({"OperationId":"query","Query":"7315","Plan":{"LexicalCandidates":10,"DenseCandidates":0,"ResultLimit":5,"RankConstant":60,"LexicalWeight":1,"DenseWeight":0,"VectorFailure":"Error","RerankFailure":"Error","RerankCandidates":0,"ExpandParent":true,"NeighborChunks":0,"MaxEvidenceBytes":4096}}),
     );
     let Accepted = Host
         .MemoryOperation(
             &ArmillaryHost::Caller::LocalOwner,
-            "queries/recall",
+            "Queries/Recall",
             Recall.clone(),
         )
         .await
@@ -153,25 +154,25 @@ async fn ManagementFreezesReceiptsPagesAndRevokesOldEvidence() {
     let Query = Ready(
         &Host,
         &Access,
-        "queries/status",
-        With(&Access, "queryId", Accepted["Id"].clone()),
+        "Queries/Status",
+        With(&Access, "QueryId", Accepted["Id"].clone()),
     )
     .await;
     assert_eq!(
-        Host.MemoryOperation(&ArmillaryHost::Caller::LocalOwner, "queries/recall", Recall)
+        Host.MemoryOperation(&ArmillaryHost::Caller::LocalOwner, "Queries/Recall", Recall)
             .await
             .unwrap()["Id"],
         Query["Id"]
     );
     let Request = With(
         &Access,
-        "page",
+        "Page",
         json!({"QueryId":Query["Id"],"Offset":0,"Limit":10}),
     );
     let Page = Host
         .MemoryOperation(
             &ArmillaryHost::Caller::LocalOwner,
-            "queries/page",
+            "Queries/Page",
             Request.clone(),
         )
         .await
@@ -188,7 +189,7 @@ async fn ManagementFreezesReceiptsPagesAndRevokesOldEvidence() {
     assert!(
         Host.MemoryOperation(
             &ArmillaryHost::Caller::LocalOwner,
-            "citations/read",
+            "Citations/Read",
             Read.clone()
         )
         .await
@@ -198,23 +199,23 @@ async fn ManagementFreezesReceiptsPagesAndRevokesOldEvidence() {
     );
     Host.MemoryOperation(
         &ArmillaryHost::Caller::LocalOwner,
-        "sources/delete",
+        "Sources/Delete",
         With(
             &Access,
-            "source",
+            "Source",
             json!({"SourceId":"a","ExpectedRevision":1,"OperationId":"delete"}),
         ),
     )
     .await
     .unwrap();
     let After = Host
-        .MemoryOperation(&ArmillaryHost::Caller::LocalOwner, "queries/page", Request)
+        .MemoryOperation(&ArmillaryHost::Caller::LocalOwner, "Queries/Page", Request)
         .await
         .unwrap();
     assert!(After["Items"].as_array().unwrap().is_empty());
     assert_eq!(After["Withheld"], 1);
     assert!(
-        Host.MemoryOperation(&ArmillaryHost::Caller::LocalOwner, "citations/read", Read)
+        Host.MemoryOperation(&ArmillaryHost::Caller::LocalOwner, "Citations/Read", Read)
             .await
             .unwrap()
             .get("Evidence")
@@ -223,8 +224,8 @@ async fn ManagementFreezesReceiptsPagesAndRevokesOldEvidence() {
     assert!(
         Host.MemoryOperation(
             &ArmillaryHost::Caller::LocalOwner,
-            "sources/read",
-            With(&Access, "source", Original["Source"].clone())
+            "Sources/Read",
+            With(&Access, "Source", Original["Source"].clone())
         )
         .await
         .unwrap()
@@ -241,13 +242,13 @@ async fn ManagementEnforcesCurrentAclSchemaReservedIdentityAndSerializedLimits()
         Host.Meta()
             .Features
             .iter()
-            .any(|Feature| Feature == "sourceBackedMemory")
+            .any(|Feature| Feature == "SourceBackedMemory")
     );
     let Large = "x".repeat(1_100_000);
     Host.MemoryOperation(
         &ArmillaryHost::Caller::LocalOwner,
-        "sources/import",
-        With(&Access, "source", Source("large", &Large)),
+        "Sources/Import",
+        With(&Access, "Source", Source("large", &Large)),
     )
     .await
     .unwrap();
@@ -255,8 +256,8 @@ async fn ManagementEnforcesCurrentAclSchemaReservedIdentityAndSerializedLimits()
     assert_eq!(
         Host.MemoryOperation(
             &ArmillaryHost::Caller::LocalOwner,
-            "sources/import",
-            With(&Access, "source", Source("huge", &Huge))
+            "Sources/Import",
+            With(&Access, "Source", Source("huge", &Huge))
         )
         .await
         .unwrap_err()
@@ -266,8 +267,8 @@ async fn ManagementEnforcesCurrentAclSchemaReservedIdentityAndSerializedLimits()
     assert_eq!(
         Host.MemoryOperation(
             &ArmillaryHost::Caller::LocalOwner,
-            "sources/list",
-            With(&Access, "page", json!({"Limit":101}))
+            "Sources/List",
+            With(&Access, "Page", json!({"Limit":101}))
         )
         .await
         .unwrap_err()
@@ -277,8 +278,8 @@ async fn ManagementEnforcesCurrentAclSchemaReservedIdentityAndSerializedLimits()
     assert_eq!(
         Host.MemoryOperation(
             &ArmillaryHost::Caller::LocalOwner,
-            "sources/import",
-            With(&Access, "source", Source("message:forged", "claim"))
+            "Sources/Import",
+            With(&Access, "Source", Source("Message:forged", "claim"))
         )
         .await
         .unwrap_err()
@@ -307,7 +308,7 @@ async fn ManagementEnforcesCurrentAclSchemaReservedIdentityAndSerializedLimits()
     )
     .await
     .unwrap();
-    for Operation in ["indexes/list", "captures/list", "indexes/cleanup"] {
+    for Operation in ["Indexes/List", "Captures/List", "Indexes/Cleanup"] {
         assert_eq!(
             Host.MemoryOperation(
                 &ArmillaryHost::Caller::LocalOwner,
@@ -323,8 +324,8 @@ async fn ManagementEnforcesCurrentAclSchemaReservedIdentityAndSerializedLimits()
     assert_eq!(
         Host.MemoryOperation(
             &ArmillaryHost::Caller::LocalOwner,
-            "sources/list",
-            With(&Access, "page", json!({"Limit":1}))
+            "Sources/List",
+            With(&Access, "Page", json!({"Limit":1}))
         )
         .await
         .unwrap_err()

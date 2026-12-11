@@ -60,6 +60,11 @@ impl Host {
                 ),
             ));
         }
+        if Operation == "Configurations/Publish"
+            && let Some(Kind) = Input["Configuration"]["Kind"].as_str()
+        {
+            ArmillaryCore::Configuration::RefuseRevisions(Kind, &Input["Configuration"])?;
+        }
         ValidateDocument(RequestSchema, &Input).map_err(|Error| {
             Fault::New(
                 "Request.Invalid",
@@ -254,7 +259,7 @@ impl Host {
         } else {
             None
         };
-        let Policy = self.Store.GatewayInstancePolicy(Reference).await?;
+        let Policy = self.Store.GatewayInstancePolicy(&Reference.Id).await?;
         let Enabled = Policy.as_ref().is_none_or(|Policy| Policy.Enabled);
         let Ready = Enabled
             && Implemented

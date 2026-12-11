@@ -202,20 +202,24 @@ async fn CurrentTarget(
         Gateway::Existing(Transaction, "Instances", &Decision.Target.Instance).await?,
     )
     .map_err(Database)?;
-    // A binding may name a driver of the instance's family; a probe uses the instance driver.
+    // A capability binding calls the implementation its instance driver uses
+    // for the capability; a model binding and a probe use the instance driver.
     let Driver = match &Decision.Target.Target {
-        GatewayTargetRef::Instance(_) => None,
+        GatewayTargetVersion::Instance(_) => Instance.Driver.clone(),
         Target => {
-            let (Kind, Reference) = ArmillaryCore::Gateway::TargetReference(Target);
-            Gateway::Existing(Transaction, Kind, Reference).await?["Driver"]
-                .as_str()
-                .map(str::to_owned)
+            let (Kind, Reference) = ArmillaryCore::Gateway::TargetVersion(Target);
+            let Body = Gateway::Existing(Transaction, Kind, Reference).await?;
+            ArmillaryCore::Configuration::BindingInstance(
+                Instance.clone(),
+                Body["Capability"]["Id"].as_str(),
+            )
+            .Driver
         }
     };
-    if *Driver.as_ref().unwrap_or(&Instance.Driver) != Decision.Target.Driver {
+    if Driver != Decision.Target.Driver {
         return Err(Invalid("Decision driver differs from binding"));
     }
-    if let GatewayTargetRef::Instance(Target) = &Decision.Target.Target {
+    if let GatewayTargetVersion::Instance(Target) = &Decision.Target.Target {
         if Target.Reference != Decision.Target.Instance
             || Decision.Target.Model.is_some()
             || Decision.Target.Profile.is_some()
@@ -227,11 +231,11 @@ async fn CurrentTarget(
         }
         return Ok(());
     }
-    let (Kind, Reference) = ArmillaryCore::Gateway::TargetReference(&Decision.Target.Target);
+    let (Kind, Reference) = ArmillaryCore::Gateway::TargetVersion(&Decision.Target.Target);
     let Binding = Gateway::Existing(Transaction, Kind, Reference).await?;
     // A model binding names its provider's model; a capability binding its own.
     let Model = match &Decision.Target.Target {
-        GatewayTargetRef::Model(_) => "ProviderModel",
+        GatewayTargetVersion::Model(_) => "ProviderModel",
         _ => "Model",
     };
     // A binding names its instance by ID; the decision also names the revision it ran on.
@@ -369,7 +373,7 @@ impl GatewayLedger for Store {
         if Spec
             .FixedTarget
             .as_ref()
-            .is_some_and(|Target| matches!(Target.Target, GatewayTargetRef::Instance(_)))
+            .is_some_and(|Target| matches!(Target.Target, GatewayTargetVersion::Instance(_)))
             && (Spec.Intent.Purpose != GatewayPurpose::Probe
                 || !matches!(Spec.Intent.Owner, GatewayCallOwner::Host(_)))
         {
@@ -804,38 +808,29 @@ impl Store {
     }
 }
 
-/// A configuration as it is stored: references name their configuration by
-/// ID, where a frozen copy also names the revision it resolved to.
-fn Bare(Kind: &str, Value: impl serde::Serialize) -> Result<Value> {
-    let mut Body = serde_json::to_value(Value).map_err(Database)?;
-    ArmillaryCore::Configuration::StripRevisions(Kind, &mut Body);
-    Ok(Body)
-}
-
 async fn ValidatePublishedRoute(
     Transaction: &mut Transaction<'_, Sqlite>,
     Snapshot: &GatewayRouteSnapshot,
 ) -> Result<()> {
     let Route = &Snapshot.Route;
-    let Published = Gateway::Config(
+    let GatewayConfiguration::Routes(Published) = Gateway::Config(
         Transaction,
         Kinds::Routes,
         &Version(&Route.Id, Route.Revision),
     )
-    .await?;
-    if Bare(Kinds::Routes, Published)?
-        != Bare(
-            Kinds::Routes,
-            GatewayConfiguration::Routes(GatewayRouteConfig {
-                Kind: Kinds::Routes.into(),
-                Value: Route.clone(),
-            }),
-        )?
-    {
+    .await?
+    else {
+        return Err(Invalid("Expected route"));
+    };
+    if &Published.Value != Route {
         return Err(Invalid("Frozen route is not its published revision"));
     }
-    let GatewayConfiguration::Policies(Policy) =
-        Gateway::Config(Transaction, Kinds::Policies, &Route.Policy).await?
+    let GatewayConfiguration::Policies(Policy) = Gateway::Config(
+        Transaction,
+        Kinds::Policies,
+        &Version(&Snapshot.Policy.Id, Snapshot.Policy.Revision),
+    )
+    .await?
     else {
         return Err(Invalid("Expected route policy"));
     };
@@ -854,12 +849,10 @@ async fn ValidatePublishedRoute(
         else {
             return Err(Invalid("Expected instance policy"));
         };
-        if Bare(Kinds::InstancePolicies, json!({ "Value": Saved.Value }))?
-            != Bare(Kinds::InstancePolicies, json!({ "Value": Policy }))?
-        {
+        if &Saved.Value != Policy {
             return Err(Invalid("Frozen instance policy was changed"));
         }
-        let (Kind, Reference) = ArmillaryCore::Gateway::TargetReference(&Identity.Target);
+        let (Kind, Reference) = ArmillaryCore::Gateway::TargetVersion(&Identity.Target);
         // Stored configurations compare in their typed form: a number keeps
         // its value, not the spelling it was published with.
         let Stored = |Value: Value| Value.to_string();
@@ -869,14 +862,11 @@ async fn ValidatePublishedRoute(
                     Decode::<BackendInstance>(&Stored(
                         Gateway::Existing(Transaction, "Instances", &Identity.Instance).await?,
                     ))?,
-                    Target.Model.Binding.Driver.as_ref(),
+                    None,
                 ) != Target.Model.Instance
-                    || Bare(
-                        Kind,
-                        Decode::<ModelBinding>(&Stored(
-                            Gateway::Existing(Transaction, Kind, Reference).await?,
-                        ))?,
-                    )? != Bare(Kind, &Target.Model.Binding)?
+                    || Decode::<ModelBinding>(&Stored(
+                        Gateway::Existing(Transaction, Kind, Reference).await?,
+                    ))? != Target.Model.Binding
             }
             GatewayFrozenTarget::Capability(Target) => {
                 let Capability = &Target.Capability.Capability;
@@ -894,10 +884,11 @@ async fn ValidatePublishedRoute(
                     Decode::<BackendInstance>(&Stored(
                         Gateway::Existing(Transaction, "Instances", &Identity.Instance).await?,
                     ))?,
-                    Target.Capability.Binding.Driver.as_ref(),
+                    Some(&Target.Capability.Binding.Capability.Id),
                 ) != Target.Capability.Instance
-                    || Bare(Kind, Gateway::Existing(Transaction, Kind, Reference).await?)?
-                        != Bare(Kind, &Target.Capability.Binding)?
+                    || Decode::<CapabilityBinding>(&Stored(
+                        Gateway::Existing(Transaction, Kind, Reference).await?,
+                    ))? != Target.Capability.Binding
             }
         };
         if Changed {

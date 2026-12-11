@@ -38,7 +38,7 @@ async fn IndependentNativeParametersRemainLosslessInActualRequests() {
             json!({"stream":false,"top_k":16,"min_p":0.03,"repetition_penalty":1.1,"chat_template_kwargs":{"enable_thinking":true},"guided_decoding":{"regex":"[a-z]+"},"future":{"a":null,"b":false}})
         };
         let Recipe = Fixture.Context.Snapshot.Binding.Recipe.as_mut().unwrap();
-        Recipe.RequestOptions=Some(serde_json::from_value(json!({"headers":{"x-fixture":{"value":"native"}},"query":[{"name":"engine","value":{"value":"test"}}]})).unwrap());
+        Recipe.RequestOptions=Some(serde_json::from_value(json!({"Headers":{"x-fixture":{"Value":"native"}},"Query":[{"Name":"engine","Value":{"Value":"test"}}]})).unwrap());
         let Out = Driver
             .InferMeasured(
                 &Fixture.Context.Inference(),
@@ -96,7 +96,7 @@ async fn DeepseekReasoningAndCacheCountersSurviveNativeToolRoundtrip() {
         )
         .await
         .unwrap();
-    let Result=serde_json::from_value(json!({"id":"result","role":"tool","blocks":[{"kind":"toolResult","toolResult":{"callId":"call1","name":"Read","isError":false,"artifacts":[],"content":{"text":"evidence"}}}]})).unwrap();
+    let Result=serde_json::from_value(json!({"Id":"result","Role":"Tool","Blocks":[{"Kind":"ToolResult","ToolResult":{"CallId":"call1","Name":"Read","IsError":false,"Artifacts":[],"Content":{"Text":"evidence"}}}]})).unwrap();
     Driver
         .InferMeasured(
             &SecondFixture.Context.Inference(),
@@ -113,18 +113,18 @@ async fn DeepseekReasoningAndCacheCountersSurviveNativeToolRoundtrip() {
     );
     let Events = Recorder.0.lock().await;
     let Usage = &Events.iter().find(|(Key, _)| Key == "usage").unwrap().1;
-    let Quantities = Usage["quantities"].as_array().unwrap();
+    let Quantities = Usage["Quantities"].as_array().unwrap();
     assert!(
         Quantities
             .iter()
-            .any(|Quantity| Quantity["metric"] == "cacheRead"
-                && Quantity["quantity"] == "60"
-                && Quantity["includedIn"] == "input")
+            .any(|Quantity| Quantity["Metric"] == "CacheRead"
+                && Quantity["Quantity"] == "60"
+                && Quantity["IncludedIn"] == "Input")
     );
     assert!(
         Quantities
             .iter()
-            .any(|Quantity| Quantity["metric"] == "cacheMiss" && Quantity["quantity"] == "40")
+            .any(|Quantity| Quantity["Metric"] == "CacheMiss" && Quantity["Quantity"] == "40")
     );
     let (mut Other, Trt) = Fixture(false).await;
     Other.Context.SessionId = SecondFixture.Context.SessionId.clone();

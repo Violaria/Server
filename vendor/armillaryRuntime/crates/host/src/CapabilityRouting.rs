@@ -274,22 +274,12 @@ impl Capabilities {
         self.ValidateInstance(&Value.Instance)?;
         ArmillaryProtocol::ValidateDocument("ResolvedCapability", &json!(Value))
             .map_err(|Error| Fault::New("Binding.Invalid", Error))?;
-        // A binding as published names its capability and instance by ID.
-        let Differs = |Reference: &VersionRef, Id: &str, Revision: u64| {
-            Reference.Id != Id || (Reference.Resolved() && Reference.Revision != Revision)
-        };
-        if Differs(
-            &Value.Binding.Capability,
-            &Value.Capability.Id,
-            Value.Capability.Revision,
-        ) || Differs(
-            &Value.Binding.Instance,
-            &Value.Instance.Id,
-            Value.Instance.Revision,
-        ) {
+        if Value.Binding.Capability.Id != Value.Capability.Id
+            || Value.Binding.Instance.Id != Value.Instance.Id
+        {
             return Err(Fault::New(
                 "Binding.Identity",
-                "Binding references differ from resolved revisions",
+                "Binding references differ from the resolved configurations",
             ));
         }
         let Driver = self.Driver(&Value.Instance.Driver)?;

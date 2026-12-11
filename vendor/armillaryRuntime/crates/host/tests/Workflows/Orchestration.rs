@@ -32,11 +32,11 @@ async fn ModelWriteReviewAndStrictHandoffCompleteOnSecondIteration() {
                 json!({"Iteration":{"$Input":"/Iteration"},"Draft":{"$Step":"write","Pointer":"/Text"}}),
                 Serialized,
             ),
-            Agent("Review", "reviewInput"),
+            Agent("review", "reviewInput"),
             DataNode(
                 "check",
                 "ValidateResult",
-                json!({"Kind":"JsonText","Text":{"$Step":"Review","Pointer":"/Text"}}),
+                json!({"Kind":"JsonText","Text":{"$Step":"review","Pointer":"/Text"}}),
                 json!({"Schema":{"type":"object","properties":{"Approved":{"type":"boolean"},"revisionRequests":{"type":"array","items":{"type":"string"}}},"required":["Approved","revisionRequests"],"additionalProperties":false}}),
             ),
         ],
@@ -132,7 +132,7 @@ async fn LoopWaitRestartsWithoutRepeatingConfirmedChildren() {
     .await
     .unwrap();
     for Iteration in 0..2 {
-        let Path = format!("refine/iterations/{Iteration}/gate");
+        let Path = format!("refine/Iterations/{Iteration}/gate");
         tokio::time::timeout(Duration::from_secs(15), async {
             loop {
                 let View = Fixture
@@ -230,7 +230,7 @@ async fn LoopRecoveryReusesChildrenAcrossBothDecisionCommitWindows() {
             }
         );
         assert_eq!(
-            Fixture.Probe.Calls.lock().await["refine/iterations/0/write"],
+            Fixture.Probe.Calls.lock().await["refine/Iterations/0/write"],
             1
         );
         sqlx::query("DROP TRIGGER injectDecisionWindow")

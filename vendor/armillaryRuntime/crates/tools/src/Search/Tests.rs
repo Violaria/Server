@@ -31,7 +31,7 @@ fn SearchPatternsModesContextLimitsAndUtf8() {
         .Search(
             &Call(
                 "Grep",
-                json!({"Pattern":"code","CaseInsensitive":true,"OutputMode":"count"}),
+                json!({"Pattern":"code","CaseInsensitive":true,"OutputMode":"Count"}),
             ),
             &Control,
         )
@@ -41,7 +41,7 @@ fn SearchPatternsModesContextLimitsAndUtf8() {
         .Search(
             &Call(
                 "Grep",
-                json!({"Pattern":"code","OutputMode":"filesWithMatches","Limit":1}),
+                json!({"Pattern":"code","OutputMode":"FilesWithMatches","Limit":1}),
             ),
             &Control,
         )
@@ -206,8 +206,8 @@ fn Paths(Result: &Value) -> Vec<String> {
 }
 fn Grep(Workspace: &Workspace, Arguments: Value) -> Value {
     let mut Arguments = Arguments;
-    Arguments["pattern"] = json!("needle");
-    Arguments["OutputMode"] = json!("filesWithMatches");
+    Arguments["Pattern"] = json!("needle");
+    Arguments["OutputMode"] = json!("FilesWithMatches");
     Workspace
         .Search(&Call("Grep", Arguments), &Control::default())
         .unwrap()

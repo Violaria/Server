@@ -21,8 +21,8 @@ async fn RealConnectFailureRefundsThenExplicitFallbackUsesSameNativePipeline() {
     drop(Listener);
     let (Url, Calls, Server) = Http().await;
     let Targets = vec![
-        ChatTarget(&Drivers, "Closed", Closed),
-        ChatTarget(&Drivers, "Working", Url),
+        ChatTarget(&Drivers, "closed", Closed),
+        ChatTarget(&Drivers, "working", Url),
     ];
     let mut Policy = Policy();
     Policy.Retry.MaxAttempts = 2;
@@ -135,7 +135,7 @@ async fn RealConnectFailureRefundsThenExplicitFallbackUsesSameNativePipeline() {
     let Saved = Store.GatewayAttempt(&First.AttemptId).await.unwrap();
     assert_eq!(Saved.DispatchEvidence, GatewayDispatchEvidence::NotSent);
     assert_eq!(Calls.Chat.load(Ordering::SeqCst), 0);
-    let Next = PrepareRoutedRetry(&Store, &Call, Request("connect-second"), "Working")
+    let Next = PrepareRoutedRetry(&Store, &Call, Request("connect-second"), "working")
         .await
         .unwrap();
     let Prepared = &Pool.Prepared["working"];
@@ -288,7 +288,7 @@ async fn Http429SettlesAsNotExecutedAndPersistsRetryAfterWithoutAnAutomaticSend(
     );
     assert!(
         Store
-            .GatewayHealth(&Target.InstancePolicy.Instance, Time())
+            .GatewayHealth(&Prepared.Target().Instance, Time())
             .await
             .unwrap()
             .CooldownUntilMs

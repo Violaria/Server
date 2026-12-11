@@ -69,7 +69,7 @@ async fn RefusalIsVisibleAndRetainsTheNativeResponse() {
                 .await
                 .iter()
                 .any(|(Kind, Value)| Kind == "Model.Text"
-                    && Value["text"] == "Request cannot be fulfilled.")
+                    && Value["Text"] == "Request cannot be fulfilled.")
         );
         let Payload = Fixture
             .Driver
@@ -89,7 +89,7 @@ async fn RefusalIsVisibleAndRetainsTheNativeResponse() {
 async fn CompleteNativeRequestIsSharedByRenderAndGenerationWithExplicitBudget() {
     let mut Fixture = Fixture::New().await;
     Fixture.Context.Snapshot.Binding.Parameters = json!({"stream":false,"max_completion_tokens":17,"min_p":0.03,"chat_template_kwargs":{"enable_thinking":false,"future":null},"documents":[{"text":"retained"}],"response_format":{"type":"json_object"},"structured_outputs":{"regex":"[a-z]+"},"future_extension":{"zero":0,"empty":[],"false":false},"logprobs":true});
-    Fixture.Context.Snapshot.Binding.Recipe.as_mut().unwrap().RequestOptions=Some(serde_json::from_value(json!({"headers":{"x-fixture":{"value":"exact"}},"query":[{"name":"tag","value":{"value":"a"}},{"name":"tag","value":{"value":"b"}}]})).unwrap());
+    Fixture.Context.Snapshot.Binding.Recipe.as_mut().unwrap().RequestOptions=Some(serde_json::from_value(json!({"Headers":{"x-fixture":{"Value":"exact"}},"Query":[{"Name":"tag","Value":{"Value":"a"}},{"Name":"tag","Value":{"Value":"b"}}]})).unwrap());
     let History = [TextMessage("User", "question")];
     let Recorder = Sink::default();
     let Check = Fixture
@@ -104,7 +104,7 @@ async fn CompleteNativeRequestIsSharedByRenderAndGenerationWithExplicitBudget() 
         .unwrap();
     assert_eq!(Measurement.ReservedOutputTokens, 17);
     assert_eq!(Measurement.InputTokens, 100);
-    assert_eq!(Measurement.Source, "vllmRender");
+    assert_eq!(Measurement.Source, "VllmRender");
     Fixture
         .Driver
         .InferMeasured(
@@ -149,7 +149,7 @@ async fn NativeResponseAndToolContinuationSurviveExactlyAndTamperingFails() {
         .unwrap();
     assert_eq!(Payload.Response.as_deref(), Some(Raw.as_str()));
     assert_eq!(Payload.Continuation["message"], Native);
-    let ToolResult:Message=serde_json::from_value(json!({"id":"t","role":"tool","blocks":[{"kind":"toolResult","toolResult":{"callId":"call1","name":"Read","isError":false,"artifacts":[],"content":{"text":"evidence"}}}]})).unwrap();
+    let ToolResult:Message=serde_json::from_value(json!({"Id":"t","Role":"Tool","Blocks":[{"Kind":"ToolResult","ToolResult":{"CallId":"call1","Name":"Read","IsError":false,"Artifacts":[],"Content":{"Text":"evidence"}}}]})).unwrap();
     let History = [Out.Message.clone(), ToolResult];
     Fixture
         .Driver
@@ -214,7 +214,7 @@ async fn StreamKeepsOrderUnknownFieldsReasoningAndToolFragments() {
             .lock()
             .await
             .iter()
-            .any(|(Key, Value)| Key == "Model.Reasoning" && Value["text"] == "thought")
+            .any(|(Key, Value)| Key == "Model.Reasoning" && Value["Text"] == "thought")
     );
 }
 
@@ -256,7 +256,7 @@ async fn RendererOverflowIsALabeledBoundAndBackendOutputClampingCannotFit() {
         .await
         .unwrap();
     assert!(!Measurement.Fits);
-    assert_eq!(Measurement.Source, "vllmRenderLowerBound");
+    assert_eq!(Measurement.Source, "VllmRenderLowerBound");
     assert_eq!(Measurement.InputTokens, 257);
     *Fixture.Backend.Render.lock().await = (
         200,

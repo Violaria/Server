@@ -33,8 +33,8 @@ pub(super) async fn CheckpointTransaction(
     let Call = CallTransaction(Transaction, &Attempt.CallId).await?;
     let Target = &Attempt.Decision.Target;
     let Origin = &Operation.Origin;
-    let (_, Binding) = ArmillaryCore::Gateway::TargetReference(&Target.Target);
-    if !matches!(Target.Target, GatewayTargetRef::Model(_))
+    let (_, Binding) = ArmillaryCore::Gateway::TargetVersion(&Target.Target);
+    if !matches!(Target.Target, GatewayTargetVersion::Model(_))
         || Origin.Instance != Target.Instance
         || Origin.Binding != *Binding
         || Origin.Driver != Target.Driver

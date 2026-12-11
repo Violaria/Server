@@ -6,33 +6,33 @@ use serde_json::{Value, json};
 use std::{path::Path, sync::Arc};
 
 fn Config(Root: &Path) -> HostConfig {
-    serde_json::from_value(json!({"DataDir":Root.join("data"),"Workspaces":{"work":Root},"researchEgress":{"lan":{"Mode":"direct"}},"readDescription":"Read configured text"})).unwrap()
+    serde_json::from_value(json!({"DataDir":Root.join("data"),"Workspaces":{"work":Root},"ResearchEgress":{"lan":{"Mode":"Direct"}},"ReadDescription":"Read configured text"})).unwrap()
 }
 fn Scope() -> Value {
     json!({"Id":"lan-scope","Revision":1,"PublicWeb":false,"AllowedOrigins":["http://127.0.0.1:9888"],"AllowedPorts":[9888],"EgressRef":"lan","MaxRedirects":0,"TimeoutMs":1000,"MaxWireBytes":4096,"MaxDecodedBytes":8192,"MaxTextBytes":1024})
 }
 fn Instance() -> Value {
-    json!({"Id":"search-local","Revision":1,"Provider":"searxng","Endpoint":"http://127.0.0.1:9888/search","Scope":{"Id":"lan-scope","Revision":1},"MaxConcurrency":2})
+    json!({"Id":"search-local","Revision":1,"Provider":"Searxng","Endpoint":"http://127.0.0.1:9888/search","Scope":{"Id":"lan-scope"},"MaxConcurrency":2})
 }
 fn SearchRecipe() -> Value {
-    json!({"Id":"Search","Revision":1,"Instance":{"Id":"search-local","Revision":1},"NativeParameters":{"Query":{"Language":"en","engines":"brave"}},"AllowedOverrides":["/query/pageno"],"AllowedDomains":[],"BlockedDomains":[],"MaxResults":10})
+    json!({"Id":"Search","Revision":1,"Instance":{"Id":"search-local"},"NativeParameters":{"Query":{"language":"en","engines":"brave"}},"AllowedOverrides":["/Query/pageno"],"AllowedDomains":[],"BlockedDomains":[],"MaxResults":10})
 }
 async fn Seed(Host: &Host) {
     for (Kind, Body) in [
         (
             "Instances",
-            json!({"Id":"brain-host","Revision":1,"Driver":"vLLM","Endpoint":"http://127.0.0.1:1","ResourceGroup":"test","MaxConcurrency":1,"Parameters":{"contextMeter":"Utf8Estimate"}}),
+            json!({"Id":"brain-host","Revision":1,"Driver":"vLLM","Endpoint":"http://127.0.0.1:1","ResourceGroup":"test","MaxConcurrency":1,"Parameters":{"ContextMeter":"Utf8Estimate"}}),
         ),
         (
             "Bindings",
-            json!({"Id":"brain","Revision":1,"Instance":{"Id":"brain-host","Revision":1},"ProviderModel":"Fixture","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}}),
+            json!({"Id":"brain","Revision":1,"Instance":{"Id":"brain-host"},"ProviderModel":"fixture","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}}),
         ),
         ("ResearchScopes", Scope()),
         ("SearchInstances", Instance()),
         ("SearchRecipes", SearchRecipe()),
         (
             "Recipes",
-            json!({"Id":"Agent","Revision":1,"ModelRoute":{"Id":"brain","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":[],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":20}}),
+            json!({"Id":"Agent","Revision":1,"ModelRoute":{"Id":"brain"},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":[],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":20}}),
         ),
     ] {
         if Kind == "Recipes" {
@@ -44,7 +44,7 @@ async fn Seed(Host: &Host) {
     }
     let mut Recipe = Host.Config("Recipes", "Agent", 1).await.unwrap();
     Recipe["Revision"] = json!(2);
-    Recipe["Research"] = json!({"Search":{"Web":{"Id":"Search","Revision":1}},"FetchScope":{"Id":"lan-scope","Revision":1},"Budget":{"MaxRequests":4,"MaxTotalBytes":16384}});
+    Recipe["Research"] = json!({"Search":{"Web":{"Id":"Search"}},"FetchScope":{"Id":"lan-scope"},"Budget":{"MaxRequests":4,"MaxTotalBytes":16384}});
     Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes", 1, Recipe)
         .await
         .unwrap();
@@ -105,14 +105,23 @@ async fn ResearchBindingsFreezeFullClosureAndLeaveHistoricalSessionsUnchanged() 
         Host.Store.SessionSnapshot(&Current.Id).await.unwrap(),
         Snapshot
     );
+    // A new Session resolves the search recipe to its newest revision.
     let Another = Session(&Host, 2).await;
+    let Newest = Host
+        .Store
+        .SessionSnapshot(&Another.Id)
+        .await
+        .unwrap()
+        .Research
+        .unwrap();
+    assert_eq!(Newest.Search["Web"].Recipe.Revision, 2);
     assert_eq!(
-        Host.Store
-            .SessionSnapshot(&Another.Id)
-            .await
-            .unwrap()
-            .Research,
-        Snapshot.Research
+        Newest.Search["Web"].Recipe.NativeParameters["Query"]["engines"],
+        "duckduckgo"
+    );
+    assert_eq!(
+        Newest.Search["Web"].Instance,
+        Resolved.Search["Web"].Instance
     );
     Host.Stop().await;
 }
@@ -285,7 +294,7 @@ async fn ResearchCatalogIsTypedHonestPrivateAndRegistryRejectsDuplicates() {
     assert_eq!(Value["EgressRefs"], json!(["lan"]));
     assert_eq!(Value["Providers"].as_array().unwrap().len(), 2);
     assert!(!Value.to_string().contains("127.0.0.1"));
-    assert!(Host.Meta().Features.contains(&"researchProviders".into()));
+    assert!(Host.Meta().Features.contains(&"ResearchProviders".into()));
     Host.Stop().await;
     drop(Host);
     let Duplicate =

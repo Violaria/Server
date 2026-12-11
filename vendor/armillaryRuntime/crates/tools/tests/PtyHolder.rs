@@ -429,7 +429,7 @@ async fn OversizedAndTruncatedFramesAreRejectedBeforeInput() {
     Holder.Until(|View| View.State != PtyState::Running).await;
     assert_eq!(
         std::fs::read_to_string(Holder.Root.path().join("work/received")).unwrap(),
-        "Accepted"
+        "accepted"
     );
 }
 
@@ -702,7 +702,7 @@ async fn SupervisorStartsOnlyItsOwnHolderForTheNamedJob() {
             json!({"Kind":"Error","Code":Code}),
             "{Body}"
         );
-        assert!(!Root.join("job").exists());
+        assert!(!Root.join("Job").exists());
         assert!(!Root.join("other").exists());
     }
     assert_eq!(
@@ -710,8 +710,8 @@ async fn SupervisorStartsOnlyItsOwnHolderForTheNamedJob() {
         json!({"Kind":"Ready"})
     );
     let Identity: PtyIdentity =
-        serde_json::from_slice(&std::fs::read(Root.join("job/identity.json")).unwrap()).unwrap();
-    let Client = PtyClient::New(&Root.join("job"), Identity);
+        serde_json::from_slice(&std::fs::read(Root.join("Job/identity.json")).unwrap()).unwrap();
+    let Client = PtyClient::New(&Root.join("Job"), Identity);
     let View = Client.Request(Read("0", 0)).await.unwrap();
     assert_eq!(View.State, PtyState::Running);
     // A second launch of the same Job never replaces the live holder.

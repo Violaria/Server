@@ -135,14 +135,14 @@ mod Tests {
     async fn AHostWithoutStoredSettingsAnswersTheInitialOnesAndStoresVersionByVersion() {
         let Dir = tempfile::tempdir().unwrap();
         assert_eq!(Read(Dir.path()).await.unwrap(), Initial());
-        let First = Publish(Dir.path(), &Update(0, &["dragon", "hotAirBalloon"]))
+        let First = Publish(Dir.path(), &Update(0, &["Dragon", "HotAirBalloon"]))
             .await
             .unwrap();
         assert_eq!(
             (First.Version, First.MaxObjects, First.EmptyPercent),
             (1, 1, 45)
         );
-        assert_eq!(First.Without, ["dragon", "hotAirBalloon"]);
+        assert_eq!(First.Without, ["Dragon", "HotAirBalloon"]);
         assert_eq!(Read(Dir.path()).await.unwrap(), First);
         assert!(!Dir.path().join(PendingName).exists());
         let Second = Publish(Dir.path(), &Update(1, &[])).await.unwrap();
@@ -152,10 +152,10 @@ mod Tests {
     #[tokio::test]
     async fn AWriterWithAnOlderVersionIsToldTheCurrentOneAndStoresNothing() {
         let Dir = tempfile::tempdir().unwrap();
-        let Stored = Publish(Dir.path(), &Update(0, &["owl"])).await.unwrap();
+        let Stored = Publish(Dir.path(), &Update(0, &["Owl"])).await.unwrap();
         let Error = Publish(Dir.path(), &Update(0, &[])).await.unwrap_err();
         assert_eq!(Error.Code, "Stage.Conflict");
-        assert_eq!(Error.Params["currentVersion"], 1);
+        assert_eq!(Error.Params["CurrentVersion"], 1);
         assert_eq!(Read(Dir.path()).await.unwrap(), Stored);
     }
 
@@ -166,11 +166,11 @@ mod Tests {
         Objects.MaxObjects = 3;
         let mut Percent = Update(0, &[]);
         Percent.EmptyPercent = 101;
-        let Long = "a".repeat(MaxNameLength + 1);
+        let Long = "A".repeat(MaxNameLength + 1);
         for Refused in [
             Update(0, &["hot air balloon"]),
-            Update(0, &["Owl"]),
-            Update(0, &["owl", "owl"]),
+            Update(0, &["owl"]),
+            Update(0, &["Owl", "Owl"]),
             Update(0, &[Long.as_str()]),
             Objects,
             Percent,
@@ -183,18 +183,18 @@ mod Tests {
         assert_eq!(Read(Dir.path()).await.unwrap(), Initial());
         // A name the Host has never heard of is stored: which names are figures is a fact of a client.
         assert_eq!(
-            Publish(Dir.path(), &Update(0, &["phoenix"]))
+            Publish(Dir.path(), &Update(0, &["Phoenix"]))
                 .await
                 .unwrap()
                 .Without,
-            ["phoenix"]
+            ["Phoenix"]
         );
     }
 
     #[tokio::test]
     async fn AStopBeforeTheRenameLeavesTheStoredVersion() {
         let Dir = tempfile::tempdir().unwrap();
-        let Stored = Publish(Dir.path(), &Update(0, &["owl"])).await.unwrap();
+        let Stored = Publish(Dir.path(), &Update(0, &["Owl"])).await.unwrap();
         std::fs::write(Dir.path().join(PendingName), b"{\"Version\":").unwrap();
         assert_eq!(Read(Dir.path()).await.unwrap(), Stored);
         assert_eq!(

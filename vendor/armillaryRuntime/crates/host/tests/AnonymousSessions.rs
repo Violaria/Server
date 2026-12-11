@@ -26,20 +26,20 @@ type Offered = Arc<Mutex<Vec<Vec<String>>>>;
 /// Input `read` asks for Read; after a tool result the model answers.
 async fn Chat(Offered: Offered, Json(Body): Json<Value>) -> impl IntoResponse {
     Offered.lock().unwrap().push(
-        Body["Tools"]
+        Body["tools"]
             .as_array()
             .into_iter()
             .flatten()
-            .filter_map(|Tool| Tool["function"]["Name"].as_str().map(str::to_owned))
+            .filter_map(|Tool| Tool["function"]["name"].as_str().map(str::to_owned))
             .collect(),
     );
-    let Last = Body["Messages"].as_array().unwrap().last().unwrap().clone();
-    let (Delta, Finish) = match Last["Content"].as_str() {
+    let Last = Body["messages"].as_array().unwrap().last().unwrap().clone();
+    let (Delta, Finish) = match Last["content"].as_str() {
         Some("Read") => (
             json!({"tool_calls":[{"index":0,"id":"Read-a","type":"function","function":{"name":"Read","arguments":"{\"Path\":\"input.txt\"}"}}]}),
             "tool_calls",
         ),
-        _ => (json!({"Content":"secret answer"}), "Stop"),
+        _ => (json!({"content":"secret answer"}), "stop"),
     };
     (
         [(header::CONTENT_TYPE, "text/event-stream")],
@@ -53,8 +53,8 @@ async fn Chat(Offered: Offered, Json(Body): Json<Value>) -> impl IntoResponse {
 
 async fn Open(Dir: &std::path::Path, Endpoint: &str) -> Arc<Host> {
     let Config: HostConfig = serde_json::from_value(json!({
-        "DataDir":Dir.join("data"),"Workspaces":{"work":Dir},"readDescription":"Read text",
-        "sessionCron":{"Descriptions":{"CronCreate":"Create","CronList":"List","CronDelete":"delete"}}
+        "DataDir":Dir.join("data"),"Workspaces":{"work":Dir},"ReadDescription":"Read text",
+        "SessionCron":{"Descriptions":{"CronCreate":"Create","CronList":"List","CronDelete":"delete"}}
     }))
     .unwrap();
     let Host = Host::Open(Config, ArmillaryHost::HostExtensions::default())
@@ -63,15 +63,15 @@ async fn Open(Dir: &std::path::Path, Endpoint: &str) -> Arc<Host> {
     for (Kind, Body) in [
         (
             "Instances",
-            json!({"Id":"local","Revision":1,"Driver":"vLLM","Endpoint":Endpoint,"ResourceGroup":"g","MaxConcurrency":4,"Parameters":{"contextMeter":"Utf8Estimate"}}),
+            json!({"Id":"local","Revision":1,"Driver":"vLLM","Endpoint":Endpoint,"ResourceGroup":"g","MaxConcurrency":4,"Parameters":{"ContextMeter":"Utf8Estimate"}}),
         ),
         (
             "Bindings",
-            json!({"Id":"brain","Revision":1,"Instance":{"Id":"local","Revision":1},"ProviderModel":"Fixture","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}}),
+            json!({"Id":"brain","Revision":1,"Instance":{"Id":"local"},"ProviderModel":"fixture","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}}),
         ),
         (
             "Recipes",
-            json!({"Id":"Agent","Revision":1,"ModelRoute":{"Id":"brain","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Read","CronCreate","CronList","CronDelete"],"RequireApproval":["CronCreate","CronDelete"]},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":20}}),
+            json!({"Id":"Agent","Revision":1,"ModelRoute":{"Id":"brain"},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Read","CronCreate","CronList","CronDelete"],"RequireApproval":["CronCreate","CronDelete"]},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":20}}),
         ),
     ] {
         // A reopened Host already has them.

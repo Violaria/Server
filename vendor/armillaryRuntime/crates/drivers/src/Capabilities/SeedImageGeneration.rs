@@ -167,7 +167,7 @@ impl CapabilityDriver for SeedImages {
         Ok(Some(CostBound {
             Quantities: Counts(Request.References.len(), OutputTier(Width, Height)?)
                 .into_iter()
-                .map(|(Metric, N)| ((Metric, "image".into()), N))
+                .map(|(Metric, N)| ((Metric, "Image".into()), N))
                 .collect(),
             ..Default::default()
         }))
@@ -285,9 +285,9 @@ mod Tests {
     #[test]
     fn ReferenceEditsReserveTheImageAndItsPixelTier() {
         let Got = Counts(1, OutputTier(2048, 2048).unwrap());
-        assert_eq!(Got["imageInput"], 1);
-        assert_eq!(Got["imageOutputMedium"], 1);
-        assert_eq!(Got["imageOutputLarge"], 0);
+        assert_eq!(Got["ImageInput"], 1);
+        assert_eq!(Got["ImageOutputMedium"], 1);
+        assert_eq!(Got["ImageOutputLarge"], 0);
         assert!(OutputTier(512, 512).is_err());
     }
 }

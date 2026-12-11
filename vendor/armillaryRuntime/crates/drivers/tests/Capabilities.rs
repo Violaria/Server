@@ -11,10 +11,10 @@ fn Resolved(
     Parameters: serde_json::Value,
 ) -> ResolvedCapability {
     serde_json::from_value(json!({
-        "capability":{"id":Capability,"revision":1,"version":"1.0.0","inputSchema":{"type":"object"},"outputSchema":{"type":"object"},"parametersSchema":{"type":"object"},"streaming":false,"sideEffect":"none"},
-        "binding":{"id":"b","revision":1,"capability":{"id":Capability,"revision":1},"instance":{"id":"i","revision":1},"model":"fixture","parameters":Parameters,"timeoutSeconds":5,"maxInputBytes":65536,"maxOutputBytes":65536},
-        "instance":{"id":"i","revision":1,"driver":Driver,"endpoint":Endpoint,"resourceGroup":"g","maxConcurrency":1,"parameters":{}},
-        "driverDigest":"d"
+        "Capability":{"Id":Capability,"Revision":1,"Version":"1.0.0","InputSchema":{"type":"object"},"OutputSchema":{"type":"object"},"ParametersSchema":{"type":"object"},"Streaming":false,"SideEffect":"None"},
+        "Binding":{"Id":"b","Revision":1,"Capability":{"Id":Capability},"Instance":{"Id":"i"},"Model":"fixture","Parameters":Parameters,"TimeoutSeconds":5,"MaxInputBytes":65536,"MaxOutputBytes":65536},
+        "Instance":{"Id":"i","Revision":1,"Driver":Driver,"Endpoint":Endpoint,"ResourceGroup":"g","MaxConcurrency":1,"Parameters":{}},
+        "DriverDigest":"d"
     }))
     .unwrap()
 }
@@ -42,13 +42,13 @@ fn EachCapabilityProviderOwnsItsEndpointBodyAndParameters() {
             "Confluence"
         ]
     );
-    let Texts = json!({"texts":["a","b"]});
-    let Ranking = json!({"query":"q","documents":["a","b"],"topN":1});
+    let Texts = json!({"Texts":["a","b"]});
+    let Ranking = json!({"Query":"q","Documents":["a","b"],"TopN":1});
     let Openai = Resolved(
         "OpenAI-Embeddings",
         "Text.Embedding",
         "http://127.0.0.1:1",
-        json!({"dimensions":8}),
+        json!({"Dimensions":8}),
     );
     let Ollama = Resolved(
         "Ollama-Embeddings",
@@ -91,7 +91,7 @@ fn EachCapabilityProviderOwnsItsEndpointBodyAndParameters() {
         "Cohere-Rerank",
         "Text.Rerank",
         "http://127.0.0.1:1/v1",
-        json!({"dimensions":8}),
+        json!({"Dimensions":8}),
     );
     assert_eq!(
         Find("Cohere-Rerank")
@@ -105,7 +105,7 @@ fn EachCapabilityProviderOwnsItsEndpointBodyAndParameters() {
         let Manifest = Driver.Manifest();
         let Properties = &Manifest.InstanceParametersSchema.unwrap()["properties"];
         assert_eq!(
-            Properties.get("keepAliveSeconds").is_some(),
+            Properties.get("KeepAliveSeconds").is_some(),
             Manifest.Id == "Ollama-Embeddings"
         );
     }

@@ -78,6 +78,7 @@ mod SessionRemoval;
 mod StoredSessionSettings;
 pub use StoredSessionSettings::InitialSettings;
 mod Sessions;
+pub mod SnapshotReferences;
 mod TransactionSteps;
 pub use Runs::RunAdmission;
 use Runs::*;
@@ -203,10 +204,28 @@ pub(crate) fn IdempotencyRequired() -> Fault {
 
 /// The version of the schema a new store receives.
 const Baseline: i64 = 36;
+/// One schema step: a script, or a rewrite of stored documents in Rust.
+enum SchemaStep {
+    Script(&'static str),
+    /// Step 39; with `true`, step 40, which keeps the recorded revision where
+    /// a reference of a pre-ID snapshot names another.
+    SnapshotReferences(bool),
+}
 /// Schema steps after the baseline, in order. Each changes the schema left by
-/// the step before it. A script holds definitions only: the transaction and
+/// the step before it. A step holds definitions only: the transaction and
 /// the version belong to `Migrate`.
-const Migrations: &[(i64, &str)] = &[];
+const Migrations: &[(i64, SchemaStep)] = &[
+    (
+        37,
+        SchemaStep::Script(include_str!("../schema/37-ProviderDrivers.sql")),
+    ),
+    (
+        38,
+        SchemaStep::Script(include_str!("../schema/38-SnapshotBindingDrivers.sql")),
+    ),
+    (39, SchemaStep::SnapshotReferences(false)),
+    (40, SchemaStep::SnapshotReferences(true)),
+];
 /// The oldest schema a backup may hold.
 pub(crate) const OldestSchema: u64 = Baseline as u64;
 pub const SchemaVersion: u64 = match Migrations.last() {
@@ -273,11 +292,15 @@ async fn Migrate(Pool: &SqlitePool) -> Result<()> {
         ));
     }
     if Observed < Baseline {
-        return Err(Incompatible("Database predates the baseline schema", Observed));
+        return Err(Incompatible(
+            "Database predates the baseline schema",
+            Observed,
+        ));
     }
     // Versions only grow, so the unlocked read can skip an applied step but
     // never justify applying one.
-    for &(Step, Script) in Migrations.iter().filter(|(Step, ..)| *Step > Observed) {
+    for (Step, Change) in Migrations.iter().filter(|(Step, ..)| *Step > Observed) {
+        let Step = *Step;
         let Fail = |Error: sqlx::Error| Database(Error).Param("Migration", Step);
         let mut Transaction = BeginImmediate(Pool).await.map_err(Fail)?;
         let Version: i64 = sqlx::query_scalar("PRAGMA user_version")
@@ -288,10 +311,19 @@ async fn Migrate(Pool: &SqlitePool) -> Result<()> {
             Transaction.rollback().await.map_err(Fail)?;
             continue;
         }
-        sqlx::raw_sql(Script)
-            .execute(&mut *Transaction)
-            .await
-            .map_err(Fail)?;
+        match Change {
+            SchemaStep::Script(Script) => {
+                sqlx::raw_sql(Script)
+                    .execute(&mut *Transaction)
+                    .await
+                    .map_err(Fail)?;
+            }
+            SchemaStep::SnapshotReferences(KeepRecorded) => {
+                SnapshotReferences::Migrate(&mut Transaction, Step, *KeepRecorded)
+                    .await
+                    .map_err(Fail)?;
+            }
+        }
         sqlx::raw_sql(&format!("PRAGMA user_version={Step}"))
             .execute(&mut *Transaction)
             .await

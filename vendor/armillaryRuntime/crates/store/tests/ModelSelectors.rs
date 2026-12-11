@@ -8,10 +8,10 @@ async fn SelectorModelInstanceAndRenderedPromptSurviveNewRevisionsAndReopen() {
     let Dir = tempfile::tempdir().unwrap();
     let Store = Store::Open(Dir.path()).await.unwrap();
     let Instance = json!({"Id":"local","Revision":1,"Driver":"Fixture","Endpoint":"http://127.0.0.1:1","ResourceGroup":"gpu","MaxConcurrency":1,"Parameters":{}});
-    let Model = json!({"Id":"selector","Revision":1,"Instance":{"Id":"local","Revision":1},"ProviderModel":"judge","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}});
+    let Model = json!({"Id":"selector","Revision":1,"Instance":{"Id":"local"},"ProviderModel":"judge","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}});
     let mut Source = Model.clone();
     Source["Id"] = json!("brain");
-    Source["Recipe"] = json!({"Version":"1","Profile":"Candidates","CandidateSelection":{"Kind":"Model","Binding":{"Id":"selector","Revision":1},"Prompt":{"Id":"judge","Revision":1,"Language":"en"}}});
+    Source["Recipe"] = json!({"Version":"1","Profile":"Candidates","CandidateSelection":{"Kind":"Model","Binding":{"Id":"selector"},"Prompt":{"Id":"judge","Language":"en"}}});
     let Prompt = json!({"Id":"judge","Revision":1,"Variants":{"en":"Evaluate candidates in {{workspaceId}}.","zh-CN":"依据证据选择。"},"Variables":["workspaceId"]});
     for (Kind, Value) in [
         ("Instances", Instance),
@@ -20,30 +20,33 @@ async fn SelectorModelInstanceAndRenderedPromptSurviveNewRevisionsAndReopen() {
         ("Bindings", Source),
         (
             "Recipes",
-            json!({"Id":"Agent","Revision":1,"ModelBinding":{"Id":"brain","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":[],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":30}}),
+            json!({"Id":"Agent","Revision":1,"ModelBinding":{"Id":"brain"},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":[],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":30}}),
         ),
     ] {
         Store.PublishConfig(Kind, 0, Value).await.unwrap();
     }
     let Values = BTreeMap::from([("workspaceId".into(), "local-workspace".into())]);
-    let mut Snapshot = Store
-        .Resolve(
-            &VersionRef {
-                Id: "Agent".into(),
-                Revision: 1,
-            },
-            &Values,
-        )
-        .await
-        .unwrap();
-    assert!(
-        Selectors::Validate(&Snapshot).is_err(),
-        "unfrozen selectors are rejected"
-    );
-    Store
-        .PinModelSelectors(&mut Snapshot, &Values)
-        .await
-        .unwrap();
+    // A Session resolves each configuration ID once and records the revision.
+    let (mut Snapshot, Revisions) = ArmillaryStore::References::Resolving(BTreeMap::new(), async {
+        let mut Snapshot = Store
+            .Resolve(
+                &VersionRef {
+                    Id: "Agent".into(),
+                    Revision: 1,
+                },
+                &Values,
+            )
+            .await?;
+        assert!(
+            Selectors::Validate(&Snapshot).is_err(),
+            "unfrozen selectors are rejected"
+        );
+        Store.PinModelSelectors(&mut Snapshot, &Values).await?;
+        Ok(Snapshot)
+    })
+    .await
+    .unwrap();
+    Snapshot.ConfigurationRevisions = Some(Revisions.clone());
     let Saved = Snapshot.ModelSelectors.clone();
     assert_eq!(
         Saved.as_ref().unwrap()["brain@1"].Prompt.Content,
@@ -71,10 +74,13 @@ async fn SelectorModelInstanceAndRenderedPromptSurviveNewRevisionsAndReopen() {
     let Restored = Store.SessionSnapshot("Session").await.unwrap();
     assert_eq!(Restored.ModelSelectors, Saved);
     Selectors::Validate(&Restored).unwrap();
-    Store
-        .PinModelSelectors(&mut Snapshot, &Values)
-        .await
-        .unwrap();
+    // Pinning again with the recorded revisions reproduces the same selectors.
+    ArmillaryStore::References::Resolving(
+        Revisions,
+        Store.PinModelSelectors(&mut Snapshot, &Values),
+    )
+    .await
+    .unwrap();
     assert_eq!(
         Snapshot.ModelSelectors, Saved,
         "exact revisions never become newest revisions"

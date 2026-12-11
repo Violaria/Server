@@ -32,12 +32,12 @@ impl NodeExecutor for Container {
         let Kind = if self.0 { "Foreach" } else { "Subflow" };
         let mut Config = json!({"type":"object","properties":{"Workflow":{"type":"string","minLength":1,"maxLength":64}},"required":["Workflow"],"additionalProperties":false});
         if self.0 {
-            Config["properties"]["maxItems"] =
+            Config["properties"]["MaxItems"] =
                 json!({"type":"integer","minimum":1,"maximum":LimitWorkflowCollectionItems});
             Config["required"]
                 .as_array_mut()
                 .unwrap()
-                .push(json!("maxItems"));
+                .push(json!("MaxItems"));
         }
         NodeSpec {
             Kind: Kind.into(),
@@ -67,7 +67,7 @@ impl NodeExecutor for Container {
                 MaxItems: Config["MaxItems"]
                     .as_u64()
                     .filter(|Number| (1..=LimitWorkflowCollectionItems).contains(Number))
-                    .ok_or_else(|| Fault::New("Workflow.Config", "maxItems must be 1..16"))?,
+                    .ok_or_else(|| Fault::New("Workflow.Config", "MaxItems must be 1..16"))?,
             }
         } else {
             Composition::Subflow { Workflow }

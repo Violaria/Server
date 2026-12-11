@@ -15,6 +15,7 @@ async fn Bindings(
     Run: &str,
 ) -> Result<(
     String,
+    String,
     Vec<(MemoryArchiveDefinition, MemoryCollectionPolicy)>,
 )> {
     let Row = sqlx::query("SELECT r.Snapshot,s.WorkspaceId,s.Anonymous FROM Runs r JOIN Sessions s ON s.Id=r.SessionId WHERE r.Id=? AND s.Id=?")
@@ -22,7 +23,7 @@ async fn Bindings(
     let Workspace: String = Row.get("WorkspaceId");
     // An anonymous Session's transcript is never captured.
     if Row.get::<bool, _>("Anonymous") {
-        return Ok((Workspace, Vec::new()));
+        return Ok((Workspace, String::new(), Vec::new()));
     }
     let Snapshot: SessionSnapshot = Decode(Row.get("Snapshot"))?;
     MemoryCapture::ValidatePolicy(&Snapshot, Some(&Workspace), None)?;
@@ -35,7 +36,7 @@ async fn Bindings(
             ));
         }
     }
-    Ok((Workspace, Out))
+    Ok((Workspace, Snapshot.Recipe.Id, Out))
 }
 
 pub(super) async fn Enqueue(
@@ -67,13 +68,14 @@ pub(super) async fn MessageTransaction(
     if !matches!(Message.Role.as_str(), "User" | "Assistant") {
         return Ok(());
     }
-    let (Workspace, Bindings) = Bindings(Transaction, Session, Run).await?;
+    let (Workspace, Agent, Bindings) = Bindings(Transaction, Session, Run).await?;
     for (Archive, Policy) in Bindings {
         if !Policy.VisibleMessages || (Message.Role == "Assistant" && !Policy.AssistantText) {
             continue;
         }
         for Index in 0..Message.Blocks.len() {
-            if let Some(Input) = MemoryCapture::MessageSource(Session, Run, Message, Index) {
+            if let Some(mut Input) = MemoryCapture::MessageSource(Session, Run, Message, Index) {
+                Input.Provenance.Agent = Some(Agent.clone());
                 Enqueue(Transaction, &Archive, &Policy, &Workspace, &Input).await?;
             }
         }
@@ -89,10 +91,11 @@ pub(super) async fn ToolTransaction(
     Call: &ToolCall,
     Result: &ToolResult,
 ) -> Result<()> {
-    let (Workspace, Bindings) = Bindings(Transaction, Session, Run).await?;
+    let (Workspace, Agent, Bindings) = Bindings(Transaction, Session, Run).await?;
     for (Archive, Policy) in Bindings {
         if Policy.ToolResults {
-            let Input = MemoryCapture::ToolSource(Session, Run, Call, Result)?;
+            let mut Input = MemoryCapture::ToolSource(Session, Run, Call, Result)?;
+            Input.Provenance.Agent = Some(Agent.clone());
             Enqueue(Transaction, &Archive, &Policy, &Workspace, &Input).await?;
         }
     }
@@ -120,6 +123,7 @@ fn View(Row: &SqliteRow) -> Result<MemoryCaptureView> {
     })
 }
 
+/// The original a capture pins, with the provenance the capture recorded.
 async fn PinnedInput(
     Transaction: &mut Transaction<'_, Sqlite>,
     Row: &SqliteRow,
@@ -155,19 +159,24 @@ async fn PinnedInput(
         let Block = Provenance
             .BlockIndex
             .ok_or_else(|| MemoryArchiveAccess::Invalid("Pinned message has no block index"))?;
-        return MemoryCapture::MessageSource(Session, Run, &Message, Block as usize).ok_or_else(
-            || MemoryArchiveAccess::Invalid("Pinned message block is not visible text"),
-        );
+        let mut Input = MemoryCapture::MessageSource(Session, Run, &Message, Block as usize)
+            .ok_or_else(|| {
+                MemoryArchiveAccess::Invalid("Pinned message block is not visible text")
+            })?;
+        Input.Provenance.Agent = Provenance.Agent;
+        return Ok(Input);
     }
     let CallId: String = Row.get("CallId");
     let Result = sqlx::query("SELECT c.Intent,c.Result FROM Calls c JOIN Runs r ON r.Id=c.RunId WHERE c.RunId=? AND c.CallId=? AND r.SessionId=?")
         .bind(Run).bind(CallId).bind(Session).fetch_one(&mut **Transaction).await.map_err(Database)?;
-    MemoryCapture::ToolSource(
+    let mut Input = MemoryCapture::ToolSource(
         Session,
         Run,
         &Decode(Result.get("Intent"))?,
         &Decode(Result.get::<String, _>("Result").as_str())?,
-    )
+    )?;
+    Input.Provenance.Agent = Provenance.Agent;
+    Ok(Input)
 }
 
 impl Store {

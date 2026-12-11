@@ -14,9 +14,9 @@ async fn Chat(
     Json(Body): Json<Value>,
 ) -> impl axum::response::IntoResponse {
     Backend.Requests.lock().await.push(Body.clone());
-    let Last = Body["Messages"].as_array().unwrap().last().unwrap();
-    let Text = Last["Content"].as_str().unwrap_or("");
-    let Calls = if Last["Role"] == "User" && Text == "save" {
+    let Last = Body["messages"].as_array().unwrap().last().unwrap();
+    let Text = Last["content"].as_str().unwrap_or("");
+    let Calls = if Last["role"] == "user" && Text == "save" {
         vec![
             (
                 "Index",
@@ -29,7 +29,7 @@ async fn Chat(
                 json!({"Memory":"Project","Path":"preferences.md","ExpectedRevision":0,"Content":"Clock color is celadon."}),
             ),
         ]
-    } else if Last["Role"] == "User" && Text == "recall" {
+    } else if Last["role"] == "user" && Text == "recall" {
         vec![(
             "Read",
             "MemoryRead",
@@ -39,12 +39,12 @@ async fn Chat(
         vec![]
     };
     let Delta = if Calls.is_empty() {
-        json!({"Content":"Done"})
+        json!({"content":"Done"})
     } else {
-        json!({"tool_calls":Calls.iter().enumerate().map(|(Index,(Id,Name,Args))|json!({"Index":Index,"Id":Id,"type":"function","function":{"Name":Name,"Arguments":Args.to_string()}})).collect::<Vec<_>>()})
+        json!({"tool_calls":Calls.iter().enumerate().map(|(Index,(Id,Name,Args))|json!({"index":Index,"id":Id,"type":"function","function":{"name":Name,"arguments":Args.to_string()}})).collect::<Vec<_>>()})
     };
     let Finish = if Calls.is_empty() {
-        "Stop"
+        "stop"
     } else {
         "tool_calls"
     };
@@ -87,18 +87,18 @@ impl Fixture {
             .await
             .unwrap()
         });
-        let Config:HostConfig=serde_json::from_value(json!({"DataDir":Dir.path().join("data"),"Workspaces":{"work":Dir.path()},"readDescription":"Read file","toolDescriptions":{"MemoryRead":"Read an explicitly bound Markdown memory document.","MemoryWrite":"Conditionally save a memory document."}})).unwrap();
+        let Config:HostConfig=serde_json::from_value(json!({"DataDir":Dir.path().join("data"),"Workspaces":{"work":Dir.path()},"ReadDescription":"Read file","ToolDescriptions":{"MemoryRead":"Read an explicitly bound Markdown memory document.","MemoryWrite":"Conditionally save a memory document."}})).unwrap();
         let Host = Host::Open(Config, ArmillaryHost::HostExtensions::default())
             .await
             .unwrap();
         for (Kind, Body) in [
             (
                 "Instances",
-                json!({"Id":"local","Revision":1,"Driver":"vLLM","Endpoint":Endpoint,"ResourceGroup":"g","MaxConcurrency":2,"Parameters":{"contextMeter":"Utf8Estimate"}}),
+                json!({"Id":"local","Revision":1,"Driver":"vLLM","Endpoint":Endpoint,"ResourceGroup":"g","MaxConcurrency":2,"Parameters":{"ContextMeter":"Utf8Estimate"}}),
             ),
             (
                 "Bindings",
-                json!({"Id":"brain","Revision":1,"Instance":{"Id":"local","Revision":1},"ProviderModel":"Fixture","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}}),
+                json!({"Id":"brain","Revision":1,"Instance":{"Id":"local"},"ProviderModel":"fixture","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}}),
             ),
             (
                 "MemorySpaces",
@@ -110,7 +110,7 @@ impl Fixture {
             ),
             (
                 "Recipes",
-                json!({"Id":"Agent","Revision":1,"ModelRoute":{"Id":"brain","Revision":1},"Prompts":{"System":{"Mode":"None"},"Memory":{"Mode":"Reference","Reference":{"Id":"memory","Revision":1}}},"Memory":{"Bindings":{"Project":{"Space":{"Id":"notes","Revision":1},"Writable":true}},"IndexMaxLines":200,"IndexMaxBytes":25000},"Permissions":{"AllowedTools":["MemoryRead","MemoryWrite"],"RequireApproval":if Approval{vec!["MemoryWrite"]}else{vec![]}},"Budget":{"MaxTurns":4,"MaxOutputTokens":2048,"TimeoutSeconds":20}}),
+                json!({"Id":"Agent","Revision":1,"ModelRoute":{"Id":"brain"},"Prompts":{"System":{"Mode":"None"},"Memory":{"Mode":"Reference","Reference":{"Id":"memory"}}},"Memory":{"Bindings":{"Project":{"Space":{"Id":"notes"},"Writable":true}},"IndexMaxLines":200,"IndexMaxBytes":25000},"Permissions":{"AllowedTools":["MemoryRead","MemoryWrite"],"RequireApproval":if Approval{vec!["MemoryWrite"]}else{vec![]}},"Budget":{"MaxTurns":4,"MaxOutputTokens":2048,"TimeoutSeconds":20}}),
             ),
         ] {
             if Kind == "Recipes" {
@@ -214,22 +214,22 @@ async fn NewSessionLoadsPersistedIndexAndReadsTopicWithoutOldChat() {
     let Body = Requests
         .iter()
         .find(|Request| {
-            Request["Messages"].as_array().unwrap().last().unwrap()["Content"] == "recall"
+            Request["messages"].as_array().unwrap().last().unwrap()["content"] == "recall"
         })
         .unwrap();
     assert!(
-        Body["Messages"][0]["Content"]
+        Body["messages"][0]["content"]
             .as_str()
             .unwrap()
             .contains("External memory behavior")
     );
     let Loaded: Value =
-        serde_json::from_str(Body["Messages"][1]["Content"].as_str().unwrap()).unwrap();
+        serde_json::from_str(Body["messages"][1]["content"].as_str().unwrap()).unwrap();
     assert_eq!(
         Loaded["MemoryContext"],
         json!({"SessionId":RecallSession,"Indexes":Recalled["MemoryContext"]["Indexes"]})
     );
-    assert_eq!(Body["Messages"].as_array().unwrap().len(), 3);
+    assert_eq!(Body["messages"].as_array().unwrap().len(), 3);
     assert!(Recalled["Messages"].to_string().contains("celadon"));
     let Results: Vec<_> = Recalled["Messages"]
         .as_array()
@@ -268,27 +268,27 @@ async fn SecondRunRepeatsTheFirstRequestBeforeItsRecallFrame() {
     let Requests = Fixture.Backend.Requests.lock().await;
     assert_eq!(Requests.len(), 2);
     let Frame = |Body: &Value| {
-        Body["Messages"]
+        Body["messages"]
             .as_array()
             .unwrap()
             .iter()
             .position(|Message| {
-                Message["Content"]
+                Message["content"]
                     .as_str()
-                    .is_some_and(|Text| Text.starts_with("{\"memoryContext\""))
+                    .is_some_and(|Text| Text.starts_with("{\"MemoryContext\""))
             })
             .unwrap()
     };
     let (First, Second) = (&Requests[0], &Requests[1]);
     let (At, Later) = (Frame(First), Frame(Second));
     // Each Run's frame goes right before its first message; the earlier Run keeps its place.
-    assert_eq!(First["Messages"][At + 1]["Content"], "first question");
-    assert_eq!(Second["Messages"][Later + 1]["Content"], "second question");
-    assert_eq!(Second["Messages"][At]["Content"], "first question");
-    assert_eq!(First["Messages"][At], Second["Messages"][Later]);
+    assert_eq!(First["messages"][At + 1]["content"], "first question");
+    assert_eq!(Second["messages"][Later + 1]["content"], "second question");
+    assert_eq!(Second["messages"][At]["content"], "first question");
+    assert_eq!(First["messages"][At], Second["messages"][Later]);
     let Cut = |Body: &Value, End: usize| {
         let mut Body = Body.clone();
-        Body["Messages"] = json!(Body["Messages"].as_array().unwrap()[..End].to_vec());
+        Body["messages"] = json!(Body["messages"].as_array().unwrap()[..End].to_vec());
         serde_json::to_vec(&Body).unwrap()
     };
     assert_eq!(Cut(First, At), Cut(Second, At));

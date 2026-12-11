@@ -206,22 +206,16 @@ impl Research {
             let Search = Resolved.Search.get(Alias).ok_or_else(|| {
                 Fault::New("Research.Binding", "Pinned search binding is missing")
             })?;
-            // A reference by ID, as a configuration holds it, matches every revision.
-            if Search.Recipe.Id != Reference.Id
-                || (Reference.Resolved() && Search.Recipe.Revision != Reference.Revision)
-            {
+            if Search.Recipe.Id != Reference.Id {
                 return Err(Fault::New(
                     "Research.Binding",
-                    "Pinned search recipe revision does not match",
+                    "Pinned search recipe does not match",
                 ));
             }
             self.ValidateSearch(Search)?;
         }
         match (&Binding.FetchScope, &Resolved.FetchScope) {
-            (Some(Reference), Some(Scope))
-                if Reference.Id == Scope.Id
-                    && (!Reference.Resolved() || Reference.Revision == Scope.Revision) =>
-            {
+            (Some(Reference), Some(Scope)) if Reference.Id == Scope.Id => {
                 self.ValidateScope(Scope)?
             }
             (None, None) => {}

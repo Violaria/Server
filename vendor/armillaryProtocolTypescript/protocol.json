@@ -67,14 +67,10 @@
     },
     "ConfigRef": {
       "type": "object",
-      "description": "A reference from one configuration to another by ID. The Host resolves it to the newest revision when a Session is created and freezes that revision in the Session snapshot, where `Revision` is present. A configuration is stored without `Revision`; one given on publication is removed.",
+      "description": "A reference from one configuration to another by ID. It has no revision: the Host resolves the ID to its newest revision when a Session is created and records that revision in the Session snapshot's `ConfigurationRevisions` and in the configuration the snapshot embeds. A reference that carries `Revision` is refused.",
       "properties": {
         "Id": {
           "type": "string"
-        },
-        "Revision": {
-          "type": "integer",
-          "minimum": 1
         }
       },
       "required": [
@@ -318,11 +314,6 @@
           "minimum": 100000,
           "maximum": 9007199254740991,
           "description": "Automatic compaction window of this model when the user sets none; absent means auto: 400,000 tokens for windows of 1,000,000 or more, otherwise the model window."
-        },
-        "Driver": {
-          "type": "string",
-          "minLength": 1,
-          "description": "Driver that serves this binding on its instance; it must declare the instance driver's family. Absent: the instance driver."
         }
       },
       "required": [
@@ -430,7 +421,7 @@
       "type": "object",
       "properties": {
         "Reference": {
-          "$ref": "#/$defs/PromptRef"
+          "$ref": "#/$defs/PromptVersionRef"
         },
         "Content": {
           "type": "string"
@@ -3642,11 +3633,6 @@
           "type": "integer",
           "minimum": 1024,
           "maximum": 16777216
-        },
-        "Driver": {
-          "type": "string",
-          "minLength": 1,
-          "description": "Driver that serves this binding on its instance; it must declare the instance driver's family. Absent: the instance driver."
         }
       },
       "required": [
@@ -4553,7 +4539,7 @@
           "maximum": 9007199254740991
         },
         "Recipe": {
-          "$ref": "#/$defs/VersionRef"
+          "$ref": "#/$defs/ConfigRef"
         },
         "WorkspaceId": {
           "type": "string",
@@ -5838,7 +5824,7 @@
           "maxLength": 65536
         },
         "Prompt": {
-          "$ref": "#/$defs/PromptRef"
+          "$ref": "#/$defs/PromptVersionRef"
         },
         "PromptDigest": {
           "type": "string",
@@ -8455,6 +8441,12 @@
           "minimum": 0,
           "maximum": 1023
         },
+        "Agent": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "description": "The Recipe of the Agent whose conversation the original belongs to."
+        },
         "Execution": {
           "$ref": "#/$defs/MemoryExecutionScope"
         },
@@ -9403,6 +9395,25 @@
       ],
       "additionalProperties": false
     },
+    "MemoryEmbeddingVersion": {
+      "description": "The embedding model a built memory index generation used, at its exact revision.",
+      "type": "object",
+      "properties": {
+        "Binding": {
+          "$ref": "#/$defs/VersionRef"
+        },
+        "Dimensions": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8192
+        }
+      },
+      "required": [
+        "Binding",
+        "Dimensions"
+      ],
+      "additionalProperties": false
+    },
     "MemoryIndexConfiguration": {
       "type": "object",
       "properties": {
@@ -9510,7 +9521,7 @@
           "maxLength": 128
         },
         "Embedding": {
-          "$ref": "#/$defs/MemoryEmbeddingConfiguration"
+          "$ref": "#/$defs/MemoryEmbeddingVersion"
         }
       },
       "required": [
@@ -9791,6 +9802,12 @@
         },
         "Actor": {
           "$ref": "#/$defs/MemorySourceActor"
+        },
+        "Agent": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "description": "The Recipe of the Agent whose conversation the original belongs to."
         },
         "Kind": {
           "$ref": "#/$defs/MemorySourceKind"
@@ -12002,7 +12019,7 @@
       "type": "object",
       "properties": {
         "Target": {
-          "$ref": "#/$defs/GatewayTargetRef"
+          "$ref": "#/$defs/GatewayTargetVersion"
         },
         "Instance": {
           "$ref": "#/$defs/VersionRef"
@@ -13695,6 +13712,81 @@
         },
         "Reference": {
           "$ref": "#/$defs/ConfigRef"
+        }
+      },
+      "required": [
+        "Kind",
+        "Reference"
+      ],
+      "additionalProperties": false
+    },
+    "GatewayTargetVersion": {
+      "description": "A gateway target with the exact revisions an attempt used: the frozen form of GatewayTargetRef.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/GatewayModelTargetVersion"
+        },
+        {
+          "$ref": "#/$defs/GatewayCapabilityTargetVersion"
+        },
+        {
+          "$ref": "#/$defs/GatewayInstanceTargetVersion"
+        }
+      ]
+    },
+    "GatewayModelTargetVersion": {
+      "type": "object",
+      "properties": {
+        "Kind": {
+          "type": "string",
+          "enum": [
+            "Model"
+          ]
+        },
+        "Reference": {
+          "$ref": "#/$defs/VersionRef"
+        }
+      },
+      "required": [
+        "Kind",
+        "Reference"
+      ],
+      "additionalProperties": false
+    },
+    "GatewayCapabilityTargetVersion": {
+      "type": "object",
+      "properties": {
+        "Kind": {
+          "type": "string",
+          "enum": [
+            "Capability"
+          ]
+        },
+        "Reference": {
+          "$ref": "#/$defs/VersionRef"
+        },
+        "Capability": {
+          "$ref": "#/$defs/VersionRef"
+        }
+      },
+      "required": [
+        "Kind",
+        "Reference",
+        "Capability"
+      ],
+      "additionalProperties": false
+    },
+    "GatewayInstanceTargetVersion": {
+      "type": "object",
+      "properties": {
+        "Kind": {
+          "type": "string",
+          "enum": [
+            "Instance"
+          ]
+        },
+        "Reference": {
+          "$ref": "#/$defs/VersionRef"
         }
       },
       "required": [
@@ -20743,6 +20835,93 @@
       ],
       "additionalProperties": false
     },
+    "HookLanguage": {
+      "type": "string",
+      "enum": [
+        "Python",
+        "Shell"
+      ]
+    },
+    "HookScript": {
+      "type": "object",
+      "properties": {
+        "Language": {
+          "$ref": "#/$defs/HookLanguage"
+        },
+        "Source": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16384
+        }
+      },
+      "required": [
+        "Language",
+        "Source"
+      ],
+      "additionalProperties": false
+    },
+    "HookDefinition": {
+      "type": "object",
+      "description": "A hook published as configuration. Its script reads one HookInput on standard input and prints nothing or one HookOutput. Without `Tools` it applies to every tool, without `Workspaces` to every Workspace.",
+      "properties": {
+        "Id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "Revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "Enabled": {
+          "type": "boolean"
+        },
+        "Event": {
+          "$ref": "#/$defs/HookEvent"
+        },
+        "Tools": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "minItems": 1,
+          "maxItems": 64
+        },
+        "Workspaces": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "minItems": 1,
+          "maxItems": 128
+        },
+        "Script": {
+          "$ref": "#/$defs/HookScript"
+        },
+        "ReadsWorkspace": {
+          "type": "boolean"
+        },
+        "TimeoutSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 300
+        }
+      },
+      "required": [
+        "Id",
+        "Revision",
+        "Enabled",
+        "Event",
+        "Script",
+        "ReadsWorkspace",
+        "TimeoutSeconds"
+      ],
+      "additionalProperties": false
+    },
     "HookView": {
       "type": "object",
       "properties": {
@@ -20793,14 +20972,13 @@
       },
       "required": [
         "Hook",
-        "Plugin",
         "Version",
         "Event",
-        "Workspaces",
         "ReadsWorkspace",
         "TimeoutSeconds"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "description": "A hook the Host runs. `Plugin` names the local plugin that registers it, absent for a published HookDefinition; without `Workspaces` the hook applies to every Workspace."
     },
     "HookList": {
       "type": "object",
@@ -21009,6 +21187,25 @@
         "Id": {
           "type": "string"
         },
+        "Language": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+        }
+      },
+      "required": [
+        "Id"
+      ],
+      "additionalProperties": false,
+      "description": "A prompt reference by ID, with the language to use. Like ConfigRef it has no revision."
+    },
+    "PromptVersionRef": {
+      "type": "object",
+      "description": "The exact prompt revision a snapshot embeds or an execution used, with the language rendered.",
+      "properties": {
+        "Id": {
+          "type": "string"
+        },
         "Revision": {
           "type": "integer",
           "minimum": 1
@@ -21020,10 +21217,10 @@
         }
       },
       "required": [
-        "Id"
+        "Id",
+        "Revision"
       ],
-      "additionalProperties": false,
-      "description": "A prompt reference by ID, with the language to use. `Revision` follows ConfigRef."
+      "additionalProperties": false
     },
     "LocalOwnerActor": {
       "type": "object",

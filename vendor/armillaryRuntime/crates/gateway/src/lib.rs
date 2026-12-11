@@ -191,7 +191,11 @@ async fn PrepareSelected(
 
 pub enum RouteSelector<'a> {
     Name(&'a str),
+    /// An exact route revision.
     Revision(&'a VersionRef),
+    /// A route a configuration names by ID, at the revision the current
+    /// resolution uses.
+    Reference(&'a ConfigRef),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -209,17 +213,26 @@ pub struct ResolvedRoute {
 
 async fn Versioned(
     Store: &dyn GatewayConfigurationStore,
-    Reference: &VersionRef,
+    Id: &str,
+    Exact: Option<&VersionRef>,
 ) -> Result<GatewayRoute> {
     // Current disablement overrides an old consumer revision; it never redirects it.
-    let Latest = Store.GatewayRouteNamed(&Reference.Id).await?;
+    let Latest = Store.GatewayRouteNamed(Id).await?;
     if !Latest.Enabled {
         return Err(Fault::New(
             "Gateway.RouteDisabled",
             "Route is currently disabled",
         ));
     }
-    match Store.GatewayConfiguration(Kinds::Routes, Reference).await? {
+    let Configuration = match Exact {
+        Some(Reference) => Store.GatewayConfiguration(Kinds::Routes, Reference).await?,
+        None => {
+            Store
+                .ResolvedGatewayConfiguration(Kinds::Routes, &ConfigRef { Id: Id.into() })
+                .await?
+        }
+    };
+    match Configuration {
         GatewayConfiguration::Routes(Config) => Ok(Config.Value),
         _ => Err(Invalid("Expected route configuration")),
     }
@@ -235,7 +248,10 @@ pub async fn ResolveRoute(
     let (Route, Source) = if let Some(Explicit) = Explicit {
         let Route = match Explicit {
             RouteSelector::Name(Name) => Store.GatewayRouteNamed(Name).await?,
-            RouteSelector::Revision(Reference) => Versioned(Store, Reference).await?,
+            RouteSelector::Revision(Reference) => {
+                Versioned(Store, &Reference.Id, Some(Reference)).await?
+            }
+            RouteSelector::Reference(Reference) => Versioned(Store, &Reference.Id, None).await?,
         };
         (Route, ResolutionSource::Explicit)
     } else if let Some(Binding) = Store.GatewayConsumer(Consumer).await? {
@@ -246,11 +262,14 @@ pub async fn ResolveRoute(
             ));
         }
         (
-            Versioned(Store, &Binding.Route).await?,
+            Versioned(Store, &Binding.Route.Id, None).await?,
             ResolutionSource::Consumer,
         )
     } else if let Some(Default) = Default {
-        (Versioned(Store, Default).await?, ResolutionSource::Default)
+        (
+            Versioned(Store, &Default.Id, Some(Default)).await?,
+            ResolutionSource::Default,
+        )
     } else {
         return Err(Fault::New(
             "Gateway.RouteUnknown",

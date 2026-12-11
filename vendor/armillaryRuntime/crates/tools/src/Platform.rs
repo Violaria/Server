@@ -138,7 +138,7 @@ mod Tests {
             assert!(Openat2Refused(Errno));
             let Fault = WorkspaceUnopened(Errno);
             assert_eq!(Fault.Code, "Platform.Unsupported");
-            assert_eq!(Fault.Params["feature"], "Files");
+            assert_eq!(Fault.Params["Feature"], "Files");
         }
         for Errno in [Errno::ACCESS, Errno::NOENT, Errno::LOOP, Errno::XDEV] {
             assert!(!Openat2Refused(Errno));

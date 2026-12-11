@@ -13,7 +13,7 @@ fn Snapshot() -> SessionSnapshot {
         .AgentDefinitions
         .as_mut()
         .unwrap()
-        .get_mut("Research")
+        .get_mut("research")
         .unwrap()
         .Definition
         .Tools
@@ -60,7 +60,7 @@ async fn Seed(Snapshot: &SessionSnapshot) -> (tempfile::TempDir, Store, AgentAcc
         )
         .await
         .unwrap();
-    let Request = serde_json::from_value(json!({"Agent":"Research","Input":"Do the task","Origin":{"Kind":"Host"},"Budget":{"MaxTurns":8,"MaxOutputTokens":4096,"MaxTokensPerTurn":2048,"TimeoutSeconds":300},"ContextMode":"Empty","Mode":"Background"})).unwrap();
+    let Request = serde_json::from_value(json!({"Agent":"research","Input":"Do the task","Origin":{"Kind":"Host"},"Budget":{"MaxTurns":8,"MaxOutputTokens":4096,"MaxTokensPerTurn":2048,"TimeoutSeconds":300},"ContextMode":"Empty","Mode":"Background"})).unwrap();
     let Accepted = Store.AcceptAgent("s", "start", &Request).await.unwrap();
     Store
         .ClaimAgentExecution("s", &Accepted.AgentId, &Accepted.ExecutionId)
@@ -683,7 +683,7 @@ async fn SharedModelLoopUsesPrivateJournalAndReusesCommittedCompletion() {
         .AgentExecution("s", &Acceptance.AgentId, &Acceptance.ExecutionId)
         .await
         .unwrap();
-    let Child = ArmillaryCore::Agents::ChildSnapshot(&Snapshot, "Research", &View.Budget).unwrap();
+    let Child = ArmillaryCore::Agents::ChildSnapshot(&Snapshot, "research", &View.Budget).unwrap();
     // run_id is intentionally absent: the private loop must not create or transition a main Run.
     let Context = SessionContext {
         WorktreeId: None,
@@ -842,7 +842,7 @@ async fn HooksRefuseAnAgentsCallAndGiveItAnotherTurn() {
         SessionId: "s".into(),
         RunId: String::new(),
         WorkspaceId: "w".into(),
-        Snapshot: ArmillaryCore::Agents::ChildSnapshot(&Snapshot, "Research", &View.Budget)
+        Snapshot: ArmillaryCore::Agents::ChildSnapshot(&Snapshot, "research", &View.Budget)
             .unwrap(),
         Control,
     };
@@ -944,9 +944,9 @@ async fn PrivateCaptureCollectsOnlyResultsOfToolsDeclaringCapture() {
         .AgentDefinitions
         .as_mut()
         .unwrap()
-        .get_mut("Research")
+        .get_mut("research")
         .unwrap();
-    Role.Definition.SourceMemory=Some(serde_json::from_value(json!({"Bindings":{"Role":{"Archive":{"Id":"role","Revision":1},"Policy":{"Revision":1,"VisibleMessages":true,"AssistantText":false,"ToolResults":true,"MaxRecordBytes":65536}}}})).unwrap());
+    Role.Definition.SourceMemory=Some(serde_json::from_value(json!({"Bindings":{"role":{"Archive":{"Id":"role","Revision":1},"Policy":{"Revision":1,"VisibleMessages":true,"AssistantText":false,"ToolResults":true,"MaxRecordBytes":65536}}}})).unwrap());
     Role.MemoryArchives = Some(std::collections::BTreeMap::from([(
         "role".into(),
         RoleArchive(),
@@ -1087,7 +1087,7 @@ async fn DelegatedDispatchFollowsWhatTheToolDeclares() {
 fn Compacting() -> SessionSnapshot {
     let mut Value = serde_json::to_value(Snapshot()).unwrap();
     Value["Recipe"]["Prompts"]["Compact"] =
-        json!({"Mode":"Reference","Reference":{"Id":"Summary","Revision":1}});
+        json!({"Mode":"Reference","Reference":{"Id":"Summary"}});
     Value["Recipe"]["Compaction"] = json!({"KeepRecentRounds":1,"MaxSummaryTokens":256,"Automatic":{"HeadroomTokens":1024,"MaxAttemptsPerRun":2,"MaxConsecutiveFailures":2}});
     Value["Prompts"]["Compact"] = json!({"Reference":{"Id":"Summary","Revision":1},"Sha256":ArmillaryCore::Digest(b"Summarize"),"Content":"Summarize","Variables":{}});
     serde_json::from_value(Value).unwrap()
@@ -1279,7 +1279,7 @@ async fn AgentLoopCompactsAtItsTriggerAndContinuesFromTheSummary() {
         .AgentExecution("s", &Acceptance.AgentId, &Acceptance.ExecutionId)
         .await
         .unwrap();
-    let Child = ArmillaryCore::Agents::ChildSnapshot(&Snapshot, "Research", &View.Budget).unwrap();
+    let Child = ArmillaryCore::Agents::ChildSnapshot(&Snapshot, "research", &View.Budget).unwrap();
     assert!(Child.Prompts.contains_key("Compact"));
     let Context = SessionContext {
         WorktreeId: None,
@@ -1327,7 +1327,7 @@ async fn ParkedAgentFencesTheOldWorkerAndKeepsTheOriginalDeadlineAndDecision() {
             RunId: String::new(),
             WorkspaceId: "w".into(),
             WorktreeId: None,
-            Snapshot: ArmillaryCore::Agents::ChildSnapshot(&Snap, "Research", &Original.Budget)
+            Snapshot: ArmillaryCore::Agents::ChildSnapshot(&Snap, "research", &Original.Budget)
                 .unwrap(),
             Control: std::sync::Arc::new(Control::default()),
             ModelTools: Default::default(),

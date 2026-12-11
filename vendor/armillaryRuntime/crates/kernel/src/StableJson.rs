@@ -359,17 +359,17 @@ mod Tests {
     #[test]
     fn PersistedToolRequestsRetainPreIndexBytes() {
         let Call = ArmillaryProtocol::ToolCall {
-            Id: "Call".into(),
+            Id: "call".into(),
             Name: "Write".into(),
             Arguments: serde_json::from_str(r#"{"z":2,"a":1}"#).unwrap(),
         };
-        let Legacy = br#"{"id":"call","name":"Write","arguments":{"a":1,"z":2}}"#;
+        let Legacy = br#"{"Id":"call","Name":"Write","Arguments":{"a":1,"z":2}}"#;
         assert_eq!(ToVec(&Call).unwrap(), Legacy);
         assert_eq!(Digest(&Call), crate::HashBytes(Legacy));
         let Value = serde_json::to_value(&Call).unwrap();
         assert_eq!(
             ToString(&Value).unwrap(),
-            r#"{"arguments":{"a":1,"z":2},"id":"call","name":"Write"}"#
+            r#"{"Arguments":{"a":1,"z":2},"Id":"call","Name":"Write"}"#
         );
     }
 }

@@ -226,7 +226,7 @@ impl Workers {
         let mut Launch = match (&Entry.Sandbox, &self.Launcher) {
             (Some(Plan), Some(Launcher)) => {
                 let Program = Entry.Config.Sandboxed();
-                Isolation::Command(&Program, Plan, Launcher, &self.Digests, Workspace)?
+                Isolation::Command(&Program, Plan, Launcher, &self.Digests, Some(Workspace))?
             }
             (Some(_), None) => {
                 return Err(Fault::New(

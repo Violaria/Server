@@ -92,7 +92,7 @@ async fn Child(Path: &Path, Phase: &str) {
         .AgentDefinitions
         .as_mut()
         .unwrap()
-        .get_mut("Research")
+        .get_mut("research")
         .unwrap()
         .Definition
         .Tools = vec!["Write".into()];
@@ -100,9 +100,9 @@ async fn Child(Path: &Path, Phase: &str) {
         .AgentDefinitions
         .as_mut()
         .unwrap()
-        .get_mut("Research")
+        .get_mut("research")
         .unwrap();
-    Role.Definition.SourceMemory=Some(serde_json::from_value(json!({"Bindings":{"Role":{"Archive":{"Id":"role","Revision":1},"Policy":{"Revision":1,"VisibleMessages":true,"AssistantText":false,"ToolResults":true,"MaxRecordBytes":65536}}}})).unwrap());
+    Role.Definition.SourceMemory=Some(serde_json::from_value(json!({"Bindings":{"role":{"Archive":{"Id":"role","Revision":1},"Policy":{"Revision":1,"VisibleMessages":true,"AssistantText":false,"ToolResults":true,"MaxRecordBytes":65536}}}})).unwrap());
     Role.MemoryArchives = Some(BTreeMap::from([("role".into(), RoleArchive())]));
     Store
         .CreateSession(
@@ -113,7 +113,7 @@ async fn Child(Path: &Path, Phase: &str) {
         )
         .await
         .unwrap();
-    let Request=serde_json::from_value(json!({"Agent":"Research","Input":"write proof","Origin":{"Kind":"Host"},"Budget":{"MaxTurns":8,"MaxOutputTokens":4096,"MaxTokensPerTurn":512,"TimeoutSeconds":300},"ContextMode":"Empty","Mode":"Background"})).unwrap();
+    let Request=serde_json::from_value(json!({"Agent":"research","Input":"write proof","Origin":{"Kind":"Host"},"Budget":{"MaxTurns":8,"MaxOutputTokens":4096,"MaxTokensPerTurn":512,"TimeoutSeconds":300},"ContextMode":"Empty","Mode":"Background"})).unwrap();
     let Acceptance = Store.AcceptAgent("s", "start", &Request).await.unwrap();
     Store
         .ClaimAgentExecution("s", &Acceptance.AgentId, &Acceptance.ExecutionId)
@@ -152,7 +152,7 @@ async fn Child(Path: &Path, Phase: &str) {
     let Call = ToolCall {
         Id: "write".into(),
         Name: "Write".into(),
-        Arguments: json!({"Path":"proof.txt","ExpectedVersion":"missing","Content":"one durable filesystem effect 星"}),
+        Arguments: json!({"Path":"proof.txt","ExpectedVersion":"Missing","Content":"one durable filesystem effect 星"}),
     };
     let mut Message = TextMessage("Assistant", "");
     Message.Blocks[0] = ContentBlock {
@@ -266,7 +266,7 @@ async fn EffectExitChild() {
 }
 #[tokio::test]
 async fn ActualAgentEffectExitRequiresReconciliationOrReusesConfirmedResult() {
-    for Phase in ["intent", "Dispatch", "result"] {
+    for Phase in ["intent", "dispatch", "result"] {
         let Dir = tempfile::tempdir().unwrap();
         let Status = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "EffectExitChild", "--nocapture"])

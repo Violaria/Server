@@ -73,7 +73,7 @@ async fn ANoticeReachesItsRunAtTheNextToolRoundOnce() {
         Delivered[0]["Summary"]
             .as_str()
             .unwrap()
-            .contains("finished")
+            .contains("Finished")
     );
     assert!(
         Store

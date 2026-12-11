@@ -191,7 +191,7 @@ fn WithSelector() -> SessionContext {
     let Reference =
         json!({"Id":Context.Snapshot.Instance.Id,"Revision":Context.Snapshot.Instance.Revision});
     let Route: GatewayRouteSnapshot = serde_json::from_value(json!({
-        "Route":{"Id":"Select","Revision":1,"Enabled":true,"Aliases":[],"Strategy":"Priority","Policy":{"Id":"local","Revision":1},
+        "Route":{"Id":"Select","Revision":1,"Enabled":true,"Aliases":[],"Strategy":"Priority","Policy":{"Id":"local"},
             "Requirements":{"Capabilities":["Chat"],"Profiles":[],"ContinuationFormats":[]},
             "Candidates":[{"Id":"selector","Target":{"Kind":"Model","Reference":Selector},"Weight":1,"Priority":0}]},
         "Policy":{"Id":"local","Revision":1,"Retry":{"MaxAttempts":1,"AllowFallback":false},"MaxQueueMs":1000,"MaxQueued":16},
@@ -212,7 +212,7 @@ fn WithSelector() -> SessionContext {
                 Instance: Context.Snapshot.Instance.clone(),
             },
             Prompt: PromptSnapshot {
-                Reference: ArmillaryProtocol::PromptRef {
+                Reference: ArmillaryProtocol::PromptVersionRef {
                     Language: None,
                     Id: "judge".into(),
                     Revision: 1,
@@ -286,8 +286,8 @@ fn SelectorAnswerMustNameAnExistingCandidateAndNeverBecomeToolAuthority() {
     );
     for Text in [
         "candidate-0",
-        r#"{"candidateId":"missing"}"#,
-        r#"{"candidateId":"candidate-1","tools":["Exec"]}"#,
+        r#"{"CandidateId":"missing"}"#,
+        r#"{"CandidateId":"candidate-1","Tools":["Exec"]}"#,
     ] {
         let Output = ModelOutput {
             Message: TextMessage("Assistant", Text),
@@ -296,7 +296,7 @@ fn SelectorAnswerMustNameAnExistingCandidateAndNeverBecomeToolAuthority() {
         assert!(Selectors::SelectedId(&Output, &Result).is_err());
     }
     let Output = ModelOutput {
-        Message: TextMessage("Assistant", r#"{"candidateId":"candidate-1"}"#),
+        Message: TextMessage("Assistant", r#"{"CandidateId":"candidate-1"}"#),
         OutputTokens: 1,
     };
     assert_eq!(

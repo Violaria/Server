@@ -113,7 +113,11 @@ async fn ClearAcceptedModel(
         SpaceId: Row.get("SpaceId"),
         JobId: Id.clone(),
     });
-    let Call = CapabilityCallId(&Owner, &format!("query:{Id}:{Stage}"));
+    // The Host names the call's operation with the lowercase stage.
+    let Call = CapabilityCallId(
+        &Owner,
+        &format!("query:{Id}:{}", Stage.to_ascii_lowercase()),
+    );
     let Accepted: bool =
         sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM GatewayResponses WHERE AttemptId=?)")
             .bind(format!("{Call}:1"))
@@ -413,7 +417,10 @@ impl Store {
             Matches,
             Truncated: Ranking.Truncated || Available > Work.Request.Plan.ResultLimit as usize,
             IndexVersion: Work.Generation.Snapshot.map(|Snapshot| Snapshot.Version),
-            Rerank: Work.Request.Plan.Rerank.clone(),
+            Rerank: Work.Reranker.as_ref().map(|Reranker| VersionRef {
+                Id: Reranker.Binding.Id.clone(),
+                Revision: Reranker.Binding.Revision,
+            }),
             DiscardedCandidates: Some(Discarded),
         };
         ValidateDocument("MemoryQueryReceipt", &json!(Receipt)).map_err(Invalid)?;

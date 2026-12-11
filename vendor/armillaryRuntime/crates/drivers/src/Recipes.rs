@@ -90,10 +90,10 @@ pub fn ValidateBinding(
     Binding: &ModelBinding,
 ) -> Result<()> {
     ValidateInstance(Manifest, Instance)?;
-    if Binding.Instance.Id != Instance.Id || Binding.Instance.Revision != Instance.Revision {
+    if Binding.Instance.Id != Instance.Id {
         return Err(Fault(
             "RecipeIdentity",
-            "Recipe instance differs from its resolved revision",
+            "Recipe instance differs from the resolved instance",
         ));
     }
     let Some(Recipe) = &Binding.Recipe else {

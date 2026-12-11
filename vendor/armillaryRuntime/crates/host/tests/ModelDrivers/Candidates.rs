@@ -16,7 +16,13 @@ pub(super) async fn SetupSelector(
     Turns: u64,
     Tokens: u64,
 ) -> (tempfile::TempDir, Arc<Host>, Arc<Evidence>, String) {
-    SetupInner(json!({"Kind":"Model","Binding":{"Id":"judge","Revision":1},"Prompt":{"Id":"judge","Revision":1}}), Turns, Tokens, Some(Answer)).await
+    SetupInner(
+        json!({"Kind":"Model","Binding":{"Id":"judge"},"Prompt":{"Id":"judge"}}),
+        Turns,
+        Tokens,
+        Some(Answer),
+    )
+    .await
 }
 async fn SetupInner(
     Policy: Value,
@@ -27,7 +33,7 @@ async fn SetupInner(
     let Dir = tempfile::tempdir().unwrap();
     std::fs::write(Dir.path().join("evidence.txt"), "selected source").unwrap();
     std::fs::write(Dir.path().join("unselected.txt"), "must never be read").unwrap();
-    let Config: HostConfig = serde_json::from_value(json!({"DataDir":Dir.path().join("data"),"Workspaces":{"w":Dir.path()},"readDescription":"Read text.","toolDescriptions":{"AgentStart":"Delegate."},"Jobs":{"workflowDescription":"Run workflow.","MaxConcurrent":2,"MaxActivePerSession":4,"Descriptions":{"StartJob":"Submit.","GetJob":"Inspect.","CancelJob":"Cancel."}}})).unwrap();
+    let Config: HostConfig = serde_json::from_value(json!({"DataDir":Dir.path().join("data"),"Workspaces":{"w":Dir.path()},"ReadDescription":"Read text.","ToolDescriptions":{"AgentStart":"Delegate."},"Jobs":{"WorkflowDescription":"Run workflow.","MaxConcurrent":2,"MaxActivePerSession":4,"Descriptions":{"StartJob":"Submit.","GetJob":"Inspect.","CancelJob":"Cancel."}}})).unwrap();
     let Evidence = Arc::new(Evidence::default());
     let Host = Host::Open(Config, Extensions(&Evidence)).await.unwrap();
     *Evidence.Responses.lock().await = Some(Arc::new(ArmillaryCore::Native::NativeResponses::New(
@@ -36,7 +42,7 @@ async fn SetupInner(
     Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Instances",0,json!({"Id":"main","Revision":1,"Driver":"fixtureMain","Endpoint":"http://127.0.0.1:1","ResourceGroup":"shared","MaxConcurrency":1,"Parameters":{}})).await.unwrap();
     if let Some(Answer) = Answer {
         Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Instances",0,json!({"Id":"judge","Revision":1,"Driver":"fixtureChild","Endpoint":"http://127.0.0.1:1","ResourceGroup":"shared","MaxConcurrency":1,"Parameters":{}})).await.unwrap();
-        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Bindings",0,json!({"Id":"judge","Revision":1,"Instance":{"Id":"judge","Revision":1},"ProviderModel":"judge","ContextTokens":32768,"MaxOutputTokens":16,"Capabilities":["Chat"],"Parameters":{"Answer":Answer},"Recipe":{"Version":"1","Profile":"Agent"}})).await.unwrap();
+        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Bindings",0,json!({"Id":"judge","Revision":1,"Instance":{"Id":"judge"},"ProviderModel":"judge","ContextTokens":32768,"MaxOutputTokens":16,"Capabilities":["Chat"],"Parameters":{"Answer":Answer},"Recipe":{"Version":"1","Profile":"Agent"}})).await.unwrap();
         Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Prompts",0,json!({"Id":"judge","Revision":1,"Content":"External selector instructions.","Variables":[]})).await.unwrap();
     }
     let ModelRecipe = if Policy.is_null() {
@@ -44,19 +50,16 @@ async fn SetupInner(
     } else {
         json!({"Version":"1","Profile":"Candidates","CandidateSelection":Policy})
     };
-    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Bindings",0,json!({"Id":"main","Revision":1,"Instance":{"Id":"main","Revision":1},"ProviderModel":"main","ContextTokens":32768,"MaxOutputTokens":128,"Capabilities":["Chat"],"Parameters":{},"Recipe":ModelRecipe})).await.unwrap();
+    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Bindings",0,json!({"Id":"main","Revision":1,"Instance":{"Id":"main"},"ProviderModel":"main","ContextTokens":32768,"MaxOutputTokens":128,"Capabilities":["Chat"],"Parameters":{},"Recipe":ModelRecipe})).await.unwrap();
     crate::ModelRoutes::Single(&Host.Store, "main", 1).await;
-    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Agents",0,json!({"Id":"helper","Revision":1,"ModelRoute":{"Id":"main","Revision":1},"Prompt":{"Mode":"None"},"Tools":["Read"],"Delegates":[],"Budget":{"MaxTurns":Turns,"MaxOutputTokens":Tokens,"MaxTokensPerTurn":128,"TimeoutSeconds":30}})).await.unwrap();
+    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Agents",0,json!({"Id":"helper","Revision":1,"ModelRoute":{"Id":"main"},"Prompt":{"Mode":"None"},"Tools":["Read"],"Delegates":[],"Budget":{"MaxTurns":Turns,"MaxOutputTokens":Tokens,"MaxTokensPerTurn":128,"TimeoutSeconds":30}})).await.unwrap();
     Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Workflows",0,json!({"Id":"flow","Revision":1,"InputSchema":{"type":"object"},"OutputSchema":{},"Nodes":[{"Id":"Review","Kind":"Agent","Config":{"Model":"reviewer","Tools":["Read"],"MaxTurns":Turns,"MaxOutputTokens":Tokens.min(128),"MaxTokensPerTurn":32},"Input":"Read evidence.","DependsOn":[],"TimeoutSeconds":30,"MaxAttempts":if Policy.is_null(){2}else{1}}],"Output":{"$Step":"Review","Pointer":""},"MaxConcurrent":1,"TimeoutSeconds":60})).await.unwrap();
-    let mut ModelRoutes =
-        vec![json!({"ModelBinding":{"Id":"main","Revision":1},"Route":{"Id":"main","Revision":1}})];
+    let mut ModelRoutes = vec![json!({"ModelBinding":{"Id":"main"},"Route":{"Id":"main"}})];
     if Answer.is_some() {
         crate::ModelRoutes::Single(&Host.Store, "judge", 1).await;
-        ModelRoutes.push(
-            json!({"ModelBinding":{"Id":"judge","Revision":1},"Route":{"Id":"judge","Revision":1}}),
-        );
+        ModelRoutes.push(json!({"ModelBinding":{"Id":"judge"},"Route":{"Id":"judge"}}));
     }
-    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes",0,json!({"Id":"r","Revision":1,"ModelRoute":{"Id":"main","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Read","AgentStart","StartJob","GetJob","CancelJob"],"RequireApproval":["StartJob"]},"Budget":{"MaxTurns":Turns,"MaxOutputTokens":Tokens,"TimeoutSeconds":30},"ModelRoutes":ModelRoutes,"ModelBindings":{"reviewer":{"Id":"main","Revision":1}},"WorkflowBindings":{"flow":{"Id":"flow","Revision":1}},"Agents":{"Bindings":{"helper":{"Id":"helper","Revision":1}},"MaxAgents":4,"MaxActiveExecutions":2,"MaxDepth":2,"MaxExecutions":8,"MaxInboxMessages":8,"MaxInboxBytes":16384,"MaxTranscriptBytes":65536}})).await.unwrap();
+    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes",0,json!({"Id":"r","Revision":1,"ModelRoute":{"Id":"main"},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Read","AgentStart","StartJob","GetJob","CancelJob"],"RequireApproval":["StartJob"]},"Budget":{"MaxTurns":Turns,"MaxOutputTokens":Tokens,"TimeoutSeconds":30},"ModelRoutes":ModelRoutes,"ModelBindings":{"reviewer":{"Id":"main"}},"WorkflowBindings":{"flow":{"Id":"flow"}},"Agents":{"Bindings":{"helper":{"Id":"helper"}},"MaxAgents":4,"MaxActiveExecutions":2,"MaxDepth":2,"MaxExecutions":8,"MaxInboxMessages":8,"MaxInboxBytes":16384,"MaxTranscriptBytes":65536}})).await.unwrap();
     let Session = Host
         .CreateSession(
             &ArmillaryHost::Caller::LocalOwner,

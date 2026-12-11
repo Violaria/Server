@@ -27,16 +27,16 @@ struct Backend {
 }
 async fn Chat(State(Backend): State<Arc<Backend>>, Json(Body): Json<Value>) -> impl IntoResponse {
     Backend.Requests.lock().await.push(Body.clone());
-    let Messages = Body["Messages"].as_array().unwrap();
+    let Messages = Body["messages"].as_array().unwrap();
     let Last = Messages.last().unwrap();
     let Evidence: Value = Messages
         .iter()
-        .filter_map(|Message| Message["Content"].as_str())
+        .filter_map(|Message| Message["content"].as_str())
         .filter_map(|Line| serde_json::from_str::<Value>(Line).ok())
         .find(|Text| Text.get("SourceMemory").is_some())
         .unwrap_or(Value::Null);
-    let (Delta, Reason) = if Last["Role"] == "User"
-        && Last["Content"].as_str().unwrap_or("").ends_with("two-turn")
+    let (Delta, Reason) = if Last["role"] == "user"
+        && Last["content"].as_str().unwrap_or("").ends_with("two-turn")
     {
         if Backend.Hold.load(Ordering::SeqCst) {
             Backend.Started.notify_one();
@@ -62,7 +62,7 @@ async fn Chat(State(Backend): State<Arc<Backend>>, Json(Body): Json<Value>) -> i
         let Ordinal = Backend.Requests.lock().await.len();
         (
             json!({"content":if Has{"port 7315"}else{"absent"},"provider_state":{"answer":Ordinal}}),
-            "Stop",
+            "stop",
         )
     };
     (
@@ -99,12 +99,12 @@ impl Fixture {
         let Server = tokio::spawn(async move {
             axum::serve(Listener, App).await.unwrap();
         });
-        let Config:HostConfig=serde_json::from_value(json!({"DataDir":Dir.path().join("data"),"Workspaces":{"w":Dir.path(),"other":Dir.path()},"readDescription":"Read selected workspace text.","Jobs":{"workflowDescription":"Run a configured workflow.","MaxConcurrent":2,"MaxActivePerSession":4,"Descriptions":{"StartJob":"Submit a workflow.","GetJob":"Inspect a workflow.","CancelJob":"Cancel a workflow."}}})).unwrap();
+        let Config:HostConfig=serde_json::from_value(json!({"DataDir":Dir.path().join("data"),"Workspaces":{"w":Dir.path(),"other":Dir.path()},"ReadDescription":"Read selected workspace text.","Jobs":{"WorkflowDescription":"Run a configured workflow.","MaxConcurrent":2,"MaxActivePerSession":4,"Descriptions":{"StartJob":"Submit a workflow.","GetJob":"Inspect a workflow.","CancelJob":"Cancel a workflow."}}})).unwrap();
         let Host = Host::Open(Config, ArmillaryHost::HostExtensions::default())
             .await
             .unwrap();
-        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Instances",0,json!({"Id":"local","Revision":1,"Driver":"vLLM","Endpoint":Endpoint,"ResourceGroup":"cpu","MaxConcurrency":1,"Parameters":{"contextMeter":"Utf8Estimate"}})).await.unwrap();
-        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Bindings",0,json!({"Id":"brain","Revision":1,"Instance":{"Id":"local","Revision":1},"ProviderModel":"Fixture","ContextTokens":if Window{8000}else{32768},"MaxOutputTokens":256,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}})).await.unwrap();
+        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Instances",0,json!({"Id":"local","Revision":1,"Driver":"vLLM","Endpoint":Endpoint,"ResourceGroup":"cpu","MaxConcurrency":1,"Parameters":{"ContextMeter":"Utf8Estimate"}})).await.unwrap();
+        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Bindings",0,json!({"Id":"brain","Revision":1,"Instance":{"Id":"local"},"ProviderModel":"Fixture","ContextTokens":if Window{8000}else{32768},"MaxOutputTokens":256,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}})).await.unwrap();
         Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "MemoryArchives",0,json!({"Id":"archive","Identity":{"Authority":Host.HostId,"SpaceId":"Project"},"Revision":1,"Scope":{"Kind":"Project","Key":"p"},"WorkspaceIds":["w"],"MaxSourceBytes":4096,"MaxTotalBytes":65536,"MaxVersions":100})).await.unwrap();
         let Archive = VersionRef {
             Id: "archive".into(),
@@ -132,7 +132,7 @@ impl Fixture {
         .await
         .unwrap();
         crate::ModelRoutes::Single(&Host.Store, "brain", 1).await;
-        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes",0,json!({"Id":"Agent","Revision":1,"ModelRoute":{"Id":"brain","Revision":1},"Prompts":{"System":{"Mode":"None"},"SourceMemory":{"Mode":"None"}},"Permissions":{"AllowedTools":["Read"],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":2048,"TimeoutSeconds":30},"SourceMemory":{"Bindings":{"Project":{"Archive":Archive,"Policy":{"Revision":1,"VisibleMessages":false,"ToolResults":false,"AssistantText":false,"MaxRecordBytes":4096},"Recall":{"Plan":{"LexicalCandidates":10,"DenseCandidates":0,"ResultLimit":5,"RankConstant":60,"LexicalWeight":1,"DenseWeight":0,"VectorFailure":"Error","RerankFailure":"Error","RerankCandidates":0,"ExpandParent":true,"NeighborChunks":0,"MaxEvidenceBytes":4096},"OnUnavailable":"Error"}}},"Context":{"MaxBytes":8192,"HistoryMode":if Window{"Window"}else{"Full"},"KeepRecentRounds":1,"PreserveInitialUser":true,"PinnedMessageIds":[]}}})).await.unwrap();
+        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes",0,json!({"Id":"Agent","Revision":1,"ModelRoute":{"Id":"brain"},"Prompts":{"System":{"Mode":"None"},"SourceMemory":{"Mode":"None"}},"Permissions":{"AllowedTools":["Read"],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":2048,"TimeoutSeconds":30},"SourceMemory":{"Bindings":{"Project":{"Archive":{"Id":Archive.Id},"Policy":{"Revision":1,"VisibleMessages":false,"ToolResults":false,"AssistantText":false,"MaxRecordBytes":4096},"Recall":{"Plan":{"LexicalCandidates":10,"DenseCandidates":0,"ResultLimit":5,"RankConstant":60,"LexicalWeight":1,"DenseWeight":0,"VectorFailure":"Error","RerankFailure":"Error","RerankCandidates":0,"ExpandParent":true,"NeighborChunks":0,"MaxEvidenceBytes":4096},"OnUnavailable":"Error"}}},"Context":{"MaxBytes":8192,"HistoryMode":if Window{"Window"}else{"Full"},"KeepRecentRounds":1,"PreserveInitialUser":true,"PinnedMessageIds":[]}}})).await.unwrap();
         Self {
             _Dir: Dir,
             Host,
@@ -204,11 +204,11 @@ impl Fixture {
     }
 }
 fn Evidence(Body: &Value) -> Value {
-    Body["Messages"]
+    Body["messages"]
         .as_array()
         .unwrap()
         .iter()
-        .filter_map(|Message| Message["Content"].as_str())
+        .filter_map(|Message| Message["content"].as_str())
         .filter_map(|Text| serde_json::from_str::<Value>(Text).ok())
         .find(|Text| Text.get("SourceMemory").is_some())
         .unwrap()["SourceMemory"]
@@ -251,17 +251,17 @@ async fn NewSessionUsesOriginalEvidenceWithoutSummariesOrModelMemoryWrite() {
                 .unwrap()
                 .contains("7315")
         );
-        assert_eq!(Frame["Items"][0]["Evidence"]["Actor"], "User");
+        assert_eq!(Frame["Items"][0]["Evidence"]["Speaker"], "User");
         assert_eq!(
             Frame["Context"]["Recalls"][0]["SourceWatermark"],
             Frame["Context"]["Recalls"][0]["IndexWatermark"]
         );
         assert!(
-            Body["Messages"]
+            Body["messages"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .all(|Message| Message["Role"] != "System")
+                .all(|Message| Message["role"] != "system")
         );
     }
     drop(Requests);
@@ -288,11 +288,11 @@ async fn OverflowWindowsCompleteRoundsAndKeepsInitialTaskWithoutMutatingHistory(
     assert_eq!(Snapshot["Messages"].as_array().unwrap().len(), 14);
     let Requests = Fixture.Backend.Requests.lock().await;
     let Last = Requests.last().unwrap();
-    let Messages = Last["Messages"].as_array().unwrap();
+    let Messages = Last["messages"].as_array().unwrap();
     assert!(Messages.len() < 15);
-    assert!(Messages.iter().any(|Message| Message["Content"] == First));
+    assert!(Messages.iter().any(|Message| Message["content"] == First));
     assert!(
-        Messages.last().unwrap()["Content"]
+        Messages.last().unwrap()["content"]
             .as_str()
             .unwrap()
             .contains("request 6")
@@ -303,11 +303,11 @@ async fn OverflowWindowsCompleteRoundsAndKeepsInitialTaskWithoutMutatingHistory(
 }
 /// Ordinals of the native continuations a request replays, in wire order.
 fn NativeAnswers(Body: &Value) -> Vec<u64> {
-    Body["Messages"]
+    Body["messages"]
         .as_array()
         .unwrap()
         .iter()
-        .filter_map(|Item| Item["provider_state"]["Answer"].as_u64())
+        .filter_map(|Item| Item["provider_state"]["answer"].as_u64())
         .collect()
 }
 #[tokio::test]
@@ -349,14 +349,14 @@ async fn OverflowSendsNativeContinuationsOfWindowRoundsOnly() {
     // the six dropped rounds contribute none.
     let Last = Requests.last().unwrap();
     assert_eq!(NativeAnswers(Last), [6]);
-    let Assistants: Vec<_> = Last["Messages"]
+    let Assistants: Vec<_> = Last["messages"]
         .as_array()
         .unwrap()
         .iter()
-        .filter(|Message| Message["Role"] == "Assistant")
+        .filter(|Message| Message["role"] == "assistant")
         .collect();
     assert_eq!(Assistants.len(), 1);
-    assert_eq!(Assistants[0]["Content"], "port 7315");
+    assert_eq!(Assistants[0]["content"], "port 7315");
     drop(Requests);
     Fixture.Host.Stop().await;
 }
@@ -569,7 +569,6 @@ async fn RequiredInputOverflowFailsBeforeAnyModelSampling() {
     let mut Recipe = Fixture.Host.Config("Recipes", "Agent", 1).await.unwrap();
     Recipe["Revision"] = json!(2);
     crate::ModelRoutes::Single(&Fixture.Host.Store, "brain", 2).await;
-    Recipe["ModelRoute"]["Revision"] = json!(2);
     Fixture
         .Host
         .PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes", 1, Recipe)

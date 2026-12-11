@@ -3,7 +3,7 @@ use super::*;
 
 /// The model candidate a route serves first: the lowest priority value, then
 /// the candidate ID.
-pub(super) fn FirstModel(Route: &GatewayRoute) -> Option<VersionRef> {
+pub(super) fn FirstModel(Route: &GatewayRoute) -> Option<ConfigRef> {
     Route
         .Candidates
         .iter()
@@ -20,7 +20,7 @@ pub(super) fn FirstModel(Route: &GatewayRoute) -> Option<VersionRef> {
 /// Maps an agent's binding to its route in the recipe. A binding the recipe
 /// already maps to the same route is mapped once; to another route, it is
 /// refused, as a Session calls each binding through one route.
-fn MapAgentRoute(Recipe: &mut AgentRecipe, Binding: &VersionRef, Route: &VersionRef) -> Result<()> {
+fn MapAgentRoute(Recipe: &mut AgentRecipe, Binding: &ConfigRef, Route: &ConfigRef) -> Result<()> {
     let Routes = Recipe.ModelRoutes.get_or_insert_with(Vec::new);
     match Routes
         .iter()
@@ -45,10 +45,11 @@ fn MapAgentRoute(Recipe: &mut AgentRecipe, Binding: &VersionRef, Route: &Version
 
 impl Store {
     /// The model a route serves first.
-    async fn RouteFirstModel(&self, Route: &VersionRef) -> Result<VersionRef> {
+    async fn RouteFirstModel(&self, Route: &ConfigRef) -> Result<ConfigRef> {
         use ArmillaryCore::Gateway::{GatewayConfigurationStore, Kinds};
-        let GatewayConfiguration::Routes(Entry) =
-            self.GatewayConfiguration(Kinds::Routes, Route).await?
+        let GatewayConfiguration::Routes(Entry) = self
+            .ResolvedGatewayConfiguration(Kinds::Routes, Route)
+            .await?
         else {
             return Err(Fault::New("Gateway.Invalid", "Expected a route"));
         };
@@ -61,7 +62,7 @@ impl Store {
     /// The primary binding of `recipe`. A recipe that names its route takes the
     /// route's first model, and every call of that binding goes through the
     /// route.
-    pub(super) async fn PrimaryBinding(&self, Recipe: &mut AgentRecipe) -> Result<VersionRef> {
+    pub(super) async fn PrimaryBinding(&self, Recipe: &mut AgentRecipe) -> Result<ConfigRef> {
         let Some(Route) = Recipe.ModelRoute.clone() else {
             return Recipe
                 .ModelBinding
@@ -82,8 +83,9 @@ impl Store {
 
     pub async fn PublishConfig(&self, Kind: &str, Expected: u64, mut Body: Value) -> Result<Value> {
         let Schema = ArmillaryCore::Configuration::WireType(Kind)?;
+        ArmillaryCore::Configuration::RefuseRevisions(Kind, &Body)?;
         ValidateDocument(Schema, &Body).map_err(|Error| Fault::New("Config.Invalid", Error))?;
-        self.NormalizeReferences(Kind, &mut Body).await?;
+        self.CheckReferences(Kind, &Body).await?;
         if Kind == "Prompts" {
             let mut Prompt: PromptDefinition =
                 serde_json::from_value(Body.clone()).map_err(Database)?;
@@ -183,13 +185,8 @@ impl Store {
     pub async fn Config(&self, Kind: &str, Key: &str, Revision: u64) -> Result<Value> {
         self.StoredConfig(Kind, Key, Revision).await
     }
-    /// Recreate frozen dependencies from the exact published revision.
-    /// Revision 0 names the revision the ID resolves to.
+    /// The exact published revision of a configuration.
     pub async fn StoredConfig(&self, Kind: &str, Key: &str, Revision: u64) -> Result<Value> {
-        let Revision = match Revision {
-            0 => self.ResolvedRevision(Kind, Key).await?,
-            Revision => Revision,
-        };
         let Key = self.ConfigStorageId(Kind, Key).await?;
         let Body: Option<String> =
             sqlx::query_scalar("SELECT Body FROM Configs WHERE Kind=? AND Id=? AND Revision=?")
@@ -253,23 +250,16 @@ impl Store {
             .map_err(Database)?;
         Rows.iter().map(|Encoded| Decode(Encoded)).collect()
     }
+    /// The configuration `Reference` of `Kind` resolves to, decoded.
     pub(crate) async fn TypedConfig<T: DeserializeOwned>(
         &self,
         Kind: &str,
-        Reference: &VersionRef,
+        Reference: &ConfigRef,
     ) -> Result<T> {
-        let Reference = self.Exact(Kind, Reference).await?;
-        let mut Body = self
-            .StoredConfig(Kind, &Reference.Id, Reference.Revision)
-            .await?;
-        self.PinReferences(Kind, &mut Body).await?;
-        serde_json::from_value(Body).map_err(Database)
+        serde_json::from_value(self.ResolvedConfig(Kind, Reference).await?).map_err(Database)
     }
     pub(super) async fn PromptDefinition(&self, Reference: &PromptRef) -> Result<PromptDefinition> {
-        let Revision = match Reference.Revision {
-            0 => self.ResolvedRevision("Prompts", &Reference.Id).await?,
-            Revision => Revision,
-        };
+        let Revision = self.ResolvedRevision("Prompts", &Reference.Id).await?;
         serde_json::from_value(
             self.StoredConfig("Prompts", &Reference.Id, Revision)
                 .await?,
@@ -291,12 +281,16 @@ impl Store {
         Reference: &VersionRef,
         Values: &BTreeMap<String, String>,
     ) -> Result<SessionSnapshot> {
-        let mut Recipe: AgentRecipe = self.TypedConfig("Recipes", Reference).await?;
+        let Body = self
+            .StoredConfig("Recipes", &Reference.Id, Reference.Revision)
+            .await?;
+        self.RecordReferences("Recipes", &Body).await?;
+        let mut Recipe: AgentRecipe = serde_json::from_value(Body).map_err(Database)?;
         let Primary = self.PrimaryBinding(&mut Recipe).await?;
         let Binding: ModelBinding = self.TypedConfig("Bindings", &Primary).await?;
         let Instance: BackendInstance = ArmillaryCore::Configuration::BindingInstance(
             self.TypedConfig("Instances", &Binding.Instance).await?,
-            Binding.Driver.as_ref(),
+            None,
         );
         if !Recipe.Prompts.contains_key("System") {
             return Err(Fault::New(
@@ -326,7 +320,7 @@ impl Store {
                 .await?;
             let Instance: BackendInstance = ArmillaryCore::Configuration::BindingInstance(
                 self.TypedConfig("Instances", &Binding.Instance).await?,
-                Binding.Driver.as_ref(),
+                Some(&Binding.Capability.Id),
             );
             Capabilities.insert(
                 Alias.clone(),
@@ -351,7 +345,7 @@ impl Store {
             let Binding: ModelBinding = self.TypedConfig("Bindings", Reference).await?;
             let Instance = ArmillaryCore::Configuration::BindingInstance(
                 self.TypedConfig("Instances", &Binding.Instance).await?,
-                Binding.Driver.as_ref(),
+                None,
             );
             Models.insert(Alias.clone(), ResolvedModel { Binding, Instance });
         }
@@ -479,7 +473,7 @@ impl Store {
                 let Binding: ModelBinding = self.TypedConfig("Bindings", &Model).await?;
                 let Instance: BackendInstance = ArmillaryCore::Configuration::BindingInstance(
                     self.TypedConfig("Instances", &Binding.Instance).await?,
-                    Binding.Driver.as_ref(),
+                    None,
                 );
                 let Prompt = if Definition.Prompt.Mode == PromptMode::Reference {
                     let Reference = Definition.Prompt.Reference.as_ref().ok_or_else(|| {

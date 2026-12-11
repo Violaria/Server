@@ -99,7 +99,7 @@ impl Default for Tools {
 impl ToolHost for Tools {
     async fn Prepare(&self, _: &SessionContext, Call: &ToolCall) -> Result<Option<ToolPreview>> {
         Ok((Call.Arguments["Mode"]=="Prepared").then(||ArmillaryCore::FilePreview(FileChangePreview{
-            Path:"proof.txt".into(),Operation:"Create".into(),BeforeVersion:"missing".into(),BeforeSha256:String::new(),AfterSha256:ArmillaryCore::Digest(b"proof"),BeforeSize:"0".into(),AfterSize:"5".into(),Diff:"--- /dev/null\n+++ b/proof.txt\n@@ -0,0 +1,1 @@\n+proof\n\\ No newline at end of file\n".into()
+            Path:"proof.txt".into(),Operation:"Create".into(),BeforeVersion:"Missing".into(),BeforeSha256:String::new(),AfterSha256:ArmillaryCore::Digest(b"proof"),BeforeSize:"0".into(),AfterSize:"5".into(),Diff:"--- /dev/null\n+++ b/proof.txt\n@@ -0,0 +1,1 @@\n+proof\n\\ No newline at end of file\n".into()
         })))
     }
     async fn InvokePrepared(
@@ -205,9 +205,9 @@ impl Harness {
         let Dir = tempfile::tempdir().unwrap();
         let Store = Store::Open(Dir.path()).await.unwrap();
         let Snapshot: SessionSnapshot = serde_json::from_value(json!({
-            "Recipe":{"Id":"Recipe","Revision":1,"ModelBinding":{"Id":"Model","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Read","Set","Effect"],"RequireApproval":if Approve {vec!["Read","Set","Effect"]} else {vec![]}},"Budget":{"MaxTurns":4,"MaxOutputTokens":1024,"TimeoutSeconds":10}},
-            "Binding":{"Id":"Model","Revision":1,"Instance":{"Id":"Instance","Revision":1},"ProviderModel":"Fixture","ContextTokens":8192,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}},
-            "Instance":{"Id":"Instance","Revision":1,"Driver":"vLLM","Endpoint":"http://127.0.0.1:1","ResourceGroup":"g","MaxConcurrency":1,"Parameters":{"contextMeter":"Utf8Estimate"}},"Prompts":{},"ToolDefinitions":Tools.Describe()
+            "Recipe":{"Id":"Recipe","Revision":1,"ModelBinding":{"Id":"Model"},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Read","Set","Effect"],"RequireApproval":if Approve {vec!["Read","Set","Effect"]} else {vec![]}},"Budget":{"MaxTurns":4,"MaxOutputTokens":1024,"TimeoutSeconds":10}},
+            "Binding":{"Id":"Model","Revision":1,"Instance":{"Id":"Instance"},"ProviderModel":"Fixture","ContextTokens":8192,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}},
+            "Instance":{"Id":"Instance","Revision":1,"Driver":"vLLM","Endpoint":"http://127.0.0.1:1","ResourceGroup":"g","MaxConcurrency":1,"Parameters":{"ContextMeter":"Utf8Estimate"}},"Prompts":{},"ToolDefinitions":Tools.Describe()
         })).unwrap();
         Store
             .CreateSession(
@@ -324,8 +324,8 @@ async fn ReadsAreBoundedAndEffectBarriersPreserveObservableOrder() {
     for Index in 0..16 {
         assert!(Position(&format!("end:r{Index}")) < Position("start:set"));
     }
-    assert!(Position("end:set") < Position("start:effect"));
-    assert!(Position("end:effect") < Position("start:last1"));
+    assert!(Position("end:set") < Position("start:Effect"));
+    assert!(Position("end:Effect") < Position("start:last1"));
     let Results = Harness.Results().await;
     assert_eq!(
         Results
@@ -363,7 +363,7 @@ async fn UnknownOrMisassociatedEffectStopsFollowingDispatch() {
                 .State,
             RunState::ReconcileRequired
         );
-        assert!(!Tools.Log.lock().unwrap().contains(&"start:later".into()));
+        assert!(!Tools.Log.lock().unwrap().contains(&"start:Later".into()));
         assert!(Harness.Results().await.is_empty());
     }
 }
@@ -399,7 +399,7 @@ async fn CancellationStopsTheNextBarrierAfterAConfirmedEffect() {
     let Results = Harness.Results().await;
     assert!(!Results[0].IsError);
     assert!(Results[1].IsError);
-    assert!(!Tools.Log.lock().unwrap().contains(&"start:later".into()));
+    assert!(!Tools.Log.lock().unwrap().contains(&"start:Later".into()));
 }
 
 #[tokio::test]
@@ -503,7 +503,7 @@ async fn RejectedApprovalIsDurableWhileASiblingIsPending() {
         ["slow", "Denied"]
     );
     assert_eq!(Results[1].Content["Error"]["Code"], "Permission.Denied");
-    assert!(!Tools.Log.lock().unwrap().contains(&"start:denied".into()));
+    assert!(!Tools.Log.lock().unwrap().contains(&"start:Denied".into()));
 }
 
 #[tokio::test]
@@ -623,7 +623,7 @@ async fn PersistenceFailureAfterEffectBlocksLaterDispatchAndRequiresRecovery() {
         .unwrap()
         .unwrap_err();
     assert_eq!(Tools.Value.load(Ordering::SeqCst), 1);
-    assert!(!Tools.Log.lock().unwrap().contains(&"start:later".into()));
+    assert!(!Tools.Log.lock().unwrap().contains(&"start:Later".into()));
     let Reopened = Store::Open(Harness._Dir.path()).await.unwrap();
     assert_eq!(
         Reopened.Recover().await.unwrap()[0].State,

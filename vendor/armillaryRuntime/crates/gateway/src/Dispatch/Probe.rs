@@ -39,7 +39,7 @@ impl PreparedProbe {
         Backend.ValidateInstance(Instance)?;
         let Info = Backend.DriverInfo(&Instance.Driver)?;
         let Target = GatewayTargetIdentity {
-            Target: GatewayTargetRef::Instance(GatewayInstanceTargetRef {
+            Target: GatewayTargetVersion::Instance(GatewayInstanceTargetVersion {
                 Kind: "Instance".into(),
                 Reference: Reference.clone(),
             }),

@@ -22,7 +22,7 @@ impl Store {
             ), excerpts AS MATERIALIZED (
                 SELECT Ordinal, Id, RunId, json_extract(Body,'$.Role') AS Role,
                     (SELECT json_extract(value,'$.Text') FROM json_each(Body,'$.Blocks')
-                     WHERE json_type(value,'$.Text')='Text'
+                     WHERE json_type(value,'$.Text')='text' -- SQLite's own type name
                        AND (?4='' OR instr(json_extract(value,'$.Text'),?4)>0)
                      ORDER BY Key LIMIT 1) AS Excerpt,
                     coalesce(json_extract(Body,'$.Blocks[0].ToolCall.Name'),

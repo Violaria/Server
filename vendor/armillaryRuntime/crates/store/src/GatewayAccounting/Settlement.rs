@@ -167,7 +167,10 @@ pub(super) async fn AcceptChecked(
         .pointer("/Result/Kind")
         .and_then(Value::as_str)
         == Some("Candidates")
-        && matches!(Attempt.Decision.Target.Target, GatewayTargetRef::Model(_))
+        && matches!(
+            Attempt.Decision.Target.Target,
+            GatewayTargetVersion::Model(_)
+        )
     {
         Candidates::Ensure(&mut Transaction, &Attempt, true).await?;
     }

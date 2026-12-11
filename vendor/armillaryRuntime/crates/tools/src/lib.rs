@@ -50,8 +50,8 @@ mod Tests {
             .unwrap();
         let Workspace = Workspace::Open(Root.path()).unwrap();
         assert_eq!(
-            Workspace.Read("Text", 2, 3).unwrap(),
-            json!({"Path":"Text","Offset":2,"Text":"cde","Truncated":true})
+            Workspace.Read("text", 2, 3).unwrap(),
+            json!({"Path":"text","Offset":2,"Text":"cde","Truncated":true})
         );
         assert!(Workspace.Read("escape", 0, 32).is_err());
         assert!(Workspace.Read("../secret", 0, 32).is_err());
@@ -61,7 +61,7 @@ mod Tests {
             "Tool.NotRegular"
         );
         // A permitted symlink to another file inside the same root stays usable.
-        std::os::unix::fs::symlink("Text", Root.path().join("inside")).unwrap();
+        std::os::unix::fs::symlink("text", Root.path().join("inside")).unwrap();
         assert!(Workspace.Read("inside", 0, 32).is_ok());
     }
     fn Call(Name: &str, Arguments: Value) -> ToolCall {
@@ -547,7 +547,7 @@ impl Tools {
         // Only a validated remote result has content blocks. Local rejections
         // have no remote confirmation and must not acquire an effect receipt.
         if let Some(Preview) = Expected
-            && Result.Content.get("Content").is_some()
+            && Result.Content.get("content").is_some()
         {
             Result.Receipt = Some(ArmillaryProtocol::EffectReceipt::Mcp(
                 ArmillaryProtocol::McpEffectReceipt {

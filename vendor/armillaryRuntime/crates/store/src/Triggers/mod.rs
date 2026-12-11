@@ -7,10 +7,7 @@ pub use Admission::TriggerAdmission;
 const ViewQuery: &str = "SELECT t.*,d.Body,d.DependencyDigest,d.TzdbVersion FROM Triggers t JOIN TriggerDefinitions d ON d.TriggerId=t.Id AND d.Revision=t.Revision";
 
 #[derive(serde::Serialize, serde::Deserialize)]
-#[serde(
-    tag = "Kind",
-    deny_unknown_fields
-)]
+#[serde(tag = "Kind", deny_unknown_fields)]
 pub enum TriggerPublisher {
     LocalOwner,
     Key { PrincipalId: String, KeyId: String },

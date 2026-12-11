@@ -133,7 +133,7 @@ impl GovernedModel {
             let Instance = TargetIdentity(Target).Instance;
             if self
                 .Store
-                .GatewayInstancePolicy(&Instance)
+                .GatewayInstancePolicy(&Instance.Id)
                 .await?
                 .is_some_and(|Policy| !Policy.Enabled)
             {

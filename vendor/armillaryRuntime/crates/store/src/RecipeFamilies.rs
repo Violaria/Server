@@ -109,7 +109,7 @@ async fn CheckRootName(
             return Err(Invalid("The explicit root name is already in use"));
         }
     }
-    if Body["Branches"].get("Root").is_some() {
+    if Body["Branches"].get("root").is_some() {
         let Existing: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM RecipeMembers WHERE Family=? AND Id=? AND Active=1)",
         )

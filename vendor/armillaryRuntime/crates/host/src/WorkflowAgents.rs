@@ -981,7 +981,7 @@ mod MemoryScopeTests {
         Snapshot.Prompts.insert(
             "SourceMemory".into(),
             PromptSnapshot {
-                Reference: ArmillaryProtocol::PromptRef {
+                Reference: ArmillaryProtocol::PromptVersionRef {
                     Language: None,
                     Id: "private".into(),
                     Revision: 1,
@@ -1024,7 +1024,7 @@ mod ApprovalTests {
     /// research tools as the Host declares them, and the Host's tools.
     async fn DeclaredTools() -> (tempfile::TempDir, Arc<Host>, SessionSnapshot) {
         let Root = tempfile::tempdir().unwrap();
-        let Config: HostConfig = serde_json::from_value(json!({"DataDir":Root.path().join("data"),"Workspaces":{"work":Root.path()},"readDescription":"Read text","researchEgress":{"lan":{"Mode":"direct"}},"toolDescriptions":{"AgentStart":"Delegate a task.","AgentContinue":"Continue a child.","AgentSend":"Deliver input.","AgentResult":"Read a child result.","AgentStop":"Stop a child.","WebSearch":"Search configured sources","WebFetch":"Read authorized web pages"}})).unwrap();
+        let Config: HostConfig = serde_json::from_value(json!({"DataDir":Root.path().join("data"),"Workspaces":{"work":Root.path()},"ReadDescription":"Read text","ResearchEgress":{"lan":{"Mode":"Direct"}},"ToolDescriptions":{"AgentStart":"Delegate a task.","AgentContinue":"Continue a child.","AgentSend":"Deliver input.","AgentResult":"Read a child result.","AgentStop":"Stop a child.","WebSearch":"Search configured sources","WebFetch":"Read authorized web pages"}})).unwrap();
         let Host = Host::Open(Config, crate::HostExtensions::default())
             .await
             .unwrap();
@@ -1033,7 +1033,7 @@ mod ApprovalTests {
             serde_json::from_str(include_str!("../../../fixtures/agents/session.json")).unwrap();
         let Scope = json!({"Id":"local","Revision":1,"PublicWeb":false,"AllowedOrigins":["http://127.0.0.1:9888"],"AllowedPorts":[9888],"EgressRef":"lan","MaxRedirects":2,"TimeoutMs":400,"MaxWireBytes":4096,"MaxDecodedBytes":8192,"MaxTextBytes":4096});
         Snapshot.Recipe.Research = Some(serde_json::from_value(json!({"Search":{"Web":{"Id":"Search","Revision":1}},"FetchScope":{"Id":"local","Revision":1},"Budget":{"MaxRequests":4,"MaxTotalBytes":32768}})).unwrap());
-        Snapshot.Research = Some(serde_json::from_value(json!({"Search":{"Web":{"Scope":Scope,"Instance":{"Id":"local","Revision":1,"Provider":"searxng","Endpoint":"http://127.0.0.1:9888/search","Scope":{"Id":"local","Revision":1},"MaxConcurrency":2},"Recipe":{"Id":"Search","Revision":1,"Instance":{"Id":"local","Revision":1},"NativeParameters":{"Query":{"Language":"en"}},"AllowedOverrides":["/query/pageno"],"AllowedDomains":[],"BlockedDomains":[],"MaxResults":10}}},"FetchScope":Scope,"EgressDigests":{}})).unwrap());
+        Snapshot.Research = Some(serde_json::from_value(json!({"Search":{"Web":{"Scope":Scope,"Instance":{"Id":"local","Revision":1,"Provider":"Searxng","Endpoint":"http://127.0.0.1:9888/search","Scope":{"Id":"local","Revision":1},"MaxConcurrency":2},"Recipe":{"Id":"Search","Revision":1,"Instance":{"Id":"local","Revision":1},"NativeParameters":{"Query":{"Language":"en"}},"AllowedOverrides":["/query/pageno"],"AllowedDomains":[],"BlockedDomains":[],"MaxResults":10}}},"FetchScope":Scope,"EgressDigests":{}})).unwrap());
         Snapshot.Recipe.Permissions.AllowedTools = Controls
             .iter()
             .chain(&ResearchTools)

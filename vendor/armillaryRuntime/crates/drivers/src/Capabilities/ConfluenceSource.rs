@@ -362,10 +362,10 @@ mod Tests {
 
     fn Resolved(Endpoint: &str, Parameters: Value) -> ResolvedCapability {
         serde_json::from_value(json!({
-            "capability":{"id":"Text.Retrieve","revision":1,"version":"1.0.0","inputSchema":{"type":"object"},"outputSchema":{"type":"object"},"parametersSchema":{"type":"object"},"streaming":false,"sideEffect":"none"},
-            "binding":{"id":"Wiki","revision":1,"capability":{"id":"Text.Retrieve","revision":1},"instance":{"id":"i","revision":1},"parameters":Parameters,"timeoutSeconds":5,"maxOutputBytes":65536},
-            "instance":{"id":"i","revision":1,"driver":"Confluence","endpoint":Endpoint,"resourceGroup":"g","maxConcurrency":1,"parameters":{}},
-            "driverDigest":"0".repeat(64)
+            "Capability":{"Id":"Text.Retrieve","Revision":1,"Version":"1.0.0","InputSchema":{"type":"object"},"OutputSchema":{"type":"object"},"ParametersSchema":{"type":"object"},"Streaming":false,"SideEffect":"None"},
+            "Binding":{"Id":"Wiki","Revision":1,"Capability":{"Id":"Text.Retrieve"},"Instance":{"Id":"i"},"Parameters":Parameters,"TimeoutSeconds":5,"MaxOutputBytes":65536},
+            "Instance":{"Id":"i","Revision":1,"Driver":"Confluence","Endpoint":Endpoint,"ResourceGroup":"g","MaxConcurrency":1,"Parameters":{}},
+            "DriverDigest":"0".repeat(64)
         }))
         .unwrap()
     }
@@ -388,10 +388,10 @@ mod Tests {
     fn AQueryIsSearchedInTheSpacesOfABaseAndCannotLeaveItsQuotes() {
         let Base = Resolved(
             "https://x.atlassian.net",
-            json!({"spaces":["OPS","~me"],"limit":3}),
+            json!({"Spaces":["OPS","~me"],"Limit":3}),
         );
         Validate(&Driver(), &Base).unwrap();
-        let (Url, _) = Request(&Driver(), &Base, &json!({"query":"a\" or space = \"HR"})).unwrap();
+        let (Url, _) = Request(&Driver(), &Base, &json!({"Query":"a\" or space = \"HR"})).unwrap();
         assert!(Url.starts_with("https://x.atlassian.net/wiki/rest/api/content/search?"));
         assert!(Url.contains("limit=3"));
         assert_eq!(
@@ -399,14 +399,14 @@ mod Tests {
             "type in (page, blogpost) and (text ~ \"a or space HR\") and space in (\"OPS\", \"~me\")"
         );
         for Spaces in [json!([]), json!(["a\""]), json!("OPS")] {
-            assert!(Validate(&Driver(), &Resolved("http://w", json!({"spaces":Spaces}))).is_err());
+            assert!(Validate(&Driver(), &Resolved("http://w", json!({"Spaces":Spaces}))).is_err());
         }
-        assert!(Request(&Driver(), &Base, &json!({"query":"\"?!"})).is_err());
+        assert!(Request(&Driver(), &Base, &json!({"Query":"\"?!"})).is_err());
     }
     #[test]
     fn AQuestionThatFindsNothingIsSearchedOnceMoreByItsWords() {
         let Base = Resolved("http://w/confluence/", json!({}));
-        let Input = json!({"query":"备份的策略是什么？"});
+        let Input = json!({"Query":"备份的策略是什么？"});
         let Empty = json!({"results":[]});
         let (Url, _) = Driver()
             .Next(&Base, &Input, std::slice::from_ref(&Empty))
@@ -424,7 +424,7 @@ mod Tests {
             Driver()
                 .Next(
                     &Base,
-                    &json!({"query":"备份"}),
+                    &json!({"Query":"备份"}),
                     std::slice::from_ref(&Empty)
                 )
                 .unwrap()
@@ -443,14 +443,14 @@ mod Tests {
             "body":{"view":{"value":"<h1>Daily</h1><p>Runs at <b>03:00</b>.</p><ul><li><p>GitLab</p></li></ul><table><tr><td><p>a</p></td><td>b</td></tr></table>"}}
         }],"_links":{"base":"https://x.atlassian.net/wiki"}});
         let (Data, _) = Driver()
-            .Output(&Base, &json!({"query":"backups"}), &Answer)
+            .Output(&Base, &json!({"Query":"backups"}), &Answer)
             .unwrap();
         assert_eq!(
             Data,
             json!({"Passages":[{
-                "text":"# Daily\nRuns at 03:00.\n- GitLab\na | b |",
-                "title":"Backups","location":"Operations",
-                "url":"https://x.atlassian.net/wiki/spaces/OPS/pages/1"
+                "Text":"# Daily\nRuns at 03:00.\n- GitLab\na | b |",
+                "Title":"Backups","Location":"Operations",
+                "Url":"https://x.atlassian.net/wiki/spaces/OPS/pages/1"
             }]})
         );
     }

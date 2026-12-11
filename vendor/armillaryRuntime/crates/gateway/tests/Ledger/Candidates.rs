@@ -17,10 +17,19 @@ async fn Fixture(
             .PublishConfig(
                 "Prompts",
                 0,
-                json!({"Id":Prompt["Id"],"Revision":Prompt["Revision"],"Content":"Choose a candidate.","Variables":[]}),
+                json!({"Id":Prompt["Id"],"Revision":1,"Content":"Choose a candidate.","Variables":[]}),
             )
             .await
             .unwrap();
+    }
+    // A binding names only published selector bindings.
+    if let Some(Selector) = Policy.get("Binding") {
+        let GatewayFrozenTarget::Model(Target) = &Route.Targets[0] else {
+            unreachable!()
+        };
+        let mut Binding = json!(Target.Model.Binding);
+        Binding["Id"] = Selector["Id"].clone();
+        Store.PublishConfig("Bindings", 0, Binding).await.unwrap();
     }
     for Target in &mut Route.Targets {
         let GatewayFrozenTarget::Model(Target) = Target else {
@@ -39,12 +48,6 @@ async fn Fixture(
             .unwrap();
     }
     Route.Route.Revision = 2;
-    for Candidate in &mut Route.Route.Candidates {
-        let GatewayTargetRef::Model(Target) = &mut Candidate.Target else {
-            unreachable!()
-        };
-        Target.Reference.Revision = 2;
-    }
     Store
         .PublishGatewayConfiguration(&Publish("candidate-route", "Routes", json!(Route.Route)))
         .await
@@ -389,7 +392,8 @@ async fn ConcurrentManualChoicesHaveOneWinnerAndForeignOrCancelledOwnersCannotCh
 
 #[tokio::test]
 async fn SelectorPolicyCannotBeDowngradedToAnUnverifiedManualDecision() {
-    let (_Dir, Store, Attempt, _, _) = Fixture(json!({"Kind":"Model","Binding":{"Id":"selector","Revision":1},"Prompt":{"Id":"Select","Revision":1}})).await;
+    let (_Dir, Store, Attempt, _, _) =
+        Fixture(json!({"Kind":"Model","Binding":{"Id":"selector"},"Prompt":{"Id":"Select"}})).await;
     let Authority = Owner(&Store, &Attempt).await;
     let Pending = Store
         .AcceptCandidateSelection(&Attempt.AttemptId, &Authority)

@@ -33,24 +33,6 @@ pub fn ValidateDocument(Name: &str, Value: &serde_json::Value) -> Result<(), Str
     Validator.validate(Value).map_err(|E| E.to_string())
 }
 
-/// Whether a configuration reference still names its configuration by ID only:
-/// a Session snapshot resolves it to a revision.
-pub fn Unresolved<T: Default + PartialEq>(Revision: &T) -> bool {
-    *Revision == T::default()
-}
-impl VersionRef {
-    /// A reference by ID only, resolved to the newest revision when a Session is created.
-    pub fn Named(Id: impl Into<String>) -> Self {
-        Self {
-            Id: Id.into(),
-            Revision: 0,
-        }
-    }
-    /// Whether the reference names an exact revision.
-    pub fn Resolved(&self) -> bool {
-        self.Revision != 0
-    }
-}
 impl From<VersionRef> for RecipeSelection {
     fn from(Reference: VersionRef) -> Self {
         Self {
@@ -131,7 +113,7 @@ mod Tests {
             serde_json::from_str(include_str!("../fixtures.json")).unwrap();
         for Fixture in Fixtures.as_array().unwrap() {
             assert_eq!(
-                ValidateDocument(Fixture["type"].as_str().unwrap(), &Fixture["Value"]).is_ok(),
+                ValidateDocument(Fixture["Type"].as_str().unwrap(), &Fixture["Value"]).is_ok(),
                 Fixture["Valid"].as_bool().unwrap(),
                 "{}",
                 Fixture["Name"]
@@ -153,8 +135,23 @@ mod Tests {
         );
     }
     #[test]
+    fn AConfigurationReferenceHasNoRevision() {
+        let Reference = serde_json::json!({"Id":"Local","Revision":2});
+        assert!(ValidateDocument("ConfigRef", &serde_json::json!({"Id":"Local"})).is_ok());
+        assert!(ValidateDocument("ConfigRef", &Reference).is_err());
+        assert!(ValidateDocument("VersionRef", &Reference).is_ok());
+        assert!(ValidateDocument("VersionRef", &serde_json::json!({"Id":"Local"})).is_err());
+        assert!(
+            ValidateDocument(
+                "PromptRef",
+                &serde_json::json!({"Id":"System","Revision":1,"Language":"en"})
+            )
+            .is_err()
+        );
+    }
+    #[test]
     fn SequenceDoesNotLoseJsPrecision() {
-        let Event = serde_json::json!({"ProtocolVersion":"2.0","SessionId":"s","Sequence":"9007199254740993","EventId":"s:9007199254740993","Type":"Run.StateChanged","Payload":{}});
+        let Event = serde_json::json!({"ProtocolVersion":"3.0","SessionId":"s","Sequence":"9007199254740993","EventId":"s:9007199254740993","Type":"Run.StateChanged","Payload":{}});
         assert!(ValidateDocument("Event", &Event).is_ok());
         let Parsed: Event = serde_json::from_value(Event.clone()).unwrap();
         assert_eq!(serde_json::to_value(Parsed).unwrap(), Event);
@@ -167,10 +164,10 @@ mod Tests {
         for Fixture in Fixtures.as_array().unwrap().iter().filter(|F| {
             F["Valid"] == true
                 && ["ModelBinding", "DriverManifest", "RunRequest"]
-                    .contains(&F["type"].as_str().unwrap())
+                    .contains(&F["Type"].as_str().unwrap())
         }) {
             let Value = Fixture["Value"].clone();
-            let Encoded = match Fixture["type"].as_str().unwrap() {
+            let Encoded = match Fixture["Type"].as_str().unwrap() {
                 "ModelBinding" => serde_json::to_value(
                     serde_json::from_value::<ModelBinding>(Value.clone()).unwrap(),
                 ),

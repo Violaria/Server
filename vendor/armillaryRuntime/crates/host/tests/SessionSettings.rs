@@ -50,7 +50,7 @@ fn Update(Value: Value) -> ArmillaryProtocol::SessionSettingsUpdate {
 }
 
 fn System(Request: &Value) -> String {
-    Request["Messages"][0]["Content"]
+    Request["messages"][0]["content"]
         .as_str()
         .unwrap()
         .to_owned()
@@ -73,8 +73,8 @@ async fn SettingsOfferStandardControlsAndApplyFromTheNextRun() {
     let Host = Host::Open(Config, ArmillaryHost::HostExtensions::default())
         .await
         .unwrap();
-    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Instances",0,json!({"Id":"v","Revision":1,"Driver":"vLLM","Endpoint":Endpoint,"ResourceGroup":"gpu","MaxConcurrency":1,"Parameters":{"contextMeter":"Utf8Estimate"}})).await.unwrap();
-    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Bindings",0,json!({"Id":"b","Revision":1,"Instance":{"Id":"v","Revision":1},"ProviderModel":"Fixture","ContextTokens":32768,"MaxOutputTokens":256,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}})).await.unwrap();
+    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Instances",0,json!({"Id":"v","Revision":1,"Driver":"vLLM","Endpoint":Endpoint,"ResourceGroup":"gpu","MaxConcurrency":1,"Parameters":{"ContextMeter":"Utf8Estimate"}})).await.unwrap();
+    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Bindings",0,json!({"Id":"b","Revision":1,"Instance":{"Id":"v"},"ProviderModel":"fixture","ContextTokens":32768,"MaxOutputTokens":256,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}})).await.unwrap();
     Host.PublishConfig(
         &ArmillaryHost::Caller::LocalOwner,
         "Prompts",
@@ -84,7 +84,7 @@ async fn SettingsOfferStandardControlsAndApplyFromTheNextRun() {
     .await
     .unwrap();
     crate::ModelRoutes::Single(&Host.Store, "b", 1).await;
-    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes",0,json!({"Id":"r","Revision":1,"ModelRoute":{"Id":"b","Revision":1},"Prompts":{"System":{"Mode":"Reference","Reference":{"Id":"System","Revision":1,"Language":"en"}}},"Permissions":{"AllowedTools":[],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":2048,"TimeoutSeconds":30}})).await.unwrap();
+    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes",0,json!({"Id":"r","Revision":1,"ModelRoute":{"Id":"b"},"Prompts":{"System":{"Mode":"Reference","Reference":{"Id":"System","Language":"en"}}},"Permissions":{"AllowedTools":[],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":2048,"TimeoutSeconds":30}})).await.unwrap();
     let Session = Host
         .CreateSession(
             &Caller::LocalOwner,
@@ -106,11 +106,11 @@ async fn SettingsOfferStandardControlsAndApplyFromTheNextRun() {
     assert_eq!(json!(View.Settings.Controls), json!({"topP":0.8}));
     assert_eq!(
         json!(View.Controls["temperature"]),
-        json!({"Kind":"number","Minimum":0.0,"Maximum":2.0,"Default":null,"Native":"temperature"})
+        json!({"Kind":"Number","Minimum":0.0,"Maximum":2.0,"Default":null,"Native":"temperature"})
     );
-    assert_eq!(View.Controls["Stop"].Kind, "List");
-    assert_eq!(View.Controls["Stop"].MaxItems, Some(4));
-    assert_eq!(View.Controls["MaxOutputTokens"].Maximum, Some(256.0));
+    assert_eq!(View.Controls["stop"].Kind, "List");
+    assert_eq!(View.Controls["stop"].MaxItems, Some(4));
+    assert_eq!(View.Controls["maxOutputTokens"].Maximum, Some(256.0));
     assert_eq!(View.Controls["reasoningEffort"].Kind, "Enum");
     assert!(!View.Controls.contains_key("thinkingLevel"));
 
@@ -118,7 +118,7 @@ async fn SettingsOfferStandardControlsAndApplyFromTheNextRun() {
         .PublishSessionSettings(
             &Caller::LocalOwner,
             &Session,
-            Update(json!({"ExpectedRevision":0,"Controls":{"temperature":0.3,"Stop":["END"],"MaxOutputTokens":100},
+            Update(json!({"ExpectedRevision":0,"Controls":{"temperature":0.3,"stop":["END"],"maxOutputTokens":100},
                 "Instructions":"回答用英文。","InstructionsMode":"Append","IdleCompaction":false})),
         )
         .await
@@ -138,7 +138,7 @@ async fn SettingsOfferStandardControlsAndApplyFromTheNextRun() {
             "Controls.Invalid",
         ),
         (
-            json!({"ExpectedRevision":1,"Controls":{"Stop":["a","b","c","d","e"]},"InstructionsMode":"Append"}),
+            json!({"ExpectedRevision":1,"Controls":{"stop":["a","b","c","d","e"]},"InstructionsMode":"Append"}),
             "Controls.Invalid",
         ),
     ] {
@@ -167,7 +167,7 @@ async fn SettingsOfferStandardControlsAndApplyFromTheNextRun() {
         let Body = Requests.last().unwrap();
         assert_eq!(Body["temperature"], json!(0.3));
         assert!(Body.get("top_p").is_none());
-        assert_eq!(Body["Stop"], json!(["END"]));
+        assert_eq!(Body["stop"], json!(["END"]));
         assert_eq!(Body["max_tokens"], json!(100));
         assert_eq!(
             System(Body),
@@ -197,7 +197,7 @@ async fn SettingsOfferStandardControlsAndApplyFromTheNextRun() {
         let Requests = Requests.lock().await;
         let Body = Requests.last().unwrap();
         assert!(Body.get("temperature").is_none());
-        assert!(Body.get("Stop").is_none());
+        assert!(Body.get("stop").is_none());
         assert_eq!(Body["max_tokens"], json!(256));
         assert_eq!(System(Body), "Only English.");
     }

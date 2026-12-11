@@ -97,7 +97,7 @@ impl Store {
             let Binding: ModelBinding = self.TypedConfig("Bindings", &Policy.Binding).await?;
             let Instance: BackendInstance = ArmillaryCore::Configuration::BindingInstance(
                 self.TypedConfig("Instances", &Binding.Instance).await?,
-                Binding.Driver.as_ref(),
+                None,
             );
             Frozen.insert(
                 Key,

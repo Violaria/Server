@@ -59,8 +59,9 @@ pub fn Install(Snapshot: &mut SessionSnapshot, Resolved: &ResolvedAgentDefinitio
         match (&Binding.Mode, &Resolved.SourceMemoryPrompt) {
             (PromptMode::None, None) => {}
             (PromptMode::Reference, Some(Prompt))
-                if Binding.Reference.as_ref() == Some(&Prompt.Reference)
-                    && Prompt.Sha256 == Digest(Prompt.Content.as_bytes()) =>
+                if Binding.Reference.as_ref().is_some_and(|Reference| {
+                    crate::Prompts::Names(Reference, &Prompt.Reference)
+                }) && Prompt.Sha256 == Digest(Prompt.Content.as_bytes()) =>
             {
                 Snapshot
                     .Prompts
@@ -131,9 +132,9 @@ mod Tests {
     fn RoleScopeIsDefinitionOwnedAndUnboundChildInheritsNoParentMemory() {
         let mut Snapshot: SessionSnapshot =
             serde_json::from_str(include_str!("../../../fixtures/agents/session.json")).unwrap();
-        let mut Role = Snapshot.AgentDefinitions.as_ref().unwrap()["Research"].clone();
-        Role.Definition.SourceMemory=Some(serde_json::from_value(json!({"Bindings":{"Role":{"Archive":{"Id":"a","Revision":1},"Policy":{"Revision":1,"VisibleMessages":true,"AssistantText":false,"ToolResults":true,"MaxRecordBytes":4096}}}})).unwrap());
-        let mut Archive:MemoryArchiveDefinition=serde_json::from_value(json!({"Id":"a","Revision":1,"Identity":{"Authority":"Host","SpaceId":"role"},"Scope":{"Kind":"AgentRole","Key":"other-role"},"WorkspaceIds":["w"],"MaxSourceBytes":4096,"MaxTotalBytes":65536,"MaxVersions":100})).unwrap();
+        let mut Role = Snapshot.AgentDefinitions.as_ref().unwrap()["research"].clone();
+        Role.Definition.SourceMemory=Some(serde_json::from_value(json!({"Bindings":{"role":{"Archive":{"Id":"a","Revision":1},"Policy":{"Revision":1,"VisibleMessages":true,"AssistantText":false,"ToolResults":true,"MaxRecordBytes":4096}}}})).unwrap());
+        let mut Archive:MemoryArchiveDefinition=serde_json::from_value(json!({"Id":"a","Revision":1,"Identity":{"Authority":"host","SpaceId":"role"},"Scope":{"Kind":"AgentRole","Key":"other-role"},"WorkspaceIds":["w"],"MaxSourceBytes":4096,"MaxTotalBytes":65536,"MaxVersions":100})).unwrap();
         Role.MemoryArchives = Some(BTreeMap::from([("role".into(), Archive.clone())]));
         assert_eq!(
             Install(&mut Snapshot, &Role).unwrap_err().Code,
@@ -142,9 +143,9 @@ mod Tests {
         Archive.Scope.Key = Role.Definition.Id.clone();
         Role.MemoryArchives = Some(BTreeMap::from([("role".into(), Archive)]));
         Install(&mut Snapshot, &Role).unwrap();
-        Agent(&mut Snapshot, "private", "Execution");
+        Agent(&mut Snapshot, "private", "execution");
         assert!(Snapshot.SourceMemoryExecution.is_some());
-        let Bare = Snapshot.AgentDefinitions.as_ref().unwrap()["Research"].clone();
+        let Bare = Snapshot.AgentDefinitions.as_ref().unwrap()["research"].clone();
         Install(&mut Snapshot, &Bare).unwrap();
         assert!(
             Snapshot.Recipe.SourceMemory.is_none()

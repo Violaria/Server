@@ -33,8 +33,8 @@ fn Version(Workspace: &Workspace) -> String {
 fn CreateEditConflictAndUnchangedPreserveBytesAndModes() {
     let Dir = tempfile::tempdir().unwrap();
     let Workspace = Workspace::Open(Dir.path()).unwrap();
-    assert_eq!(Version(&Workspace), "missing");
-    let Created = Apply(&Workspace, &Write("missing", "你好 e\u{301}\nold\n"));
+    assert_eq!(Version(&Workspace), "Missing");
+    let Created = Apply(&Workspace, &Write("Missing", "你好 e\u{301}\nold\n"));
     assert_eq!(
         Created.Preview.FileChangeDetails().unwrap().Operation,
         "Create"
@@ -251,7 +251,7 @@ fn IndependentWorkspacesCoordinateByDirectoryInode() {
 fn MissingIsNotOverwriteAndCancelOrTamperLeavesNoStaging() {
     let Dir = tempfile::tempdir().unwrap();
     let Workspace = Workspace::Open(Dir.path()).unwrap();
-    let Call = Write("missing", "new");
+    let Call = Write("Missing", "new");
     let Preview = Workspace.PrepareFile(&Call).unwrap();
     let Control = Control::default();
     Control.Cancel.cancel();
@@ -274,7 +274,7 @@ fn MissingIsNotOverwriteAndCancelOrTamperLeavesNoStaging() {
 fn FailureAfterRenameIsUnknownEvenThoughContentChanged() {
     let Dir = tempfile::tempdir().unwrap();
     let Workspace = Workspace::Open(Dir.path()).unwrap();
-    let Call = Write("missing", "Committed");
+    let Call = Write("Missing", "Committed");
     let Preview = Workspace.PrepareFile(&Call).unwrap();
     let Error = Workspace
         .ApplyFileInner(&Call, &Preview, &Control::default(), || {
@@ -329,7 +329,7 @@ fn PreserveAccessAclAndDoNotInheritExtraGrantsOnReplacement() {
     )
     .unwrap();
     let Workspace = Workspace::Open(Dir.path()).unwrap();
-    Apply(&Workspace, &Write("missing", "before"));
+    Apply(&Workspace, &Write("Missing", "before"));
     let File = File::open(Dir.path().join("file.txt")).unwrap();
     let Before = AccessAcl(&File).unwrap().unwrap();
     let OldMode = File.metadata().unwrap().mode();
@@ -359,7 +359,7 @@ fn PreserveAccessAclAndDoNotInheritExtraGrantsOnReplacement() {
 fn MutationsWithoutTheirTextAreRejectedInsteadOfWritingEmptyContent() {
     let Dir = tempfile::tempdir().unwrap();
     let Workspace = Workspace::Open(Dir.path()).unwrap();
-    let mut Incomplete = Write("missing", "unused");
+    let mut Incomplete = Write("Missing", "unused");
     Incomplete
         .Arguments
         .as_object_mut()
@@ -369,13 +369,13 @@ fn MutationsWithoutTheirTextAreRejectedInsteadOfWritingEmptyContent() {
         Workspace.PrepareFile(&Incomplete).unwrap_err().Code,
         "Tool.InvalidArguments"
     );
-    let mut Pathless = Write("missing", "Text");
+    let mut Pathless = Write("Missing", "Text");
     Pathless.Arguments.as_object_mut().unwrap().remove("Path");
     assert_eq!(
         Workspace.PrepareFile(&Pathless).unwrap_err().Code,
         "Tool.InvalidArguments"
     );
-    Apply(&Workspace, &Write("missing", "old\n"));
+    Apply(&Workspace, &Write("Missing", "old\n"));
     let mut Edit = Edit(&Version(&Workspace), "old", "new", false);
     Edit.Arguments.as_object_mut().unwrap().remove("NewText");
     assert_eq!(

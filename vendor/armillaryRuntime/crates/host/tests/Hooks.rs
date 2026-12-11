@@ -12,27 +12,27 @@ use std::{sync::Arc, time::Duration};
 const Program: &str = r#"
 import json, os, sys
 document = json.load(sys.stdin)
-event = document['event']
+event = document['Event']
 answer = None
-if event == 'preToolUse':
-    path = document['call']['arguments']['path']
-    assert document['scope'] == 'run' and document['executionId']
+if event == 'PreToolUse':
+    path = document['Call']['Arguments']['Path']
+    assert document['Scope'] == 'Run' and document['ExecutionId']
     if path == 'denied.txt':
-        answer = {'decision': 'deny', 'message': 'Read input.txt instead.'}
+        answer = {'Decision': 'Deny', 'Message': 'Read input.txt instead.'}
     if path == 'asked.txt':
-        answer = {'decision': 'ask', 'message': 'This file is watched.'}
+        answer = {'Decision': 'Ask', 'Message': 'This file is watched.'}
     if path == 'broken.txt':
         sys.exit(1)
     if path == 'malformed.txt':
-        answer = {'decision': 'feedback', 'message': 'Not for this event.'}
-if event == 'postToolUse' and document['call']['arguments']['path'] == 'noisy.txt':
-    assert 'noisy.txt' in os.listdir(document['workspace'])
-    assert not document['result']['isError']
-    answer = {'decision': 'feedback', 'message': 'Noted.'}
-if event == 'stop' and document['text'] == 'again' and document['continuations'] < 2:
-    answer = {'decision': 'continue', 'message': 'Go on.'}
-if event == 'stop' and document['text'] == 'forever':
-    answer = {'decision': 'continue', 'message': 'forever'}
+        answer = {'Decision': 'Feedback', 'Message': 'Not for this event.'}
+if event == 'PostToolUse' and document['Call']['Arguments']['Path'] == 'noisy.txt':
+    assert 'noisy.txt' in os.listdir(document['Workspace'])
+    assert not document['Result']['IsError']
+    answer = {'Decision': 'Feedback', 'Message': 'Noted.'}
+if event == 'Stop' and document['Text'] == 'again' and document['Continuations'] < 2:
+    answer = {'Decision': 'Continue', 'Message': 'Go on.'}
+if event == 'Stop' and document['Text'] == 'forever':
+    answer = {'Decision': 'Continue', 'Message': 'forever'}
 if answer:
     print(json.dumps(answer))
 "#;
@@ -40,20 +40,20 @@ if answer:
 /// Input `read <path>` asks for Read; another input is answered with itself;
 /// after a tool result the answer is `done`.
 async fn Chat(Json(Body): Json<Value>) -> impl IntoResponse {
-    let Last = Body["Messages"].as_array().unwrap().last().unwrap().clone();
-    let Text = Last["Content"].as_str().unwrap_or_default().to_owned();
+    let Last = Body["messages"].as_array().unwrap().last().unwrap().clone();
+    let Text = Last["content"].as_str().unwrap_or_default().to_owned();
     let (Delta, Finish) = match Text.strip_prefix("read ") {
-        Some(Path) if Last["Role"] == "User" => (
+        Some(Path) if Last["role"] == "user" => (
             json!({"tool_calls":[{"index":0,"id":format!("read-{Path}"),"type":"function","function":{"name":"Read","arguments":json!({"Path":Path}).to_string()}}]}),
             "tool_calls",
         ),
         _ => {
-            let Answer = match (Last["Role"].as_str(), Text.as_str()) {
-                (Some("Tool"), _) => "Done",
+            let Answer = match (Last["role"].as_str(), Text.as_str()) {
+                (Some("tool"), _) => "Done",
                 (_, "Go on.") => "again",
                 (_, Text) => Text,
             };
-            (json!({ "Content": Answer }), "Stop")
+            (json!({ "content": Answer }), "stop")
         }
     };
     (
@@ -82,8 +82,8 @@ impl Fixture {
         for Workspace in ["work", "other"] {
             let Path = Fixture.Root.path().join(Workspace);
             std::fs::create_dir(&Path).unwrap();
-            for Name in ["Input", "Denied", "asked", "Broken", "malformed", "noisy"] {
-                std::fs::write(Path.join(format!("{Name}.txt")), "Text").unwrap();
+            for Name in ["input", "denied", "asked", "broken", "malformed", "noisy"] {
+                std::fs::write(Path.join(format!("{Name}.txt")), "text").unwrap();
             }
         }
         Fixture
@@ -95,7 +95,7 @@ impl Fixture {
         let Root = self.Root.path();
         let Launcher = json!({"Path":"/usr/bin/bwrap","Sha256":Digest(&std::fs::read("/usr/bin/bwrap").unwrap())});
         let Bash = json!({"Path":"/usr/bin/bash","Sha256":Digest(&std::fs::read("/usr/bin/bash").unwrap())});
-        json!({"DataDir":Root.join("data"),"Workspaces":{"work":Root.join("work"),"other":Root.join("other")},"readDescription":"Read text",
+        json!({"DataDir":Root.join("data"),"Workspaces":{"work":Root.join("work"),"other":Root.join("other")},"ReadDescription":"Read text",
             "Execution":{"Driver":"Bubblewrap","Launcher":Launcher,"Programs":{"bash":Bash},"Description":"Execute","TimeoutSeconds":20,"OutputLimitBytes":4096},
             "LocalPlugins":[{"Id":"guard","Version":"3","Grants":["work"],"Hooks":Hooks}]})
     }
@@ -141,15 +141,15 @@ impl Running {
         for (Kind, Body) in [
             (
                 "Instances",
-                json!({"Id":"local","Revision":1,"Driver":"vLLM","Endpoint":Endpoint,"ResourceGroup":"g","MaxConcurrency":4,"Parameters":{"contextMeter":"Utf8Estimate"}}),
+                json!({"Id":"local","Revision":1,"Driver":"vLLM","Endpoint":Endpoint,"ResourceGroup":"g","MaxConcurrency":4,"Parameters":{"ContextMeter":"Utf8Estimate"}}),
             ),
             (
                 "Bindings",
-                json!({"Id":"brain","Revision":1,"Instance":{"Id":"local","Revision":1},"ProviderModel":"Fixture","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}}),
+                json!({"Id":"brain","Revision":1,"Instance":{"Id":"local"},"ProviderModel":"Fixture","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}}),
             ),
             (
                 "Recipes",
-                json!({"Id":"Agent","Revision":1,"ModelRoute":{"Id":"brain","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Read"],"RequireApproval":[]},"Budget":{"MaxTurns":12,"MaxOutputTokens":32768,"TimeoutSeconds":60}}),
+                json!({"Id":"Agent","Revision":1,"ModelRoute":{"Id":"brain"},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Read"],"RequireApproval":[]},"Budget":{"MaxTurns":12,"MaxOutputTokens":32768,"TimeoutSeconds":60}}),
             ),
         ] {
             if Kind == "Recipes" {
@@ -177,10 +177,14 @@ impl Running {
             .Id
     }
     async fn Run(&self, Session: &str, Input: &str, State: RunState) -> String {
+        self.RunKeyed(Session, Input, Input, State).await
+    }
+    /// Starts a Run under its own idempotency key, so the same input runs again.
+    async fn RunKeyed(&self, Session: &str, Key: &str, Input: &str, State: RunState) -> String {
         let Request = serde_json::from_value(json!({ "Input": Input })).unwrap();
         let Run = self
             .Host
-            .StartRun(&Caller::LocalOwner, Session, Input, Request)
+            .StartRun(&Caller::LocalOwner, Session, Key, Request)
             .await
             .unwrap();
         tokio::time::timeout(Duration::from_secs(30), async {
@@ -243,7 +247,7 @@ async fn AHookRefusesACallAndAFailingHookRefusesItToo() {
             .await
             .pop()
             .unwrap();
-        assert_eq!(Record["Hook"], "Guard.Before");
+        assert_eq!(Record["Hook"], "guard.before");
         assert_eq!(Record["Version"], "3");
         assert_eq!(Record["Outcome"], Outcome);
         assert_eq!(Record["ExecutionId"], Run);
@@ -285,7 +289,7 @@ async fn AHookAsksForAnApprovalTheRecipeDoesNotRequire() {
     let Approval = &Snapshot["Approvals"][0];
     assert_eq!(
         Approval["Hook"],
-        json!({"Hook":"Guard.Before","Message":"This file is watched."})
+        json!({"Hook":"guard.before","Message":"This file is watched."})
     );
     let Decided = Running
         .Host
@@ -296,7 +300,7 @@ async fn AHookAsksForAnApprovalTheRecipeDoesNotRequire() {
         )
         .await
         .unwrap();
-    assert_eq!(Decided.Hook.unwrap().Hook, "Guard.Before");
+    assert_eq!(Decided.Hook.unwrap().Hook, "guard.before");
     tokio::time::timeout(Duration::from_secs(10), async {
         while Running
             .Host
@@ -333,7 +337,7 @@ async fn HooksSpeakToTheModelAndGiveItMoreTurns() {
     let Source = Messages[Feedback].Source.as_ref().unwrap();
     assert_eq!(
         (Source.Kind.as_str(), Source.TaskId.as_str()),
-        ("Hook", "Guard.After")
+        ("Hook", "guard.after")
     );
     assert_eq!(Messages[Feedback].Blocks[0].Text.as_deref(), Some("Noted."));
 
@@ -365,11 +369,11 @@ async fn SessionEventsAreRecordedAndTheListNamesEveryHook() {
     assert_eq!(
         Names,
         [
-            "Guard.Before",
-            "Guard.Elsewhere",
-            "Guard.After",
-            "Guard.End",
-            "Guard.Opened"
+            "guard.before",
+            "guard.elsewhere",
+            "guard.after",
+            "guard.end",
+            "guard.opened"
         ]
     );
     assert!(List.Items[2].ReadsWorkspace);
@@ -386,17 +390,17 @@ async fn AHostRefusesHooksThatCannotRunAsConfigured() {
         json!([Hook])
     };
     for Hooks in [
-        Altered("Workspace", json!("write")),
-        Altered("timeoutSeconds", json!(11)),
-        Altered("timeoutSeconds", json!(0)),
+        Altered("Workspace", json!("Write")),
+        Altered("TimeoutSeconds", json!(11)),
+        Altered("TimeoutSeconds", json!(0)),
         Altered("Tools", json!([])),
         Altered("Tools", json!(["R*d"])),
-        Altered("id", json!("no spaces")),
-        Altered("files", json!({})),
-        Altered("files", json!({"guard.py":"0".repeat(64)})),
-        Altered("directory", json!(Fixture.Root.path().join("work"))),
-        Altered("network", json!(true)),
-        Altered("Event", json!("beforeEverything")),
+        Altered("Id", json!("no spaces")),
+        Altered("Files", json!({})),
+        Altered("Files", json!({"guard.py":"0".repeat(64)})),
+        Altered("Directory", json!(Fixture.Root.path().join("work"))),
+        Altered("Network", json!(true)),
+        Altered("Event", json!("BeforeEverything")),
         json!([Valid, Valid]),
     ] {
         assert!(
@@ -414,4 +418,90 @@ async fn AHostRefusesHooksThatCannotRunAsConfigured() {
     assert!(Fixture.Open(Config).await.is_err());
     let Host = Fixture.Open(Fixture.Config(json!([Valid]))).await.unwrap();
     Host.Stop().await;
+}
+
+#[tokio::test]
+async fn APublishedHookRunsAtOnceAndEndsWithItsDeletion() {
+    let Running = Running::Start().await;
+    let Session = Running.Session("work").await;
+    // Reads the Workspace, so it also shows that the script sees it.
+    let Source = r#"
+import json, os, sys
+document = json.load(sys.stdin)
+if 'input.txt' in os.listdir(document['Workspace']):
+    print(json.dumps({'Decision': 'Deny', 'Message': document['Hook']}))
+"#;
+    let Definition = |Revision: u64, Enabled: bool| json!({"Id":"Guard","Revision":Revision,"Enabled":Enabled,"Event":"PreToolUse","Tools":["Read"],"Script":{"Language":"Python","Source":Source},"ReadsWorkspace":true,"TimeoutSeconds":5});
+    let Publish = async |Expected: u64, Body: Value| {
+        Running
+            .Host
+            .PublishConfig(&Caller::LocalOwner, "Hooks", Expected, Body)
+            .await
+    };
+    let Attempts = std::sync::atomic::AtomicU32::new(0);
+    let Refused = async || {
+        let Key = format!(
+            "read {}",
+            Attempts.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        );
+        Running
+            .RunKeyed(&Session, &Key, "read input.txt", RunState::Completed)
+            .await;
+        let Result = Running.Events(&Session, "Tool.Result").await.pop().unwrap();
+        Result["IsError"] == true
+    };
+    assert!(!Refused().await);
+    Publish(0, Definition(1, true)).await.unwrap();
+    assert!(Refused().await);
+    let Record = Running
+        .Events(&Session, "Extension.Hook")
+        .await
+        .pop()
+        .unwrap();
+    assert_eq!(
+        (&Record["Hook"], &Record["Version"], &Record["Outcome"]),
+        (&json!("Guard"), &json!("1"), &json!("Deny"))
+    );
+    let List = Running.Host.Hooks();
+    ValidateDocument("HookList", &json!(List)).unwrap();
+    let Last = List.Items.last().unwrap();
+    assert_eq!((Last.Hook.as_str(), &Last.Plugin), ("Guard", &None));
+    Publish(1, Definition(2, false)).await.unwrap();
+    assert!(!Refused().await);
+    Publish(2, Definition(3, true)).await.unwrap();
+    assert!(Refused().await);
+    Running
+        .Host
+        .DeleteConfig(&Caller::LocalOwner, "Hooks", "Guard", 3)
+        .await
+        .unwrap();
+    assert!(!Refused().await);
+    Running.Stop().await;
+}
+
+#[tokio::test]
+async fn ADefinitionTheHostCannotRunIsNotPublished() {
+    let Running = Running::Start().await;
+    let Valid = json!({"Id":"Shell","Revision":1,"Enabled":true,"Event":"Stop","Script":{"Language":"Shell","Source":"true"},"ReadsWorkspace":false,"TimeoutSeconds":300});
+    for (Key, Value) in [
+        ("TimeoutSeconds", json!(301)),
+        ("Tools", json!(["Read"])),
+        ("Event", json!("SessionStart")),
+        ("Id", json!("guard.before")),
+        ("Script", json!({"Language":"Perl","Source":"1"})),
+    ] {
+        let mut Body = Valid.clone();
+        Body[Key] = Value;
+        let Refused = Running
+            .Host
+            .PublishConfig(&Caller::LocalOwner, "Hooks", 0, Body.clone())
+            .await;
+        assert_eq!(Refused.unwrap_err().Code, "Config.Invalid", "{Body}");
+    }
+    Running
+        .Host
+        .PublishConfig(&Caller::LocalOwner, "Hooks", 0, Valid)
+        .await
+        .unwrap();
+    Running.Stop().await;
 }

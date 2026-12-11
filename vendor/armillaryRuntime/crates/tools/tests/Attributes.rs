@@ -56,7 +56,7 @@ fn Mcp(Root: &Path) -> Mcp {
     let Binding = |Name: &str, SideEffect| McpBinding {
         Name: Name.into(),
         Description: "Operator-owned echo".into(),
-        Descriptor: json!({"Name":"echo","Description":"remote","InputSchema":{"type":"object","properties":{"Message":{"type":"string"}},"required":["Message"],"additionalProperties":false},"OutputSchema":{"type":"object"}}),
+        Descriptor: json!({"name":"echo","description":"remote","inputSchema":{"type":"object","properties":{"message":{"type":"string"}},"required":["message"],"additionalProperties":false},"outputSchema":{"type":"object"}}),
         SideEffect,
     };
     Mcp::New(
@@ -123,7 +123,7 @@ fn Declared(Key: &str, Approval: ToolApprovalKind) -> ToolAttributes {
 fn ProcessWorker(Approval: ToolApprovalKind) -> ToolAttributes {
     ToolAttributes {
         Isolation: Some(ArmillaryProtocol::ToolIsolation::Process),
-        ..Declared("worker", Approval)
+        ..Declared("Worker", Approval)
     }
 }
 fn Attributes(Tools: &Tools, Name: &str) -> ToolAttributes {

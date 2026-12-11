@@ -23,10 +23,7 @@ const NetworkFiles: [&str; 5] = [
 ];
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(
-    tag = "Kind",
-    deny_unknown_fields
-)]
+#[serde(tag = "Kind", deny_unknown_fields)]
 pub enum WorkerIsolation {
     /// Bubblewrap with read-only system directories, the worker's own directory
     /// read-only, a private `/tmp`, and only the access listed here.
@@ -206,13 +203,14 @@ pub(super) fn Plan(Config: &Program<'_>, Sandbox: Option<&WorkerSandbox>) -> Res
     }))
 }
 
-/// The bubblewrap command that runs `config`'s program under `plan`.
+/// The bubblewrap command that runs `config`'s program under `plan`, with the
+/// Workspace the plan binds where the Host has it.
 pub(super) fn Command(
     Config: &Program<'_>,
     Plan: &Plan,
     Launcher: &Executable,
     Digests: &Digests,
-    Workspace: &Workspace,
+    Workspace: Option<&Workspace>,
 ) -> Result<Sandboxed> {
     Verify(Launcher, Digests)?;
     let mut Command = tokio::process::Command::new(&Launcher.Path);
@@ -261,7 +259,9 @@ pub(super) fn Command(
         Command.arg("--ro-bind").arg(Path).arg(Path);
     }
     let mut Passed = Vec::new();
-    if Plan.BindsWorkspace() {
+    if let Some(Workspace) = Workspace
+        && Plan.BindsWorkspace()
+    {
         let Descriptor =
             OwnedFd::from(Workspace.Directory.try_clone().map_err(|_| {
                 Fault::New("Worker.Workspace", "Workspace descriptor is unavailable")

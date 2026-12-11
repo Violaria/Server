@@ -22,7 +22,7 @@ pub fn TargetId(Target: &GatewayFrozenTarget) -> &str {
 pub fn TargetIdentity(Target: &GatewayFrozenTarget) -> GatewayTargetIdentity {
     match Target {
         GatewayFrozenTarget::Model(Target) => GatewayTargetIdentity {
-            Target: GatewayTargetRef::Model(GatewayModelTargetRef {
+            Target: GatewayTargetVersion::Model(GatewayModelTargetVersion {
                 Kind: "Model".into(),
                 Reference: Version(&Target.Model.Binding.Id, Target.Model.Binding.Revision),
             }),
@@ -39,13 +39,16 @@ pub fn TargetIdentity(Target: &GatewayFrozenTarget) -> GatewayTargetIdentity {
             EmbeddingFingerprint: None,
         },
         GatewayFrozenTarget::Capability(Target) => GatewayTargetIdentity {
-            Target: GatewayTargetRef::Capability(GatewayCapabilityTargetRef {
+            Target: GatewayTargetVersion::Capability(GatewayCapabilityTargetVersion {
                 Kind: "Capability".into(),
                 Reference: Version(
                     &Target.Capability.Binding.Id,
                     Target.Capability.Binding.Revision,
                 ),
-                Capability: Target.Capability.Binding.Capability.clone(),
+                Capability: Version(
+                    &Target.Capability.Capability.Id,
+                    Target.Capability.Capability.Revision,
+                ),
             }),
             Instance: Version(
                 &Target.Capability.Instance.Id,
@@ -72,7 +75,7 @@ pub fn InstancePolicy(Target: &GatewayFrozenTarget) -> &GatewayInstancePolicy {
 pub fn ValidateSnapshot(Snapshot: &GatewayRouteSnapshot) -> Result<()> {
     ValidateDocument("GatewayRouteSnapshot", &json!(Snapshot)).map_err(Invalid)?;
     ValidateRoute(&Snapshot.Route)?;
-    if Snapshot.Route.Policy != Version(&Snapshot.Policy.Id, Snapshot.Policy.Revision) {
+    if Snapshot.Route.Policy.Id != Snapshot.Policy.Id {
         return Err(Invalid("Snapshot policy does not match the route"));
     }
     if Snapshot.Targets.len() != Snapshot.Route.Candidates.len() {
@@ -90,7 +93,7 @@ pub fn ValidateSnapshot(Snapshot: &GatewayRouteSnapshot) -> Result<()> {
             .iter()
             .find(|Entry| Entry.Id == TargetId(Target))
             .ok_or_else(|| Invalid("Frozen target is absent from route"))?;
-        if Candidate.Target != Identity.Target
+        if !super::TargetNames(&Candidate.Target, &Identity.Target)
             // A policy belongs to an instance ID and serves every revision of it.
             || InstancePolicy(Target).Instance.Id != Identity.Instance.Id
         {
@@ -108,15 +111,13 @@ pub fn ValidateSnapshot(Snapshot: &GatewayRouteSnapshot) -> Result<()> {
                 )),
             ),
         };
-        if BindingInstance != &Identity.Instance {
+        if BindingInstance.Id != Identity.Instance.Id {
             return Err(Invalid("Binding instance differs from resolved instance"));
         }
         if let Some((Reference, Capability)) = ActualCapability
-            && Reference != &Version(&Capability.Id, Capability.Revision)
+            && Reference.Id != Capability.Id
         {
-            return Err(Invalid(
-                "Capability definition revision differs from binding",
-            ));
+            return Err(Invalid("Capability definition differs from binding"));
         }
     }
     Ok(())

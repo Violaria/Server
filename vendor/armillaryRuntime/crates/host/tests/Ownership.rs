@@ -31,15 +31,15 @@ async fn Seed(Host: &Host) {
     for (Kind, Body) in [
         (
             "Instances",
-            json!({"Id":"local","Revision":1,"Driver":"vLLM","Endpoint":"http://127.0.0.1:1","ResourceGroup":"gpu","MaxConcurrency":1,"Parameters":{"contextMeter":"Utf8Estimate"}}),
+            json!({"Id":"local","Revision":1,"Driver":"vLLM","Endpoint":"http://127.0.0.1:1","ResourceGroup":"gpu","MaxConcurrency":1,"Parameters":{"ContextMeter":"Utf8Estimate"}}),
         ),
         (
             "Bindings",
-            json!({"Id":"brain","Revision":1,"Instance":{"Id":"local","Revision":1},"ProviderModel":"Fixture","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}}),
+            json!({"Id":"brain","Revision":1,"Instance":{"Id":"local"},"ProviderModel":"fixture","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}}),
         ),
         (
             "Recipes",
-            json!({"Id":"Agent","Revision":1,"ModelRoute":{"Id":"brain","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Read"],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":20}}),
+            json!({"Id":"Agent","Revision":1,"ModelRoute":{"Id":"brain"},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Read"],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":20}}),
         ),
     ] {
         if Kind == "Recipes" {
@@ -66,17 +66,17 @@ async fn AgentConfigurationIsFrozenWithoutChangingLegacySnapshots() {
         Host.Meta()
             .Features
             .iter()
-            .any(|Feature| Feature == "sessionAgents")
+            .any(|Feature| Feature == "SessionAgents")
     );
     // Imported definitions are frozen along with their dependency closure.
     Host.Store.PublishConfig("Agents", 0, json!({
-        "Id":"reader","Revision":1,"ModelRoute":{"Id":"brain","Revision":1},
+        "Id":"reader","Revision":1,"ModelRoute":{"Id":"brain"},
         "Prompt":{"Mode":"None"},"Tools":["Read"],"Delegates":[],
         "Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":20,"MaxTokensPerTurn":512}
     })).await.unwrap();
     let mut Recipe = Host.Config("Recipes", "Agent", 1).await.unwrap();
     Recipe["Revision"] = json!(2);
-    Recipe["Agents"] = json!({"Bindings":{"reader":{"Id":"reader","Revision":1}},"MaxAgents":4,"MaxActiveExecutions":2,"MaxDepth":2,"MaxExecutions":8,"MaxInboxMessages":4,"MaxInboxBytes":4096,"MaxTranscriptBytes":131072});
+    Recipe["Agents"] = json!({"Bindings":{"reader":{"Id":"reader"}},"MaxAgents":4,"MaxActiveExecutions":2,"MaxDepth":2,"MaxExecutions":8,"MaxInboxMessages":4,"MaxInboxBytes":4096,"MaxTranscriptBytes":131072});
     Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes", 1, Recipe)
         .await
         .unwrap();
@@ -286,7 +286,7 @@ async fn CommandRecipeCannotOmitExplicitApproval() {
         .await
         .unwrap();
     Seed(&Host).await;
-    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes", 0, json!({"Id":"bad","Revision":1,"ModelRoute":{"Id":"brain","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Exec"],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":20}})).await.unwrap();
+    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes", 0, json!({"Id":"bad","Revision":1,"ModelRoute":{"Id":"brain"},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Exec"],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":20}})).await.unwrap();
     let Error = Host
         .CreateSession(
             &ArmillaryHost::Caller::LocalOwner,

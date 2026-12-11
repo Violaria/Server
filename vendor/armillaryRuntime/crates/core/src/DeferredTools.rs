@@ -183,8 +183,8 @@ mod Tests {
     #[test]
     fn FoundToolsFollowPinnedToolsInTheOrderTheyWereFound() {
         let Snapshot: SessionSnapshot = serde_json::from_value(json!({
-            "Recipe":{"Id":"r","Revision":1,"ModelBinding":{"Id":"b","Revision":1},"Prompts":{},"Permissions":{"AllowedTools":["Read","ToolSearch","Alpha","Beta","Gamma"],"RequireApproval":[],"DeferredTools":["Alpha","Beta","Gamma"]},"Budget":{"MaxTurns":4,"MaxOutputTokens":256,"TimeoutSeconds":10}},
-            "Binding":{"Id":"b","Revision":1,"Instance":{"Id":"i","Revision":1},"ProviderModel":"opaque","ContextTokens":256,"MaxOutputTokens":64,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}},
+            "Recipe":{"Id":"r","Revision":1,"ModelBinding":{"Id":"b"},"Prompts":{},"Permissions":{"AllowedTools":["Read","ToolSearch","Alpha","Beta","Gamma"],"RequireApproval":[],"DeferredTools":["Alpha","Beta","Gamma"]},"Budget":{"MaxTurns":4,"MaxOutputTokens":256,"TimeoutSeconds":10}},
+            "Binding":{"Id":"b","Revision":1,"Instance":{"Id":"i"},"ProviderModel":"opaque","ContextTokens":256,"MaxOutputTokens":64,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}},
             "Instance":{"Id":"i","Revision":1,"Driver":"vLLM","Endpoint":"http://localhost","ResourceGroup":"gpu","MaxConcurrency":1,"Parameters":{}},"Prompts":{},
             "ToolDefinitions":[Tool("Alpha"),Tool("Read"),Tool("Beta"),Tool(SearchTool),Tool("Gamma")]
         }))

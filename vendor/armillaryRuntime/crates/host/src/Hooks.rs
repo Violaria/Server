@@ -1,17 +1,70 @@
-//! Runs the hooks of local plugins and records what they decide.
+//! Runs the hooks of local plugins and of the configuration, and records what
+//! they decide.
 use crate::*;
 use ArmillaryCore::Hooks::{HookHost, HookVerdict};
-use ArmillaryTools::HookPrograms;
+use ArmillaryTools::{HookProgram, HookPrograms, WorkerSandbox};
+use std::sync::RwLock;
 
 /// The time all hooks of one Session event share.
 const SessionHooks: Duration = Duration::from_secs(4);
 
 pub(crate) struct Hooks {
-    /// The configured hooks in the order they are asked.
-    pub(crate) Views: Vec<HookView>,
-    pub(crate) Programs: HookPrograms,
-    pub(crate) Tools: Arc<Tools>,
-    pub(crate) Store: Store,
+    /// The hooks of the local plugins, as the Host's configuration file has them.
+    Plugins: Vec<LocalPlugins::LocalPlugin>,
+    Sandbox: Option<WorkerSandbox>,
+    /// What runs now; publishing or deleting a hook replaces it.
+    Current: RwLock<Arc<Loaded>>,
+    /// Held while the hooks are read again, so the last read is the newest.
+    Reading: Mutex<()>,
+    Tools: Arc<Tools>,
+    Store: Store,
+}
+
+/// The hooks in the order they are asked, with their programs.
+struct Loaded {
+    Views: Vec<HookView>,
+    Programs: HookPrograms,
+}
+
+/// The program of a published hook: its script as an argument of the
+/// interpreter, run where every sandbox already reads.
+fn Program(Definition: &HookDefinition) -> HookProgram {
+    let (Interpreter, Options): (_, &[&str]) = match Definition.Script.Language {
+        HookLanguage::Python => ("/usr/bin/python3", &["-I", "-c"]),
+        HookLanguage::Shell => ("/usr/bin/bash", &["-c"]),
+    };
+    HookProgram {
+        Id: Definition.Id.clone(),
+        Program: Interpreter.into(),
+        Arguments: Options
+            .iter()
+            .map(|Option| (*Option).to_owned())
+            .chain([Definition.Script.Source.clone()])
+            .collect(),
+        Directory: "/usr/bin".into(),
+        Files: None,
+        TimeoutSeconds: Definition.TimeoutSeconds,
+        ReadsWorkspace: Definition.ReadsWorkspace,
+    }
+}
+
+impl Loaded {
+    /// The hooks of `event` for one Workspace and, for a tool event, one tool.
+    fn Applicable<'a>(
+        &'a self,
+        Event: &'a HookEvent,
+        Workspace: &'a str,
+        Tool: Option<&'a str>,
+    ) -> impl Iterator<Item = &'a HookView> {
+        self.Views.iter().filter(move |View| {
+            View.Event == *Event
+                && View
+                    .Workspaces
+                    .as_ref()
+                    .is_none_or(|Granted| Granted.iter().any(|Id| Id == Workspace))
+                && Tool.is_none_or(|Tool| Covers(View.Tools.as_ref(), Tool))
+        })
+    }
 }
 
 /// What a hook's program answered: its objection, or why it has none to give.
@@ -48,30 +101,104 @@ fn Read(Event: &HookEvent, Printed: Value) -> Result<HookOutput> {
 }
 
 impl Hooks {
-    /// The hooks of `event` for one Workspace and, for a tool event, one tool.
-    fn Applicable<'a>(
-        &'a self,
-        Event: &'a HookEvent,
-        Workspace: &'a str,
-        Tool: Option<&'a str>,
-    ) -> impl Iterator<Item = &'a HookView> {
-        self.Views.iter().filter(move |View| {
-            View.Event == *Event
-                && View.Workspaces.iter().any(|Granted| Granted == Workspace)
-                && Tool.is_none_or(|Tool| Covers(View.Tools.as_ref(), Tool))
+    pub(crate) async fn Open(Config: &HostConfig, Tools: Arc<Tools>, Store: Store) -> Result<Self> {
+        let Plugins = Config.LocalPlugins.clone();
+        let Sandbox = Config.WorkerSandbox();
+        let Loaded = Self::Load(&Plugins, Sandbox.as_ref(), &Store).await?;
+        Ok(Self {
+            Plugins,
+            Sandbox,
+            Current: RwLock::new(Arc::new(Loaded)),
+            Reading: Mutex::default(),
+            Tools,
+            Store,
         })
+    }
+    /// The hooks of the plugins, then the enabled published ones by ID. A
+    /// published hook that can no longer run stays listed, so that a call it
+    /// checks is refused rather than let through.
+    async fn Load(
+        Plugins: &[LocalPlugins::LocalPlugin],
+        Sandbox: Option<&WorkerSandbox>,
+        Store: &Store,
+    ) -> Result<Loaded> {
+        let (mut Views, Programs) = LocalPlugins::Hooks(Plugins)?;
+        let mut Programs = HookPrograms::New(Programs, Sandbox.cloned())?;
+        let mut Newest = BTreeMap::new();
+        for Body in Store.Configs("Hooks").await? {
+            let Definition: HookDefinition = serde_json::from_value(Body)
+                .map_err(|Error| Fault::New("Config.Invalid", Error.to_string()))?;
+            Newest.insert(Definition.Id.clone(), Definition);
+        }
+        for Definition in Newest.into_values().filter(|Hook| Hook.Enabled) {
+            if Views.iter().any(|View| View.Hook == Definition.Id) {
+                eprintln!("Hook {}: a local plugin has this name", Definition.Id);
+                continue;
+            }
+            if let Err(Error) = Programs.Add(Program(&Definition), Sandbox) {
+                eprintln!("Hook {}: {}", Definition.Id, Error.Code);
+            }
+            Views.push(HookView {
+                Hook: Definition.Id,
+                Plugin: None,
+                Version: Definition.Revision.to_string(),
+                Event: Definition.Event,
+                Tools: Definition.Tools,
+                Workspaces: Definition.Workspaces,
+                ReadsWorkspace: Definition.ReadsWorkspace,
+                TimeoutSeconds: Definition.TimeoutSeconds,
+            });
+        }
+        Ok(Loaded { Views, Programs })
+    }
+    /// Reads the published hooks again; calls under way keep those they began with.
+    async fn Reload(&self) -> Result<()> {
+        let _Reading = self.Reading.lock().await;
+        let Loaded = Self::Load(&self.Plugins, self.Sandbox.as_ref(), &self.Store).await?;
+        *self.Current.write().expect("hooks") = Arc::new(Loaded);
+        Ok(())
+    }
+    fn Current(&self) -> Arc<Loaded> {
+        self.Current.read().expect("hooks").clone()
+    }
+    /// Refuses a definition this Host could not run.
+    pub(crate) fn Validate(&self, Definition: &HookDefinition) -> Result<()> {
+        let Invalid = |Field: &str, Message: &str| {
+            Err(Fault::New("Config.Invalid", Message).Param("Field", Field))
+        };
+        let Limit = LocalPlugins::TimeLimit(&Definition.Event);
+        if Definition.TimeoutSeconds > Limit {
+            return Err(
+                Fault::New("Config.Invalid", "The event does not allow this time limit")
+                    .Param("Field", "TimeoutSeconds")
+                    .Param("Limit", Limit),
+            );
+        }
+        if !LocalPlugins::ValidTools(&Definition.Event, Definition.Tools.as_deref()) {
+            return Invalid("Tools", "The event does not allow these tools");
+        }
+        let Taken = self
+            .Current()
+            .Views
+            .iter()
+            .any(|View| View.Plugin.is_some() && View.Hook == Definition.Id);
+        if Taken {
+            return Invalid("Id", "A local plugin has a hook of this name");
+        }
+        HookPrograms::New(vec![Program(Definition)], self.Sandbox.clone()).map(drop)
     }
     /// Asks one hook and records its answer. The outer error is a cancelled
     /// execution or a Store that cannot record.
     async fn Ask(
         &self,
+        Loaded: &Loaded,
         View: &HookView,
         Context: &SessionContext,
         Input: &HookInput,
     ) -> Result<Answer> {
         let mut Input = Input.clone();
         Input.Hook = View.Hook.clone();
-        let Answer = self.Answer(Context, &Input).await;
+        let Answer = self.Answer(Loaded, Context, &Input).await;
         let (Outcome, Message) = match &Answer {
             Err(Fault) if Fault.Code == "Run.Cancelled" => return Err(Fault::Cancelled()),
             Err(Fault) => (Fault.Code.as_str(), None),
@@ -83,11 +210,15 @@ impl Hooks {
         self.Record(View, &Input, Outcome, Message).await?;
         Ok(Answer)
     }
-    async fn Answer(&self, Context: &SessionContext, Input: &HookInput) -> Answer {
-        let Workspace = self.Tools.Workspace(Context)?;
-        let Printed = self
+    async fn Answer(&self, Loaded: &Loaded, Context: &SessionContext, Input: &HookInput) -> Answer {
+        // A folder of a client's computer is not on the Host.
+        let Workspace = match Context.Snapshot.Folder {
+            Some(_) => None,
+            None => Some(self.Tools.Workspace(Context)?),
+        };
+        let Printed = Loaded
             .Programs
-            .Run(Input.clone(), &Workspace, &Context.Control.Cancel)
+            .Run(Input.clone(), Workspace.as_ref(), &Context.Control.Cancel)
             .await?;
         Printed
             .map(|Printed| Read(&Input.Event, Printed))
@@ -169,11 +300,9 @@ impl ScopedHooks {
         Input: &HookInput,
     ) -> Result<Vec<HookNotice>> {
         let mut Notices = Vec::new();
-        for View in self
-            .Hooks
-            .Applicable(&Input.Event, &Context.WorkspaceId, Tool)
-        {
-            if let Ok(Some(Output)) = self.Hooks.Ask(View, Context, Input).await? {
+        let Loaded = self.Hooks.Current();
+        for View in Loaded.Applicable(&Input.Event, &Context.WorkspaceId, Tool) {
+            if let Ok(Some(Output)) = self.Hooks.Ask(&Loaded, View, Context, Input).await? {
                 Notices.push(HookNotice {
                     Hook: View.Hook.clone(),
                     Message: Output.Message,
@@ -189,11 +318,9 @@ impl HookHost for ScopedHooks {
         let mut Input = self.Input(Context, HookEvent::PreToolUse);
         Input.Call = Some(Call.clone());
         let mut Asked = None;
-        for View in self
-            .Hooks
-            .Applicable(&Input.Event, &Context.WorkspaceId, Some(&Call.Name))
-        {
-            match self.Hooks.Ask(View, Context, &Input).await? {
+        let Loaded = self.Hooks.Current();
+        for View in Loaded.Applicable(&Input.Event, &Context.WorkspaceId, Some(&Call.Name)) {
+            match self.Hooks.Ask(&Loaded, View, Context, &Input).await? {
                 Err(Fault) => {
                     return Ok(HookVerdict::Refuse(
                         Fault::New(
@@ -254,8 +381,15 @@ impl HookHost for ScopedHooks {
 impl Host {
     pub fn Hooks(&self) -> HookList {
         HookList {
-            Items: self.Hooks.Views.clone(),
+            Items: self.Hooks.Current().Views.clone(),
         }
+    }
+    /// The hooks follow a configuration of `kind` that was published or deleted.
+    pub(crate) async fn FollowConfig(&self, Kind: &str) -> Result<()> {
+        if Kind == "Hooks" {
+            self.Hooks.Reload().await?;
+        }
+        Ok(())
     }
     /// Tells the hooks of `event` that the Session's state changed.
     pub(crate) async fn RunSessionHooks(&self, View: &SessionView, Event: HookEvent) {
@@ -264,8 +398,8 @@ impl Host {
         }
     }
     async fn AskSessionHooks(&self, Session: &SessionView, Event: HookEvent) -> Result<()> {
-        let mut Hooks = self
-            .Hooks
+        let Loaded = self.Hooks.Current();
+        let mut Hooks = Loaded
             .Applicable(&Event, &Session.WorkspaceId, None)
             .peekable();
         if Hooks.peek().is_none() {
@@ -302,7 +436,8 @@ impl Host {
         let Deadline = tokio::time::Instant::now() + SessionHooks;
         for View in Hooks {
             let Asked =
-                tokio::time::timeout_at(Deadline, self.Hooks.Ask(View, &Context, &Input)).await;
+                tokio::time::timeout_at(Deadline, self.Hooks.Ask(&Loaded, View, &Context, &Input))
+                    .await;
             match Asked {
                 Ok(Answer) => drop(Answer?),
                 Err(_) => {

@@ -75,20 +75,20 @@ impl NodeExecutor for Probe {
     }
 }
 async fn Chat(Json(Body): Json<Value>) -> impl IntoResponse {
-    let System = Body["Messages"]
+    let System = Body["messages"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|Message| Message["Role"] == "System")
-        .and_then(|Message| Message["Content"].as_str())
+        .find(|Message| Message["role"] == "system")
+        .and_then(|Message| Message["content"].as_str())
         .unwrap_or_default();
     if System.starts_with("fixture-orchestrator-") {
-        let Input = Body["Messages"]
+        let Input = Body["messages"]
             .as_array()
             .unwrap()
             .iter()
-            .find(|Message| Message["Role"] == "User")
-            .unwrap()["Content"]
+            .find(|Message| Message["role"] == "user")
+            .unwrap()["content"]
             .as_str()
             .unwrap();
         let Text = if System == "fixture-orchestrator-review" {
@@ -105,18 +105,18 @@ async fn Chat(Json(Body): Json<Value>) -> impl IntoResponse {
             ),
         );
     }
-    let Last = Body["Messages"].as_array().unwrap().last().unwrap();
-    let Done = Last["Role"] == "Tool";
+    let Last = Body["messages"].as_array().unwrap().last().unwrap();
+    let Done = Last["role"] == "tool";
     let Delta = if Done {
-        json!({"Content":"Accepted."})
+        json!({"content":"Accepted."})
     } else {
-        json!({"tool_calls":[{"index":0,"id":Id(),"type":"function","function":{"name":"StartJob","arguments":json!({"Kind":"Escapement","Input":serde_json::from_str::<Value>(Last["Content"].as_str().unwrap()).unwrap()}).to_string()}}]})
+        json!({"tool_calls":[{"index":0,"id":Id(),"type":"function","function":{"name":"StartJob","arguments":json!({"Kind":"Escapement","Input":serde_json::from_str::<Value>(Last["content"].as_str().unwrap()).unwrap()}).to_string()}}]})
     };
     (
         [(header::CONTENT_TYPE, "text/event-stream")],
         format!(
             "data: {}\n\ndata: [DONE]\n\n",
-            json!({"choices":[{"index":0,"delta":Delta,"finish_reason":if Done{"Stop"}else{"tool_calls"}}]})
+            json!({"choices":[{"index":0,"delta":Delta,"finish_reason":if Done{"stop"}else{"tool_calls"}}]})
         ),
     )
 }
@@ -155,7 +155,7 @@ impl Fixture {
             .await
             .unwrap();
         });
-        let Config:HostConfig=serde_json::from_value(json!({"DataDir":Dir.path().join("data"),"Workspaces":{"work":Dir.path()},"Jobs":{"workflowDescription":"Submit an escapement workflow Job with workflow alias and input.","MaxConcurrent":2,"MaxActivePerSession":4,"Descriptions":{"StartJob":"Submit a Job.","GetJob":"Read a Job.","CancelJob":"Cancel a Job."}}})).unwrap();
+        let Config:HostConfig=serde_json::from_value(json!({"DataDir":Dir.path().join("data"),"Workspaces":{"work":Dir.path()},"Jobs":{"WorkflowDescription":"Submit an escapement workflow Job with workflow alias and input.","MaxConcurrent":2,"MaxActivePerSession":4,"Descriptions":{"StartJob":"Submit a Job.","GetJob":"Read a Job.","CancelJob":"Cancel a Job."}}})).unwrap();
         let Probe = Probe::New("v1");
         Nodes.push(Probe.clone());
         let Host = Host::Open(
@@ -167,12 +167,11 @@ impl Fixture {
         )
         .await
         .unwrap();
-        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Instances",0,json!({"Id":"i","Revision":1,"Driver":"vLLM","Endpoint":Endpoint,"ResourceGroup":"g","MaxConcurrency":1,"Parameters":{"contextMeter":"Utf8Estimate"}})).await.unwrap();
-        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Bindings",0,json!({"Id":"b","Revision":1,"Instance":{"Id":"i","Revision":1},"ProviderModel":"Fixture","Parameters":{},"ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Recipe":{"Version":"1","Profile":"Agent"}})).await.unwrap();
-        let mut Bindings = json!({"flow":{"Id":"flow","Revision":1}});
+        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Instances",0,json!({"Id":"i","Revision":1,"Driver":"vLLM","Endpoint":Endpoint,"ResourceGroup":"g","MaxConcurrency":1,"Parameters":{"ContextMeter":"Utf8Estimate"}})).await.unwrap();
+        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Bindings",0,json!({"Id":"b","Revision":1,"Instance":{"Id":"i"},"ProviderModel":"Fixture","Parameters":{},"ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Recipe":{"Version":"1","Profile":"Agent"}})).await.unwrap();
+        let mut Bindings = json!({"flow":{"Id":"flow"}});
         for Child in Children {
-            Bindings[Child["Id"].as_str().unwrap()] =
-                json!({"Id":Child["Id"],"Revision":Child["Revision"]});
+            Bindings[Child["Id"].as_str().unwrap()] = json!({"Id":Child["Id"]});
             Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Workflows", 0, Child)
                 .await
                 .unwrap();
@@ -185,12 +184,12 @@ impl Fixture {
         )
         .await
         .unwrap();
-        for Role in ["write", "Review"] {
+        for Role in ["write", "review"] {
             Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Prompts",0,json!({"Id":Role,"Revision":1,"Content":format!("fixture-orchestrator-{Role}"),"Variables":[]})).await.unwrap();
         }
         crate::ModelRoutes::Single(&Host.Store, "b", 1).await;
         // The four workflow samples share their Run with the two controller turns.
-        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes",0,json!({"Id":"r","Revision":1,"ModelRoute":{"Id":"b","Revision":1},"WorkflowBindings":Bindings,"Prompts":{"System":{"Mode":"None"},"write":{"Mode":"Reference","Reference":{"Id":"write","Revision":1}},"review":{"Mode":"Reference","Reference":{"Id":"Review","Revision":1}}},"Permissions":{"AllowedTools":["StartJob","GetJob","CancelJob"],"RequireApproval":["StartJob"]},"Budget":{"MaxTurns":6,"MaxOutputTokens":4096,"TimeoutSeconds":30}})).await.unwrap();
+        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes",0,json!({"Id":"r","Revision":1,"ModelRoute":{"Id":"b"},"WorkflowBindings":Bindings,"Prompts":{"System":{"Mode":"None"},"write":{"Mode":"Reference","Reference":{"Id":"write"}},"review":{"Mode":"Reference","Reference":{"Id":"review"}}},"Permissions":{"AllowedTools":["StartJob","GetJob","CancelJob"],"RequireApproval":["StartJob"]},"Budget":{"MaxTurns":6,"MaxOutputTokens":4096,"TimeoutSeconds":30}})).await.unwrap();
         Self {
             Host,
             Probe,
@@ -400,7 +399,7 @@ fn DagMappingRejectsCyclesUnknownRefsAndExpansionAndPreservesMarkerLiterals() {
     );
     assert!(Graph(&serde_json::from_value(Valid.clone()).unwrap()).is_ok());
     for (Field, Value, Code) in [
-        ("dependsOn", json!(["b"]), "Workflow.Cycle"),
+        ("DependsOn", json!(["b"]), "Workflow.Cycle"),
         (
             "Input",
             json!({"$Step":"missing","Pointer":""}),
@@ -621,7 +620,7 @@ async fn ShutdownResumeReusesCommittedNodesAndRejectsDriftAndDuplicateResume() {
     let Result = Fixture.Wait(&SessionId, &JobId, JobState::Completed).await;
     let Calls = Fixture.Probe.Calls.lock().await;
     assert_eq!(Calls["saved"], 1);
-    assert_eq!(Calls["blocked"], 2);
+    assert_eq!(Calls["Blocked"], 2);
     drop(Calls);
     assert_eq!(Result.WorkflowSteps.unwrap().len(), 3);
     Fixture.Finish().await;
@@ -716,7 +715,7 @@ async fn FailureResumeKeepsCheckpointInputAndAttemptBudgetAndOwner() {
             .Code,
         "Workflow.Attempts"
     );
-    assert_eq!(Fixture.Probe.Calls.lock().await["once"], 1);
+    assert_eq!(Fixture.Probe.Calls.lock().await["Once"], 1);
     Fixture.Finish().await;
 }
 
@@ -814,7 +813,7 @@ async fn AbruptProcessExitRecoversStepIntentAndBackupWithoutReplayingCompletedNo
     .await
     .unwrap();
     assert!(!Probe.Calls.lock().await.contains_key("saved"));
-    assert_eq!(Probe.Calls.lock().await["blocked"], 1);
+    assert_eq!(Probe.Calls.lock().await["Blocked"], 1);
     let Completed = Host
         .Job(&ArmillaryHost::Caller::LocalOwner, Session, JobId)
         .await
@@ -903,8 +902,8 @@ async fn NestedBatchesKeepPathsOrderAndPinnedChildRevisionsWithOneSlot() {
     );
     let Middle = ChildFlow(
         "middle",
-        vec![Composed("Call", "Subflow", "leaf", json!({"$Input":""}), 0)],
-        json!({"$Step":"Call","Pointer":""}),
+        vec![Composed("call", "Subflow", "leaf", json!({"$Input":""}), 0)],
+        json!({"$Step":"call","Pointer":""}),
     );
     let Input = json!([null,"星",{"x":2}]);
     let mut Root = Definition(
@@ -967,7 +966,7 @@ async fn NestedBatchesKeepPathsOrderAndPinnedChildRevisionsWithOneSlot() {
             .Items
             .iter()
             .any(|Manifest| Manifest.Kind == "Foreach"
-                && Manifest.ConfigSchema["properties"]["maxItems"]["maximum"] == 16)
+                && Manifest.ConfigSchema["properties"]["MaxItems"]["maximum"] == 16)
     );
     Fixture.Finish().await;
 }
@@ -1577,7 +1576,7 @@ async fn UnpublishedTrialPinsItsOwnRootAndUsesOrdinaryApproval() {
         );
         let Frozen = Host.Store.RunSnapshot(&Run.Id).await.unwrap();
         assert_eq!(
-            json!(Frozen.WorkflowDefinitions.unwrap()["Trial"]),
+            json!(Frozen.WorkflowDefinitions.unwrap()["trial"]),
             Candidate
         );
         assert_eq!(

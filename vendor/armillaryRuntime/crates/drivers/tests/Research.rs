@@ -82,10 +82,10 @@ fn Egress() -> BTreeMap<String, Egress> {
 }
 fn Scope(Endpoint: &str) -> ResearchScope {
     let Url = reqwest::Url::parse(Endpoint).unwrap();
-    serde_json::from_value(json!({"id":"scope","revision":1,"publicWeb":false,"allowedOrigins":[Url.origin().ascii_serialization()],"allowedPorts":[Url.port_or_known_default().unwrap()],"egressRef":"internal","maxRedirects":3,"timeoutMs":2000,"maxWireBytes":1048576,"maxDecodedBytes":1048576,"maxTextBytes":1024})).unwrap()
+    serde_json::from_value(json!({"Id":"scope","Revision":1,"PublicWeb":false,"AllowedOrigins":[Url.origin().ascii_serialization()],"AllowedPorts":[Url.port_or_known_default().unwrap()],"EgressRef":"internal","MaxRedirects":3,"TimeoutMs":2000,"MaxWireBytes":1048576,"MaxDecodedBytes":1048576,"MaxTextBytes":1024})).unwrap()
 }
 fn Binding(Endpoint: &str) -> ResolvedWebSearch {
-    serde_json::from_value(json!({"recipe":{"id":"web","revision":1,"instance":{"id":"local","revision":1},"nativeParameters":{"query":{"engines":"google,bing","language":"zh-CN","safesearch":1}},"allowedOverrides":["/query/pageno","/query/time_range"],"allowedDomains":[],"blockedDomains":[],"maxResults":20},"instance":{"id":"local","revision":1,"provider":"searxng","endpoint":Endpoint,"scope":{"id":"scope","revision":1},"maxConcurrency":2},"scope":Scope(Endpoint)})).unwrap()
+    serde_json::from_value(json!({"Recipe":{"Id":"web","Revision":1,"Instance":{"Id":"local","Revision":1},"NativeParameters":{"Query":{"engines":"google,bing","language":"zh-CN","safesearch":1}},"AllowedOverrides":["/Query/pageno","/Query/time_range"],"AllowedDomains":[],"BlockedDomains":[],"MaxResults":20},"Instance":{"Id":"local","Revision":1,"Provider":"Searxng","Endpoint":Endpoint,"Scope":{"Id":"scope","Revision":1},"MaxConcurrency":2},"Scope":Scope(Endpoint)})).unwrap()
 }
 async fn ReadHead(Socket: &mut tokio::net::TcpStream) -> String {
     let mut Bytes = Vec::new();
@@ -101,7 +101,7 @@ async fn Endpoint() -> (TcpListener, String) {
 }
 fn Input(Overrides: Value) -> ResearchSearchRequest {
     serde_json::from_value(
-        json!({"binding":"web","query":"Rust async","nativeOverrides":Overrides}),
+        json!({"Binding":"web","Query":"Rust async","NativeOverrides":Overrides}),
     )
     .unwrap()
 }
@@ -189,11 +189,11 @@ async fn ResearchSearxngPreservesNativeParametersPartialErrorsAndOriginalRespons
     let Provider = SearxngSearch::New(&Egress(), BTreeMap::new()).unwrap();
     let mut Binding = Binding(&Url);
     Binding.Recipe.AllowedDomains = vec!["rust-lang.org".into()];
-    Binding.Recipe.NativeParameters.get_mut("query").unwrap()["future_native"] = json!("kept");
+    Binding.Recipe.NativeParameters.get_mut("Query").unwrap()["future_native"] = json!("kept");
     let Result = Provider
         .Search(
             &Binding,
-            &Input(json!({"query":{"pageno":2,"time_range":"month"}})),
+            &Input(json!({"Query":{"pageno":2,"time_range":"month"}})),
             &CancellationToken::new(),
         )
         .await
@@ -215,9 +215,9 @@ async fn ResearchPreflightDeniesUnboundOverridesAndCredentialsBeforeNetwork() {
     let Provider = SearxngSearch::New(&Egress(), BTreeMap::new()).unwrap();
     let Config = Binding(&Url);
     for Overrides in [
-        json!({"query":{"engines":"unauthorized"}}),
-        json!({"headers":{"authorization":"secret"}}),
-        json!({"endpoint":"http://127.0.0.1/"}),
+        json!({"Query":{"engines":"unauthorized"}}),
+        json!({"Headers":{"authorization":"secret"}}),
+        json!({"Endpoint":"http://127.0.0.1/"}),
     ] {
         assert!(
             Provider
@@ -231,8 +231,9 @@ async fn ResearchPreflightDeniesUnboundOverridesAndCredentialsBeforeNetwork() {
             .await
             .is_err()
     );
+    // The recipe names its instance by ID; another instance is refused.
     let mut Changed = Config;
-    Changed.Instance.Revision = 2;
+    Changed.Instance.Id = "other".into();
     assert!(Provider.Validate(&Changed).is_err());
 }
 #[tokio::test]
@@ -272,7 +273,7 @@ async fn ResearchProviderRedirectNeverForwardsCredentials() {
 #[test]
 fn ResearchBraveNativeFieldsBoundsAndExtensionPreservation() {
     let Provider = BraveSearch::New(&Egress(), BTreeMap::new()).unwrap();
-    let Params = json!({"query":{"q":"Rust","country":"US","search_lang":"en","ui_lang":"en-US","count":20,"offset":9,"safesearch":"strict","spellcheck":false,"freshness":"2026-01-01to2026-11-10","text_decorations":false,"result_filter":["web","news"],"units":"metric","goggles":["https://example.com/ranking"],"extra_snippets":true,"summary":true,"enable_rich_callback":true,"include_fetch_metadata":true,"operators":true,"operators_fallback":false,"future_native":"kept"},"headers":{"api-version":"2026-11-10","x-loc-lat":35.5,"x-loc-long":-120.5,"x-loc-timezone":"Asia/Shanghai","cache-control":"no-cache"}});
+    let Params = json!({"Query":{"q":"Rust","country":"US","search_lang":"en","ui_lang":"en-US","count":20,"offset":9,"safesearch":"strict","spellcheck":false,"freshness":"2026-01-01to2026-11-10","text_decorations":false,"result_filter":["web","news"],"units":"metric","goggles":["https://example.com/ranking"],"extra_snippets":true,"summary":true,"enable_rich_callback":true,"include_fetch_metadata":true,"operators":true,"operators_fallback":false,"future_native":"kept"},"Headers":{"api-version":"2026-11-10","x-loc-lat":35.5,"x-loc-long":-120.5,"x-loc-timezone":"Asia/Shanghai","cache-control":"no-cache"}});
     Provider.ValidateParameters(&Params).unwrap();
     for (Key, Value) in [
         ("count", json!(21)),
@@ -283,7 +284,7 @@ fn ResearchBraveNativeFieldsBoundsAndExtensionPreservation() {
         ("q", json!("x".repeat(601))),
     ] {
         let mut Bad = Params.clone();
-        Bad["query"][Key] = Value;
+        Bad["Query"][Key] = Value;
         assert!(Provider.ValidateParameters(&Bad).is_err(), "{Key}");
     }
     for (Key, Value) in [
@@ -294,7 +295,7 @@ fn ResearchBraveNativeFieldsBoundsAndExtensionPreservation() {
         ("x-loc-city", json!("bad\r\nHeader: value")),
     ] {
         let mut Bad = Params.clone();
-        Bad["headers"][Key] = Value;
+        Bad["Headers"][Key] = Value;
         assert!(Provider.ValidateParameters(&Bad).is_err(), "{Key}");
     }
 }
@@ -401,7 +402,7 @@ fn BuiltInSearchProvidersAreOnePerServiceWithTheirOwnRulesAndCredentials() {
         .iter()
         .map(|Provider| Provider.Id().to_owned())
         .collect();
-    assert_eq!(Ids, ["searxng", "braveWeb"]);
+    assert_eq!(Ids, ["Searxng", "BraveWeb"]);
     let Schema = |Id: &str| {
         Providers
             .iter()
@@ -410,19 +411,19 @@ fn BuiltInSearchProvidersAreOnePerServiceWithTheirOwnRulesAndCredentials() {
             .ParametersSchema()
     };
     // Each service catalogues only its own parameters and headers.
-    assert!(Schema("searxng")["properties"]["query"]["properties"]["engines"].is_object());
-    assert!(Schema("searxng")["properties"]["query"]["properties"]["goggles"].is_null());
-    assert!(Schema("braveWeb")["properties"]["query"]["properties"]["engines"].is_null());
-    assert!(Schema("braveWeb")["properties"]["headers"]["properties"]["x-loc-lat"].is_object());
+    assert!(Schema("Searxng")["properties"]["Query"]["properties"]["engines"].is_object());
+    assert!(Schema("Searxng")["properties"]["Query"]["properties"]["goggles"].is_null());
+    assert!(Schema("BraveWeb")["properties"]["Query"]["properties"]["engines"].is_null());
+    assert!(Schema("BraveWeb")["properties"]["Headers"]["properties"]["x-loc-lat"].is_object());
     let Searxng = SearxngSearch::New(&Egress(), BTreeMap::new()).unwrap();
     let Brave = BraveSearch::New(&Egress(), BTreeMap::new()).unwrap();
     // Brave bounds the query by words; SearXNG requires JSON output.
-    let Long = json!({"query":{"q":"word ".repeat(76)}});
+    let Long = json!({"Query":{"q":"word ".repeat(76)}});
     assert!(Brave.ValidateParameters(&Long).is_err());
     Searxng.ValidateParameters(&Long).unwrap();
     assert!(
         Searxng
-            .ValidateParameters(&json!({"query":{"format":"html"}}))
+            .ValidateParameters(&json!({"Query":{"format":"html"}}))
             .is_err()
     );
     // Brave requires HTTPS and a credential for its own endpoint.
@@ -432,7 +433,7 @@ fn BuiltInSearchProvidersAreOnePerServiceWithTheirOwnRulesAndCredentials() {
             .ValidateInstance(&Config.Instance, &Config.Scope)
             .is_ok()
     );
-    Config.Instance.Provider = "braveWeb".into();
+    Config.Instance.Provider = "BraveWeb".into();
     assert_eq!(
         Brave
             .ValidateInstance(&Config.Instance, &Config.Scope)

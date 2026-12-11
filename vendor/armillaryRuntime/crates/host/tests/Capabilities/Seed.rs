@@ -3,12 +3,12 @@ use super::*;
 const VideoModel: &str = "dreamina-seedance-2-5-260628";
 
 async fn ConfigureVideo(Host: &Host, Base: &str) {
-    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Instances",0,json!({"Id":"seed","Revision":1,"Driver":"Seed","Endpoint":format!("{Base}/api/v3"),"ResourceGroup":"cloud","MaxConcurrency":2,"Parameters":{"contextMeter":"Utf8Estimate"}})).await.unwrap();
+    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Instances",0,json!({"Id":"seed","Revision":1,"Driver":"Seed","Endpoint":format!("{Base}/api/v3"),"ResourceGroup":"cloud","MaxConcurrency":2,"Parameters":{"ContextMeter":"Utf8Estimate"}})).await.unwrap();
     Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Capabilities",0,json!({"Id":"Video.Generate","Revision":1,"Version":"1.0.0","Streaming":false,"SideEffect":"None","InputSchema":{"type":"object"},"ParametersSchema":{"type":"object"},"OutputSchema":{"type":"object"}})).await.unwrap();
-    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "CapabilityBindings",0,json!({"Id":"clip","Revision":1,"Instance":{"Id":"seed","Revision":1},"Driver":"Seed-Video","Capability":{"Id":"Video.Generate","Revision":1},"Model":VideoModel,"TimeoutSeconds":20,"MaxOutputBytes":4096,"Parameters":{}})).await.unwrap();
+    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "CapabilityBindings",0,json!({"Id":"clip","Revision":1,"Instance":{"Id":"seed"},"Capability":{"Id":"Video.Generate"},"Model":VideoModel,"TimeoutSeconds":20,"MaxOutputBytes":4096,"Parameters":{}})).await.unwrap();
     let mut Recipe = Host.Config("Recipes", "Agent", 1).await.unwrap();
     Recipe["Revision"] = json!(2);
-    Recipe["CapabilityBindings"]["clip"] = json!({"Id":"clip","Revision":1});
+    Recipe["CapabilityBindings"]["clip"] = json!({"Id":"clip"});
     Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes", 1, Recipe)
         .await
         .unwrap();
@@ -30,16 +30,16 @@ async fn SeedMediaRetainsItsAttemptAfterDownloadFailureAndNeverResubmits() {
         .route("/api/v3/contents/generations/tasks",post(move |Json(Body):Json<Value>|{
             Created.fetch_add(1,Ordering::SeqCst);
             async move {
-                assert_eq!(Body["Model"],VideoModel);
+                assert_eq!(Body["model"],VideoModel);
                 assert_eq!(Body["ratio"],"16:9");
-                if Body["Content"][0]["Text"]=="lost" {
+                if Body["content"][0]["text"]=="lost" {
                     (StatusCode::OK,"{").into_response()
-                } else {Json(json!({"Id":"task-safe"})).into_response()}
+                } else {Json(json!({"id":"task-safe"})).into_response()}
             }
         }))
         .route("/api/v3/contents/generations/tasks/task-safe",get(move ||{
             let Url=VideoUrl.clone();
-            async move{Json(json!({"Id":"task-safe","Status":"succeeded","Model":VideoModel,"Content":{"video_url":Url},"Usage":{"completion_tokens":12345}}))}
+            async move{Json(json!({"id":"task-safe","status":"succeeded","model":VideoModel,"content":{"video_url":Url},"usage":{"completion_tokens":12345}}))}
         }))
         .route("/clip.mp4",get(move |Headers:axum::http::HeaderMap|{
             let Index=Served.fetch_add(1,Ordering::SeqCst);
@@ -57,7 +57,7 @@ async fn SeedMediaRetainsItsAttemptAfterDownloadFailureAndNeverResubmits() {
     let Session = Fixture.Running(&Fixture.SessionAt(2).await).await;
     let Request = |Prompt: &str| CapabilityCall {
         Binding: "clip".into(),
-        Input: json!({"Prompt":Prompt,"durationSeconds":5}),
+        Input: json!({"Prompt":Prompt,"DurationSeconds":5}),
     };
     let Call = |Id: &'static str, Input: CapabilityCall| {
         let Session = &Session;
@@ -105,20 +105,20 @@ async fn SeedVideoJobIsAdoptedByAReopenedHost() {
     let Url = format!("{Base}/clip.mp4");
     let App = Router::new().route("/api/v3/contents/generations/tasks", post(move || {
         Created.fetch_add(1, Ordering::SeqCst);
-        async { Json(json!({"Id":"task-restart"})) }
+        async { Json(json!({"id":"task-restart"})) }
     })).route("/api/v3/contents/generations/tasks/task-restart", get(move || {
         let Result = if Finished.load(Ordering::SeqCst) {
-            json!({"Id":"task-restart","Model":VideoModel,"Status":"succeeded","Content":{"video_url":Url},"Usage":{"completion_tokens":900}})
+            json!({"id":"task-restart","model":VideoModel,"status":"succeeded","content":{"video_url":Url},"usage":{"completion_tokens":900}})
         } else {
             Observed.notify_one();
-            json!({"Id":"task-restart","Model":VideoModel,"Status":"Running"})
+            json!({"id":"task-restart","model":VideoModel,"status":"running"})
         };
         async move { Json(Result) }
     })).route("/clip.mp4", get(|| async { include_bytes!("../fixtures/seedClip.mp4").as_slice() }));
     let Server = tokio::spawn(async move { axum::serve(Listener, App).await.unwrap() });
     ConfigureVideo(&Fixture.Host, &Base).await;
     let Session = Fixture.SessionAt(2).await.SessionId;
-    let Request = json!({"Tool":"StartJob","Arguments":{"Kind":"Capability","Input":{"Binding":"clip","Input":{"Prompt":"waves","durationSeconds":5}}}});
+    let Request = json!({"Tool":"StartJob","Arguments":{"Kind":"Capability","Input":{"Binding":"clip","Input":{"Prompt":"waves","DurationSeconds":5}}}});
     Fixture
         .Host
         .StartRun(
@@ -218,21 +218,21 @@ async fn SeedImageEditChargesTheReferenceAndOutputTierOnce() {
         Seen.fetch_add(1,Ordering::SeqCst);
         async move {
             assert_eq!(Body["background"],"transparent");
-            assert_eq!(Body["Size"],"1280x720");
+            assert_eq!(Body["size"],"1280x720");
             assert_eq!(Body["output_format"],"png");
             let Original=Body["image"][0].as_str().unwrap().strip_prefix("data:image/png;base64,").unwrap();
-            Json(json!({"Data":[{"b64_json":if Body["Prompt"]=="invalid"{"broken!"}else{Original}}],"Usage":{"generated_images":1}}))
+            Json(json!({"data":[{"b64_json":if Body["prompt"]=="invalid"{"broken!"}else{Original}}],"usage":{"generated_images":1}}))
         }
     }));
     let Server = tokio::spawn(async move { axum::serve(Listener, App).await.unwrap() });
     let Host = &Fixture.Host;
-    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Instances",0,json!({"Id":"seed","Revision":1,"Driver":"Seed","Endpoint":Endpoint,"ResourceGroup":"cloud","MaxConcurrency":1,"Parameters":{"contextMeter":"Utf8Estimate"}})).await.unwrap();
+    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Instances",0,json!({"Id":"seed","Revision":1,"Driver":"Seed","Endpoint":Endpoint,"ResourceGroup":"cloud","MaxConcurrency":1,"Parameters":{"ContextMeter":"Utf8Estimate"}})).await.unwrap();
     Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Capabilities",0,json!({"Id":"Image.Generate","Revision":1,"Version":"1.0.0","Streaming":false,"SideEffect":"None","InputSchema":{"type":"object"},"OutputSchema":{"type":"object"},"ParametersSchema":{"type":"object"}})).await.unwrap();
     let Model = "dola-seedream-5-5-261028";
-    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "CapabilityBindings",0,json!({"Id":"Image","Revision":1,"Instance":{"Id":"seed","Revision":1},"Driver":"Seed-Images","Capability":{"Id":"Image.Generate","Revision":1},"Model":Model,"TimeoutSeconds":20,"MaxOutputBytes":65536,"Parameters":{}})).await.unwrap();
+    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "CapabilityBindings",0,json!({"Id":"Image","Revision":1,"Instance":{"Id":"seed"},"Capability":{"Id":"Image.Generate"},"Model":Model,"TimeoutSeconds":20,"MaxOutputBytes":65536,"Parameters":{}})).await.unwrap();
     let mut Recipe = Host.Config("Recipes", "Agent", 1).await.unwrap();
     Recipe["Revision"] = json!(2);
-    Recipe["CapabilityBindings"]["image"] = json!({"Id":"Image","Revision":1});
+    Recipe["CapabilityBindings"]["image"] = json!({"Id":"Image"});
     Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes", 1, Recipe)
         .await
         .unwrap();
@@ -247,8 +247,8 @@ async fn SeedImageEditChargesTheReferenceAndOutputTierOnce() {
         .await
         .unwrap();
     let Edit = CapabilityCall {
-        Binding: "Image".into(),
-        Input: json!({"Prompt":"Edit","references":[Reference.Id],"Size":"1280x720","background":"transparent"}),
+        Binding: "image".into(),
+        Input: json!({"Prompt":"Edit","References":[Reference.Id],"Size":"1280x720","Background":"transparent"}),
     };
     let ForeignSession = Fixture.SessionAt(2).await;
     let Foreign = Host
@@ -260,8 +260,8 @@ async fn SeedImageEditChargesTheReferenceAndOutputTierOnce() {
         .await
         .unwrap();
     for Changes in [
-        json!({"references":[Foreign.Id]}),
-        json!({"references":(0..11).map(|N|format!("ref-{N}")).collect::<Vec<_>>()}),
+        json!({"References":[Foreign.Id]}),
+        json!({"References":(0..11).map(|N|format!("ref-{N}")).collect::<Vec<_>>()}),
         json!({"Format":"jpeg"}),
     ] {
         let mut Invalid = Edit.clone();
@@ -278,7 +278,7 @@ async fn SeedImageEditChargesTheReferenceAndOutputTierOnce() {
         );
     }
     assert_eq!(Requests.load(Ordering::SeqCst), 0);
-    let Inst = json!({"Id":"seed","Revision":1});
+    let Inst = json!({"Id":"seed"});
     let Quota = json!({"Kind":"Quotas","Value":{"Id":"image-cost","Revision":1,"Enabled":true,"Scope":{"Kind":"Consumer","Consumer":"Deferent.Capability"},"Limits":[{"Id":"usd","Metric":"Cost","Unit":"Currency","Currency":"USD","Limit":"0.030","PeriodSeconds":86400,"PeriodAnchorUnixMs":0,"TimeZone":"UTC"}]}});
     let Publish = |Id: &'static str, Value: Value| async move {
         Host.Store
@@ -293,9 +293,9 @@ async fn SeedImageEditChargesTheReferenceAndOutputTierOnce() {
     };
     Publish("Quota", Quota.clone()).await;
     for (Metric, Rate) in [
-        ("imageOutputSmall", "0.020"),
-        ("imageOutputMedium", "0.035"),
-        ("imageOutputLarge", "0.079"),
+        ("ImageOutputSmall", "0.020"),
+        ("ImageOutputMedium", "0.035"),
+        ("ImageOutputLarge", "0.079"),
         ("ImageInput", "0.008"),
     ] {
         if Metric == "ImageInput" {
@@ -324,8 +324,8 @@ async fn SeedImageEditChargesTheReferenceAndOutputTierOnce() {
     assert_eq!(Artifact.Owner.Id, Session.SessionId);
     assert_eq!(Artifact.Sha256, Reference.Sha256);
     assert_ne!(Artifact.Id, Reference.Id);
-    assert_eq!(Result.Usage["Images"]["imageOutputSmall"], 1);
-    assert_eq!(Result.Usage["Images"]["imageInput"], 1);
+    assert_eq!(Result.Usage["Images"]["ImageOutputSmall"], 1);
+    assert_eq!(Result.Usage["Images"]["ImageInput"], 1);
     assert!(
         Host.Capabilities
             .Call(&Session, "over-budget", &Edit)
@@ -355,7 +355,7 @@ async fn SeedImageEditChargesTheReferenceAndOutputTierOnce() {
         .await
         .unwrap();
     let mut Invalid = Edit.clone();
-    Invalid.Input["Prompt"] = json!("Invalid");
+    Invalid.Input["Prompt"] = json!("invalid");
     assert_eq!(
         Host.Capabilities
             .Call(&Session, "bad-output", &Invalid)

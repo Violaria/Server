@@ -361,7 +361,10 @@ impl Host {
                 Id: Chosen.Model.Binding.Id.clone(),
                 Revision: Chosen.Model.Binding.Revision,
             },
-            Instance: Chosen.Model.Binding.Instance.clone(),
+            Instance: VersionRef {
+                Id: Chosen.Model.Instance.Id.clone(),
+                Revision: Chosen.Model.Instance.Revision,
+            },
             ProviderModel: Chosen.Model.Binding.ProviderModel.clone(),
         };
         let (Call, Accepted) = self
@@ -439,7 +442,10 @@ impl Host {
                     Id: Target.Model.Binding.Id.clone(),
                     Revision: Target.Model.Binding.Revision,
                 },
-                Instance: Target.Model.Binding.Instance.clone(),
+                Instance: VersionRef {
+                    Id: Target.Model.Instance.Id.clone(),
+                    Revision: Target.Model.Instance.Revision,
+                },
                 ProviderModel: Target.Model.Binding.ProviderModel.clone(),
                 Request: Compiled,
                 Fields,

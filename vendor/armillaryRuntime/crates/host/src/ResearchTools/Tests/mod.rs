@@ -26,10 +26,10 @@ async fn Fixture(Limit: u64) -> Fixture {
     let Url = format!("{Base}/page");
     let Counter2 = Requests.clone();
     let Counter3 = Requests.clone();
-    let App = Router::new().route("/Search",get(move || {let Counter=Counter.clone();let Url=Url.clone();async move {
+    let App = Router::new().route("/search",get(move || {let Counter=Counter.clone();let Url=Url.clone();async move {
         Counter.fetch_add(1,Ordering::SeqCst);
-        Json(json!({"results":[{"title":"Source","url":Url,"content":"Search snippet"}],"unresponsive_engines":[["Fixture","Timeout"]]}))
-    }})).route("/Page",get(move || {let Counter=Counter2.clone();async move {
+        Json(json!({"results":[{"title":"Source","url":Url,"content":"Search snippet"}],"unresponsive_engines":[["fixture","timeout"]]}))
+    }})).route("/page",get(move || {let Counter=Counter2.clone();async move {
         Counter.fetch_add(1,Ordering::SeqCst);Html("<html><head><script>bad()</script></head><body>Actual source 星月<script>bad()</script></body></html>")
     }})).route("/slow",get(move || {let Counter=Counter3.clone();async move {
         Counter.fetch_add(1,Ordering::SeqCst);tokio::time::sleep(Duration::from_secs(5)).await;Html("late")
@@ -37,7 +37,7 @@ async fn Fixture(Limit: u64) -> Fixture {
     let Server = tokio::spawn(async move {
         axum::serve(Listener, App).await.unwrap();
     });
-    let Config:HostConfig=serde_json::from_value(json!({"DataDir":Root.path().join("data"),"Workspaces":{"work":Root.path(),"other":Root.path()},"readDescription":"Read text","researchEgress":{"lan":{"Mode":"direct"}},"toolDescriptions":{"WebSearch":"Search configured sources","WebFetch":"Read authorized web pages"}})).unwrap();
+    let Config:HostConfig=serde_json::from_value(json!({"DataDir":Root.path().join("data"),"Workspaces":{"work":Root.path(),"other":Root.path()},"ReadDescription":"Read text","ResearchEgress":{"lan":{"Mode":"Direct"}},"ToolDescriptions":{"WebSearch":"Search configured sources","WebFetch":"Read authorized web pages"}})).unwrap();
     let Host = Host::Open(Config, crate::HostExtensions::default())
         .await
         .unwrap();
@@ -48,13 +48,13 @@ async fn Fixture(Limit: u64) -> Fixture {
     let Scope = json!({"Id":"local","Revision":1,"PublicWeb":false,"AllowedOrigins":[Base],"AllowedPorts":[Addr.port()],"EgressRef":"lan","MaxRedirects":2,"TimeoutMs":400,"MaxWireBytes":4096,"MaxDecodedBytes":8192,"MaxTextBytes":4096});
     Snapshot.Recipe.Permissions.AllowedTools = Tools.iter().map(|Name| Name.to_string()).collect();
     Snapshot.Recipe.Permissions.RequireApproval.clear();
-    Snapshot.Recipe.Research=Some(serde_json::from_value(json!({"Search":{"Web":{"Id":"Search","Revision":1}},"FetchScope":{"Id":"local","Revision":1},"Budget":{"MaxRequests":Limit,"MaxTotalBytes":32768}})).unwrap());
-    Snapshot.Research=Some(serde_json::from_value(json!({"Search":{"Web":{"Scope":Scope,"Instance":{"Id":"local","Revision":1,"Provider":"searxng","Endpoint":format!("{Base}/search"),"Scope":{"Id":"local","Revision":1},"MaxConcurrency":2},"Recipe":{"Id":"Search","Revision":1,"Instance":{"Id":"local","Revision":1},"NativeParameters":{"Query":{"Language":"en"}},"AllowedOverrides":["/query/pageno"],"AllowedDomains":[],"BlockedDomains":[],"MaxResults":10}}},"FetchScope":Scope,"EgressDigests":{}})).unwrap());
+    Snapshot.Recipe.Research=Some(serde_json::from_value(json!({"Search":{"web":{"Id":"Search","Revision":1}},"FetchScope":{"Id":"local","Revision":1},"Budget":{"MaxRequests":Limit,"MaxTotalBytes":32768}})).unwrap());
+    Snapshot.Research=Some(serde_json::from_value(json!({"Search":{"web":{"Scope":Scope,"Instance":{"Id":"local","Revision":1,"Provider":"Searxng","Endpoint":format!("{Base}/search"),"Scope":{"Id":"local","Revision":1},"MaxConcurrency":2},"Recipe":{"Id":"Search","Revision":1,"Instance":{"Id":"local","Revision":1},"NativeParameters":{"Query":{"language":"en"}},"AllowedOverrides":["/Query/pageno"],"AllowedDomains":[],"BlockedDomains":[],"MaxResults":10}}},"FetchScope":Scope,"EgressDigests":{}})).unwrap());
     Snapshot
         .AgentDefinitions
         .as_mut()
         .unwrap()
-        .get_mut("Research")
+        .get_mut("research")
         .unwrap()
         .Definition
         .Tools = vec!["WebFetch".into()];
@@ -174,7 +174,7 @@ async fn SearchFetchCitationsAreSessionOwnedAndDurableWithoutMemory() {
         .RunNodeTool(
             &Fixture.Context,
             Journal.as_ref(),
-            &Fetch(&Fixture, "page", "/Page"),
+            &Fetch(&Fixture, "page", "/page"),
         )
         .await
         .unwrap();
@@ -226,7 +226,7 @@ async fn InvalidOverridesScopeAndTamperedPreviewNeverDispatch() {
             .await
             .is_err()
     );
-    let mut Call = Fetch(&Fixture, "Denied", "/Page");
+    let mut Call = Fetch(&Fixture, "Denied", "/page");
     Call.Arguments["Url"] = json!("http://169.254.169.254/latest");
     assert!(
         Fixture
@@ -236,7 +236,7 @@ async fn InvalidOverridesScopeAndTamperedPreviewNeverDispatch() {
             .await
             .is_err()
     );
-    let Call = Fetch(&Fixture, "tamper", "/Page");
+    let Call = Fetch(&Fixture, "tamper", "/page");
     let mut Preview = Fixture
         .Host
         .Tools
@@ -307,11 +307,11 @@ async fn ChildUsesFrozenBindingsPrivateReceiptsAndSharedParentBudget() {
         .RunNodeTool(
             &Fixture.Context,
             Parent.as_ref(),
-            &Fetch(&Fixture, "same", "/Page"),
+            &Fetch(&Fixture, "same", "/page"),
         )
         .await
         .unwrap();
-    let Accepted=Fixture.Host.Store.AcceptAgent("s","Child",&serde_json::from_value(json!({"Agent":"Research","Input":"Read","Origin":{"Kind":"Run","RunId":Fixture.Context.RunId},"Budget":{"MaxTurns":8,"MaxOutputTokens":100,"MaxTokensPerTurn":100,"TimeoutSeconds":300},"ContextMode":"Empty","Mode":"Background"})).unwrap()).await.unwrap();
+    let Accepted=Fixture.Host.Store.AcceptAgent("s","Child",&serde_json::from_value(json!({"Agent":"research","Input":"Read","Origin":{"Kind":"Run","RunId":Fixture.Context.RunId},"Budget":{"MaxTurns":8,"MaxOutputTokens":100,"MaxTokensPerTurn":100,"TimeoutSeconds":300},"ContextMode":"Empty","Mode":"Background"})).unwrap()).await.unwrap();
     Fixture
         .Host
         .Store
@@ -337,7 +337,7 @@ async fn ChildUsesFrozenBindingsPrivateReceiptsAndSharedParentBudget() {
         )
         .await
         .unwrap();
-    let Call = Fetch(&Fixture, "same", "/Page");
+    let Call = Fetch(&Fixture, "same", "/page");
     let mut Message = ArmillaryCore::TextMessage("Assistant", "");
     Message.Blocks = vec![ContentBlock {
         Kind: "ToolCall".into(),
@@ -399,7 +399,7 @@ async fn ChildUsesFrozenBindingsPrivateReceiptsAndSharedParentBudget() {
 #[tokio::test]
 async fn CommittedEvidenceSurvivesLostOuterAcknowledgement() {
     let Fixture = Fixture(1).await;
-    let Call = Fetch(&Fixture, "lost-ack", "/Page");
+    let Call = Fetch(&Fixture, "lost-ack", "/page");
     let Journal = Fixture.Host.Store.Journal("s", &Fixture.Context.RunId);
     let Preview = Fixture
         .Host
@@ -515,7 +515,7 @@ async fn WorkflowNodeUsesSameResearchToolAndOriginatingRunAllowance() {
         .WorkflowJournal(Node.clone(), None, json!({}))
         .await
         .unwrap();
-    let Call = Fetch(&Fixture, "node", "/Page");
+    let Call = Fetch(&Fixture, "node", "/page");
     let Nodes = crate::WorkflowAgents::Nodes(
         Fixture.Host.Store.clone(),
         Fixture.Host.Driver.clone(),
@@ -582,7 +582,7 @@ async fn SelectedPageCollectionPreservesExactSourceAndReusesItsOperation() {
         .RunNodeTool(
             &Fixture.Context,
             Journal.as_ref(),
-            &Fetch(&Fixture, "page", "/Page"),
+            &Fetch(&Fixture, "page", "/page"),
         )
         .await
         .unwrap();
@@ -672,7 +672,7 @@ async fn SelectedPageCollectionPreservesExactSourceAndReusesItsOperation() {
         .RunNodeTool(
             &Fixture.Context,
             Journal.as_ref(),
-            &Fetch(&Fixture, "Second", "/Page"),
+            &Fetch(&Fixture, "Second", "/page"),
         )
         .await
         .unwrap();
@@ -725,7 +725,7 @@ async fn CollectionRejectsForgedArtifactsSearchResultsQuotaAndRevokedArchive() {
         .RunNodeTool(
             &Fixture.Context,
             Journal.as_ref(),
-            &Fetch(&Fixture, "page", "/Page"),
+            &Fetch(&Fixture, "page", "/page"),
         )
         .await
         .unwrap();

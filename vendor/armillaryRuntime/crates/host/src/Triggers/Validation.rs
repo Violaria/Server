@@ -195,6 +195,21 @@ impl Host {
         Definition: &TriggerDefinition,
         Session: &str,
     ) -> Result<(SessionSnapshot, String)> {
+        // Each configuration ID resolves once; the snapshot keeps the revisions.
+        let (mut Snapshot, Revisions) = ArmillaryStore::References::Resolving(
+            BTreeMap::new(),
+            self.ResolveTrigger(Definition, Session),
+        )
+        .await?;
+        Snapshot.ConfigurationRevisions = Some(Revisions);
+        let Hash = Digest(&ArmillaryCore::StableJson::ToVec(&Snapshot).expect("JSON"));
+        Ok((Snapshot, Hash))
+    }
+    async fn ResolveTrigger(
+        &self,
+        Definition: &TriggerDefinition,
+        Session: &str,
+    ) -> Result<SessionSnapshot> {
         let Workspace = self
             .Tools
             .Workspaces
@@ -209,9 +224,10 @@ impl Host {
             ("sessionId".into(), Session.into()),
             ("workspaceId".into(), Definition.WorkspaceId.clone()),
         ]);
-        let mut Snapshot = self.Store.Resolve(&Definition.Recipe, &Values).await?;
+        let Recipe = self.Store.Exact("Recipes", &Definition.Recipe).await?;
+        let mut Snapshot = self.Store.Resolve(&Recipe, &Values).await?;
         self.Capabilities.Pin(&mut Snapshot).await?;
-        self.PinModelRoutes(&mut Snapshot).await?;
+        self.PinModelRoutes(&mut Snapshot, None).await?;
         self.Store.PinModelSelectors(&mut Snapshot, &Values).await?;
         Snapshot.ToolDefinitions = self.PinnedTools(&Snapshot);
         Snapshot.WorkspaceFingerprint = Some(Workspace.Fingerprint()?);
@@ -228,7 +244,6 @@ impl Host {
                 "Recipe must authorize StartJob and bind the selected workflow",
             ));
         }
-        let Hash = Digest(&ArmillaryCore::StableJson::ToVec(&Snapshot).expect("JSON"));
-        Ok((Snapshot, Hash))
+        Ok(Snapshot)
     }
 }

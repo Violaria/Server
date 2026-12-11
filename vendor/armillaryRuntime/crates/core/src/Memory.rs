@@ -42,8 +42,8 @@ pub fn ValidatePolicy(Snapshot: &SessionSnapshot) -> Result<()> {
             .get(Alias)
             .ok_or_else(|| Invalid("Missing bound space"))?;
         ValidateSpace(Space)?;
-        if Space.Id != Binding.Space.Id || Space.Revision != Binding.Space.Revision {
-            return Err(Invalid("Space revision differs from binding"));
+        if Space.Id != Binding.Space.Id {
+            return Err(Invalid("Space differs from binding"));
         }
     }
     Ok(())
@@ -65,8 +65,8 @@ pub fn Space<'a>(
         .as_ref()
         .and_then(|Spaces| Spaces.get(Alias))
         .ok_or_else(|| Invalid("Missing resolved space"))?;
-    if Space.Id != Binding.Space.Id || Space.Revision != Binding.Space.Revision {
-        return Err(Invalid("Space revision differs from binding"));
+    if Space.Id != Binding.Space.Id {
+        return Err(Invalid("Space differs from binding"));
     }
     if !Space
         .WorkspaceIds
@@ -133,9 +133,11 @@ pub fn BoundedIndex(Text: &str, Lines: u64, Bytes: u64) -> String {
     }
     Text[..End].into()
 }
+/// The index of the memory bound as `Alias`, loaded from `Space`, the space
+/// definition the Session froze for it.
 pub fn Index(
     Alias: &str,
-    Binding: &MemoryBinding,
+    Space: &MemorySpaceDefinition,
     Policy: &MemoryPolicy,
     Document: Option<&MemoryDocument>,
 ) -> Result<MemoryIndex> {
@@ -155,7 +157,10 @@ pub fn Index(
     let Content = BoundedIndex(Text, Policy.IndexMaxLines, Policy.IndexMaxBytes);
     Ok(MemoryIndex {
         Memory: Alias.into(),
-        Space: Binding.Space.clone(),
+        Space: VersionRef {
+            Id: Space.Id.clone(),
+            Revision: Space.Revision,
+        },
         Revision: Document.map_or(0, |Document| Document.Revision),
         Exists: Document.is_some_and(|Document| !Document.Deleted),
         SourceSha256: Digest(Text.as_bytes()),
@@ -186,12 +191,15 @@ pub fn ValidateContext(
     }
     let mut Seen = std::collections::BTreeSet::new();
     for Index in &Context.Indexes {
-        let Binding = Policy
-            .Bindings
-            .get(&Index.Memory)
+        let Space = Snapshot
+            .MemorySpaces
+            .as_ref()
+            .and_then(|Spaces| Spaces.get(&Index.Memory))
+            .filter(|_| Policy.Bindings.contains_key(&Index.Memory))
             .ok_or_else(|| Invalid("Unbound recall index"))?;
         if !Seen.insert(&Index.Memory)
-            || Index.Space != Binding.Space
+            || Index.Space.Id != Space.Id
+            || Index.Space.Revision != Space.Revision
             || Index.Content.len() as u64 > Policy.IndexMaxBytes
             || Index.Content.lines().count() as u64 > Policy.IndexMaxLines
             || Index.LoadedSha256 != Digest(Index.Content.as_bytes())

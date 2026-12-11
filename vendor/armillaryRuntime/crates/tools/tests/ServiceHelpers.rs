@@ -13,8 +13,8 @@ use std::{
 fn Context(Session: &str) -> SessionContext {
     SessionContext{WorktreeId: None,ModelTools: Default::default(), GatewaySelection: None,ModelControls: None,
 SessionId:Session.into(),RunId:format!("run-{Session}"),WorkspaceId:"a".into(),Control:Arc::new(Control::default()),Snapshot:serde_json::from_value(json!({
-        "Recipe":{"Id":"Recipe","Revision":1,"ModelBinding":{"Id":"Model","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":[],"RequireApproval":[]},"Budget":{"MaxTurns":3,"MaxOutputTokens":1024,"TimeoutSeconds":10}},
-        "Binding":{"Id":"Model","Revision":1,"Instance":{"Id":"Instance","Revision":1},"ProviderModel":"Fixture","ContextTokens":8192,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{}},
+        "Recipe":{"Id":"Recipe","Revision":1,"ModelBinding":{"Id":"Model"},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":[],"RequireApproval":[]},"Budget":{"MaxTurns":3,"MaxOutputTokens":1024,"TimeoutSeconds":10}},
+        "Binding":{"Id":"Model","Revision":1,"Instance":{"Id":"Instance"},"ProviderModel":"Fixture","ContextTokens":8192,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{}},
         "Instance":{"Id":"Instance","Revision":1,"Driver":"vLLM","Endpoint":"http://127.0.0.1:1","ResourceGroup":"g","MaxConcurrency":1,"Parameters":{}},"Prompts":{},"ToolDefinitions":[]
     })).unwrap()}
 }
@@ -36,7 +36,7 @@ fn Helpers(Root: &Path, Settings: Value) -> Mcp {
     let Program = PathBuf::from("/usr/bin/python3").canonicalize().unwrap();
     let Tools = [
         ("time", "getCurrentTime"),
-        ("Host", "getServerStatus"),
+        ("host", "getServerStatus"),
         ("radio", "getRadioStatus"),
     ]
     .into_iter()
@@ -115,15 +115,15 @@ async fn MigratedTimeHostAndRadioAreConfiguredStructuredAndIndependentOfLetta() 
         Stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{Body}",Body.len()).as_bytes()).await.unwrap();
     });
     let Program = Path::new("/usr/bin/printf");
-    let Settings = json!({"Time":{"Timezone":"Asia/Shanghai"},"Host":{"TimeoutSeconds":1,"MaxOutputBytes":256,"Commands":[{"Name":"status","Program":Program,"Sha256":Digest(&std::fs::read(Program).unwrap()),"Arguments":["bounded status"]}]},"radio":{"Endpoint":Endpoint,"TimeoutSeconds":1}});
+    let Settings = json!({"time":{"timezone":"Asia/Shanghai"},"host":{"timeoutSeconds":1,"maxOutputBytes":256,"commands":[{"name":"status","program":Program,"sha256":Digest(&std::fs::read(Program).unwrap()),"arguments":["bounded status"]}]},"radio":{"endpoint":Endpoint,"timeoutSeconds":1}});
     let Mcp = Helpers(Root.path(), Settings);
     assert_eq!(Mcp.Probe("helpers").await.unwrap().Tools.len(), 3);
     let Time = Invoke(&Mcp, "getCurrentTime").await;
-    assert_eq!(Time["Timezone"], "Asia/Shanghai");
-    assert!(Time["Time"].as_str().unwrap().ends_with("+08:00"));
+    assert_eq!(Time["timezone"], "Asia/Shanghai");
+    assert!(Time["time"].as_str().unwrap().ends_with("+08:00"));
     let Host = Invoke(&Mcp, "getServerStatus").await;
-    assert_eq!(Host["observations"][0]["Output"], "bounded status");
-    assert_eq!(Host["observations"][0]["Status"], "Ok");
+    assert_eq!(Host["observations"][0]["output"], "bounded status");
+    assert_eq!(Host["observations"][0]["status"], "ok");
     let Status = Invoke(&Mcp, "getRadioStatus").await;
     assert_eq!(Status["nowPlaying"], "星月");
     assert_eq!(Status["nextSong"], "Luna");
@@ -138,13 +138,13 @@ async fn MigratedStatusRejectsChangedProgramAndBoundsOutputAndTimeout() {
     let Sha = Digest(&std::fs::read(&Program).unwrap());
     let Mcp = Helpers(
         Root.path(),
-        json!({"Host":{"TimeoutSeconds":1,"MaxOutputBytes":256,"Commands":[{"Name":"changed","Program":Program,"Sha256":"0".repeat(64),"Arguments":["-c","print('not allowed')"]},{"Name":"large","Program":Program,"Sha256":Sha,"Arguments":["-c","print('x'*10000)"]},{"Name":"slow","Program":Program,"Sha256":Sha,"Arguments":["-c","import time; time.sleep(10)"]}]}}),
+        json!({"host":{"timeoutSeconds":1,"maxOutputBytes":256,"commands":[{"name":"changed","program":Program,"sha256":"0".repeat(64),"arguments":["-c","print('not allowed')"]},{"name":"large","program":Program,"sha256":Sha,"arguments":["-c","print('x'*10000)"]},{"name":"slow","program":Program,"sha256":Sha,"arguments":["-c","import time; time.sleep(10)"]}]}}),
     );
     let Result = Invoke(&Mcp, "getServerStatus").await;
     for Observation in Result["observations"].as_array().unwrap() {
-        assert_eq!(Observation["Status"], "Unavailable");
+        assert_eq!(Observation["status"], "unavailable");
         assert!(
-            !Observation["Output"]
+            !Observation["output"]
                 .as_str()
                 .unwrap()
                 .contains(Root.path().to_str().unwrap())

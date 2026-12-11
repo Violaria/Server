@@ -27,23 +27,23 @@ async fn Setup(Root: &Path) -> (Arc<Host>, Arc<Tools>, SessionContext) {
     let Source = include_bytes!("../../tools/tests/fixtures/mcp.py");
     std::fs::write(Root.join("mcp.py"), Source).unwrap();
     let Program = Path::new("/usr/bin/python3").canonicalize().unwrap();
-    let Descriptor = json!({"Name":"echo","Description":"untrusted remote description","InputSchema":{"type":"object","properties":{"Message":{"type":"string","x-mcp-header":"query"},"Mode":{"type":"string"}},"required":["Message"],"additionalProperties":false},"OutputSchema":{"type":"object","required":["pid","Message"],"properties":{"pid":{"type":"integer"},"Message":{"type":"string"}}}});
-    let Config:HostConfig=serde_json::from_value(json!({"DataDir":Root.join("data"),"Workspaces":{"work":Root},"readDescription":"Read text","Jobs":{"MaxConcurrent":2,"MaxActivePerSession":4,"Descriptions":{"StartJob":"Start configured job","GetJob":"Inspect job","CancelJob":"Cancel job"},"workflowDescription":"Execute configured workflow"},"McpServers":[{"Id":"local","ProtocolVersion":"2025-11-25","Transport":{"Kind":"Stdio","Program":{"Path":Program,"Sha256":Digest(&std::fs::read(&Program).unwrap())},"Directory":Root,"Arguments":["-u","mcp.py"],"Files":{"mcp.py":Digest(Source)}},"Workspaces":["work"],"TimeoutSeconds":1,"MaxConnections":4,"Tools":[{"Name":"Local.Echo","Description":"Operator echo","Descriptor":Descriptor,"SideEffect":"Reconcile"}]}]})).unwrap();
+    let Descriptor = json!({"name":"echo","description":"untrusted remote description","inputSchema":{"type":"object","properties":{"message":{"type":"string","x-mcp-header":"query"},"mode":{"type":"string"}},"required":["message"],"additionalProperties":false},"outputSchema":{"type":"object","required":["pid","message"],"properties":{"pid":{"type":"integer"},"message":{"type":"string"}}}});
+    let Config:HostConfig=serde_json::from_value(json!({"DataDir":Root.join("data"),"Workspaces":{"work":Root},"ReadDescription":"Read text","Jobs":{"MaxConcurrent":2,"MaxActivePerSession":4,"Descriptions":{"StartJob":"Start configured job","GetJob":"Inspect job","CancelJob":"Cancel job"},"WorkflowDescription":"Execute configured workflow"},"McpServers":[{"Id":"local","ProtocolVersion":"2025-11-25","Transport":{"Kind":"Stdio","Program":{"Path":Program,"Sha256":Digest(&std::fs::read(&Program).unwrap())},"Directory":Root,"Arguments":["-u","mcp.py"],"Files":{"mcp.py":Digest(Source)}},"Workspaces":["work"],"TimeoutSeconds":1,"MaxConnections":4,"Tools":[{"Name":"Local.Echo","Description":"Operator echo","Descriptor":Descriptor,"SideEffect":"Reconcile"}]}]})).unwrap();
     let Host = Host::Open(Config, ArmillaryHost::HostExtensions::default())
         .await
         .unwrap();
     for (Kind, Body) in [
         (
             "Instances",
-            json!({"Id":"local","Revision":1,"Driver":"vLLM","Endpoint":"http://127.0.0.1:1","ResourceGroup":"gpu","MaxConcurrency":1,"Parameters":{"contextMeter":"Utf8Estimate"}}),
+            json!({"Id":"local","Revision":1,"Driver":"vLLM","Endpoint":"http://127.0.0.1:1","ResourceGroup":"gpu","MaxConcurrency":1,"Parameters":{"ContextMeter":"Utf8Estimate"}}),
         ),
         (
             "Bindings",
-            json!({"Id":"brain","Revision":1,"Instance":{"Id":"local","Revision":1},"ProviderModel":"Fixture","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}}),
+            json!({"Id":"brain","Revision":1,"Instance":{"Id":"local"},"ProviderModel":"Fixture","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}}),
         ),
         (
             "Recipes",
-            json!({"Id":"Agent","Revision":1,"ModelRoute":{"Id":"brain","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Local.Echo"],"RequireApproval":["Local.Echo"]},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":20}}),
+            json!({"Id":"Agent","Revision":1,"ModelRoute":{"Id":"brain"},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Local.Echo"],"RequireApproval":["Local.Echo"]},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":20}}),
         ),
     ] {
         if Kind == "Recipes" {
@@ -133,7 +133,7 @@ fn Call(Mode: &str) -> ToolCall {
     ToolCall {
         Id: "echo".into(),
         Name: "Local.Echo".into(),
-        Arguments: json!({"Message":"Confirmed","Mode":Mode}),
+        Arguments: json!({"message":"Confirmed","mode":Mode}),
     }
 }
 async fn Decide(Host: &Host, Session: &str, Decision: &str) {
@@ -171,7 +171,7 @@ async fn Decide(Host: &Host, Session: &str, Decision: &str) {
 async fn ApprovalConfirmedResultReuseAndSessionCloseUseSharedRuntime() {
     let Root = tempfile::tempdir().unwrap();
     let (Host, Tools, Context) = Setup(Root.path()).await;
-    assert!(Host.Meta().Features.contains(&"mcpTools".into()));
+    assert!(Host.Meta().Features.contains(&"McpTools".into()));
     let Runtime = Runtime {
         Model: Arc::new(NeverModel),
         Tools,
@@ -308,7 +308,7 @@ async fn ChildAgentPrivateJournalApprovesAndReusesMcpResult() {
         .AgentDefinitions
         .as_mut()
         .unwrap()
-        .get_mut("Research")
+        .get_mut("research")
         .unwrap()
         .Definition
         .Tools = vec!["Local.Echo".into()];
@@ -321,7 +321,7 @@ async fn ChildAgentPrivateJournalApprovesAndReusesMcpResult() {
         )
         .await
         .unwrap();
-    let Request=serde_json::from_value(json!({"Agent":"Research","Input":"echo","Origin":{"Kind":"Host"},"Budget":{"MaxTurns":8,"MaxOutputTokens":4096,"MaxTokensPerTurn":512,"TimeoutSeconds":300},"ContextMode":"Empty","Mode":"Background"})).unwrap();
+    let Request=serde_json::from_value(json!({"Agent":"research","Input":"echo","Origin":{"Kind":"Host"},"Budget":{"MaxTurns":8,"MaxOutputTokens":4096,"MaxTokensPerTurn":512,"TimeoutSeconds":300},"ContextMode":"Empty","Mode":"Background"})).unwrap();
     let Accepted = Store.AcceptAgent("Child", "start", &Request).await.unwrap();
     Store
         .ClaimAgentExecution("Child", &Accepted.AgentId, &Accepted.ExecutionId)
@@ -430,10 +430,10 @@ async fn ChildAgentPrivateJournalApprovesAndReusesMcpResult() {
 async fn EscapementEffectNodeUsesMcpAndItsOwnApprovalJournal() {
     let Root = tempfile::tempdir().unwrap();
     let (Host, _Tools, Context) = Setup(Root.path()).await;
-    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Workflows",0,json!({"Id":"mcp-flow","Revision":1,"InputSchema":{"type":"object"},"OutputSchema":{},"Nodes":[{"Id":"echo","Kind":"ToolWithEffects","Config":{"Tool":"Local.Echo"},"Input":{"Message":"Workflow","Mode":"normal"},"DependsOn":[],"TimeoutSeconds":20,"MaxAttempts":1}],"Output":{"$Step":"echo","Pointer":""},"MaxConcurrent":1,"TimeoutSeconds":30})).await.unwrap();
+    Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Workflows",0,json!({"Id":"mcp-flow","Revision":1,"InputSchema":{"type":"object"},"OutputSchema":{},"Nodes":[{"Id":"echo","Kind":"ToolWithEffects","Config":{"Tool":"Local.Echo"},"Input":{"message":"Workflow","mode":"normal"},"DependsOn":[],"TimeoutSeconds":20,"MaxAttempts":1}],"Output":{"$Step":"echo","Pointer":""},"MaxConcurrent":1,"TimeoutSeconds":30})).await.unwrap();
     let mut Recipe = Host.Config("Recipes", "Agent", 1).await.unwrap();
     Recipe["Revision"] = json!(2);
-    Recipe["WorkflowBindings"] = json!({"flow":{"Id":"mcp-flow","Revision":1}});
+    Recipe["WorkflowBindings"] = json!({"flow":{"Id":"mcp-flow"}});
     Recipe["Permissions"]["AllowedTools"] =
         json!(["Local.Echo", "StartJob", "GetJob", "CancelJob"]);
     Recipe["Permissions"]["RequireApproval"] = json!(["Local.Echo", "StartJob"]);
@@ -562,7 +562,7 @@ async fn ChangedArgumentsCannotReuseAnApprovedMcpPreview() {
     let mut Call = Call("normal");
     let Preview = Tools.Prepare(&Context, &Call).await.unwrap().unwrap();
     ArmillaryCore::ValidatePreview(&Preview).unwrap();
-    Call.Arguments["Message"] = json!("substituted after approval");
+    Call.Arguments["message"] = json!("substituted after approval");
     let Journal = Host.Store.Journal(&Context.SessionId, &Context.RunId);
     let Result = Tools
         .InvokePrepared(&Context, &Call, Some(&Preview), Journal.as_ref())

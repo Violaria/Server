@@ -41,9 +41,8 @@ async fn QuotaOutputReservationCannotUnderstateTheCompiledNativeLimit() {
     Store.PublishGatewayConfiguration(&Publish("Quotas",json!({"Id":"account","Revision":1,"Enabled":true,"Limits":[{"Id":"Output","Metric":"Output","Unit":"Token","Limit":"100","PeriodSeconds":60,"PeriodAnchorUnixMs":0,"TimeZone":"UTC"}]}))).await.unwrap();
     let mut InstancePolicy = Target.InstancePolicy.clone();
     InstancePolicy.Revision = 2;
-    InstancePolicy.QuotaGroup = Some(VersionRef {
+    InstancePolicy.QuotaGroup = Some(ConfigRef {
         Id: "account".into(),
-        Revision: 1,
     });
     Store.PublishGatewayConfiguration(&serde_json::from_value(json!({"OperationId":"bind-account","ExpectedRevision":1,"Configuration":{"Kind":"InstancePolicies","Value":InstancePolicy}})).unwrap()).await.unwrap();
     let Attempt = FixtureAdmission(
@@ -92,7 +91,7 @@ async fn WorkerGrantsRequireTheJournalFenceAndRecheckBeforeEnteringDriver() {
         },
     )
     .unwrap();
-    let Request:AgentStartRequest=serde_json::from_value(json!({"Agent":"Research","Input":"work","Origin":{"Kind":"Run","RunId":Context.RunId},"Budget":{"MaxTurns":4,"MaxOutputTokens":100,"MaxTokensPerTurn":60,"TimeoutSeconds":300},"ContextMode":"Empty","Mode":"Background"})).unwrap();
+    let Request:AgentStartRequest=serde_json::from_value(json!({"Agent":"research","Input":"work","Origin":{"Kind":"Run","RunId":Context.RunId},"Budget":{"MaxTurns":4,"MaxOutputTokens":100,"MaxTokensPerTurn":60,"TimeoutSeconds":300},"ContextMode":"Empty","Mode":"Background"})).unwrap();
     let Agent = Store.AcceptAgent("s", "worker", &Request).await.unwrap();
     Store
         .ClaimAgentExecution("s", &Agent.AgentId, &Agent.ExecutionId)

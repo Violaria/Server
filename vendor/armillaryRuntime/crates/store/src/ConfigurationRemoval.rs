@@ -14,6 +14,7 @@ const Deletable: &[&str] = &[
     "CapabilityBindings",
     "Instances",
     "Prompts",
+    "Hooks",
     Kinds::Routes,
     Kinds::Policies,
 ];

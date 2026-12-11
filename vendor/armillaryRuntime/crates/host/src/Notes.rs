@@ -418,7 +418,8 @@ impl Host {
     /// The plan of a base whose notes lie in a folder; none for any other base.
     async fn PlanBase(&self, Binding: &CapabilityBinding) -> Result<Option<Plan>> {
         let Instance: BackendInstance = serde_json::from_value(
-            self.Config("Instances", &Binding.Instance.Id, Binding.Instance.Revision)
+            self.Store
+                .ResolvedConfig("Instances", &Binding.Instance)
                 .await?,
         )
         .map_err(Invalid)?;
@@ -733,7 +734,7 @@ impl Host {
     /// not answer.
     async fn RankNotes(
         &self,
-        Reference: &VersionRef,
+        Reference: &ConfigRef,
         Query: &str,
         Found: &mut Vec<(FusedCandidate, NotePassage)>,
         Cancel: &CancellationToken,

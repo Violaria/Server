@@ -62,7 +62,7 @@ async fn NestedWaitPreservesAttemptAndCompletedParallelBranch() {
             &ArmillaryHost::Caller::LocalOwner,
             &SessionId,
             &JobId,
-            &Signal("child/gate", json!({"Answer":42})),
+            &Signal("Child/gate", json!({"Answer":42})),
         )
         .await
         .unwrap();
@@ -286,7 +286,7 @@ async fn TimersWakeAutomaticallyButStepDeadlinesDoNotRefresh() {
     Fixture.Wait(&SessionId, &JobId, JobState::Waiting).await;
     let Failed = Fixture.Wait(&SessionId, &JobId, JobState::Failed).await;
     assert_eq!(Failed.WorkflowWaits.unwrap()[0].State, "Expired");
-    assert!(!Fixture.Probe.Calls.lock().await.contains_key("After"));
+    assert!(!Fixture.Probe.Calls.lock().await.contains_key("after"));
     Fixture.Finish().await;
 }
 #[tokio::test]
@@ -424,7 +424,7 @@ async fn ActualProcessRestartWakesOnlyParkedTimer() {
     })
     .await
     .unwrap();
-    assert_eq!(Probe.Calls.lock().await["After"], 1);
+    assert_eq!(Probe.Calls.lock().await["after"], 1);
     assert!(
         Host.Job(&ArmillaryHost::Caller::LocalOwner, Session, JobId)
             .await

@@ -252,7 +252,7 @@ mod Tests {
             "Secrets":{"token":"/srv/armillary/secrets/token"},
             "Workspaces":{"work":"/srv/work"},
             "Execution":{"Driver":"Bubblewrap","Launcher":Pinned,"Programs":{},"Description":"Exec","TimeoutSeconds":60,"OutputLimitBytes":65536},
-            "worktrees":{"Git":{"Path":"/usr/bin/git","Sha256":"0".repeat(64)},"Root":"/srv/worktrees"}
+            "Worktrees":{"Git":{"Path":"/usr/bin/git","Sha256":"0".repeat(64)},"Root":"/srv/worktrees"}
         });
         let Config: HostConfig = serde_json::from_value(Value.clone()).unwrap();
         let Sandbox = Config.WorkerSandbox().unwrap();

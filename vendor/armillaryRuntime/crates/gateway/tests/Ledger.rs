@@ -20,7 +20,7 @@ fn Snapshot(Strategy: &str) -> GatewayRouteSnapshot {
     let mut Candidates = Vec::new();
     let mut Targets = Vec::new();
     for (Id, Weight, Priority) in [("a", 2, 1), ("b", 1, 0)] {
-        let Reference = json!({"Id":Id,"Revision":1});
+        let Reference = json!({"Id":Id});
         let Binding = json!({"Id":Id,"Revision":1,"Instance":Reference,"ProviderModel":"same-model","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{"native_extension":{"opaque":true}},"Recipe":{"Version":"1","Profile":"Agent"}});
         let Instance = json!({"Id":Id,"Revision":1,"Driver":"vLLM","Endpoint":"http://127.0.0.1:8000","SecretRef":Id,"ResourceGroup":"shared-gpu","MaxConcurrency":1,"Parameters":{"contextMeter":"Utf8Estimate"}});
         Candidates.push(json!({"Id":Id,"Target":{"Kind":"Model","Reference":Reference},"Weight":Weight,"Priority":Priority}));
@@ -66,9 +66,8 @@ async fn Setup(Strategy: &str, Quota: bool) -> (tempfile::TempDir, Store, Gatewa
             .await
             .unwrap();
         if Quota {
-            Target.InstancePolicy.QuotaGroup = Some(VersionRef {
+            Target.InstancePolicy.QuotaGroup = Some(ConfigRef {
                 Id: "shared".into(),
-                Revision: 1,
             });
         }
         Store
@@ -708,7 +707,7 @@ async fn AgentBudgetLinksDoNotDoubleChargeParentAndUnsentRefundsActivity() {
     use ArmillaryCore::AgentJournal;
     let (_Dir, Store, Snapshot) = Setup("Priority", false).await;
     let Run = Run(&Store).await;
-    let Request:AgentStartRequest=serde_json::from_value(json!({"Agent":"Research","Input":"work","Origin":{"Kind":"Run","RunId":Run.Id},"Budget":{"MaxTurns":4,"MaxOutputTokens":100,"MaxTokensPerTurn":60,"TimeoutSeconds":300},"ContextMode":"Empty","Mode":"Background"})).unwrap();
+    let Request:AgentStartRequest=serde_json::from_value(json!({"Agent":"research","Input":"work","Origin":{"Kind":"Run","RunId":Run.Id},"Budget":{"MaxTurns":4,"MaxOutputTokens":100,"MaxTokensPerTurn":60,"TimeoutSeconds":300},"ContextMode":"Empty","Mode":"Background"})).unwrap();
     let Agent = Store.AcceptAgent("s", "Child", &Request).await.unwrap();
     Store
         .ClaimAgentExecution("s", &Agent.AgentId, &Agent.ExecutionId)

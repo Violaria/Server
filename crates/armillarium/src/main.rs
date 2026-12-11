@@ -14,13 +14,13 @@ struct Cli {
 }
 /// The commands of root help, by what they act on.
 const CommandGroups: [(&str, &[&str]); 3] = [
-    ("Service", &["Init", "Serve"]),
-    ("Data", &["Backup", "Restore"]),
-    ("Access", &["Principal", "Key", "Login"]),
+    ("Service", &["init", "serve"]),
+    ("Data", &["backup", "restore"]),
+    ("Access", &["principal", "key", "login"]),
 ];
 const ConfigHelp: &str = "Server configuration file; server.json in the armillarium configuration directory when omitted";
 #[derive(Subcommand)]
-#[command(rename_all = "PascalCase")]
+#[command(rename_all = "kebab-case")]
 enum Command {
     /// Create an empty server configuration and its private browser session key.
     Init {
@@ -66,7 +66,7 @@ enum Command {
     },
 }
 #[derive(Subcommand)]
-#[command(rename_all = "PascalCase")]
+#[command(rename_all = "kebab-case")]
 enum LoginAction {
     /// Create an account, or replace its key and password; the password is read from the terminal.
     Set {
@@ -75,7 +75,7 @@ enum LoginAction {
         /// Name entered on the login page.
         #[arg(long, value_name = "NAME")]
         Account: String,
-        /// ID of the key whose access a login opens, as `armillarium Key Create` printed it.
+        /// ID of the key whose access a login opens, as `armillarium key create` printed it.
         #[arg(long, value_name = "ID")]
         Key: String,
     },
@@ -94,7 +94,7 @@ enum LoginAction {
     },
 }
 #[derive(Subcommand)]
-#[command(rename_all = "PascalCase")]
+#[command(rename_all = "kebab-case")]
 enum PrincipalAction {
     /// Create an owner principal holding every scope and every grant.
     Create {
@@ -109,7 +109,7 @@ enum PrincipalAction {
     },
 }
 #[derive(Subcommand)]
-#[command(rename_all = "PascalCase")]
+#[command(rename_all = "kebab-case")]
 enum KeyAction {
     /// Issue a key with its principal's access and print it once.
     Create {
@@ -144,7 +144,7 @@ fn Root() -> clap::Command {
         .arg(
             Arg::new("Help")
                 .short('h')
-                .long("Help")
+                .long("help")
                 .action(ArgAction::Help)
                 .global(true)
                 .help("Print help"),
@@ -152,7 +152,7 @@ fn Root() -> clap::Command {
         .arg(
             Arg::new("Version")
                 .short('V')
-                .long("Version")
+                .long("version")
                 .action(ArgAction::Version)
                 .help("Print version"),
         );
@@ -163,7 +163,10 @@ fn Spelled(
     Root: &clap::Command,
     Arguments: impl Iterator<Item = std::ffi::OsString>,
 ) -> Vec<std::ffi::OsString> {
-    let Same = |Own: &str, Given: &str| Own.eq_ignore_ascii_case(&Given.replace('-', ""));
+    let Same = |Own: &str, Given: &str| {
+        Own.replace('-', "")
+            .eq_ignore_ascii_case(&Given.replace('-', ""))
+    };
     let mut Current = Root;
     let mut Spelled = Vec::new();
     for (Index, Argument) in Arguments.enumerate() {
@@ -209,8 +212,8 @@ fn RootHelp(Command: &clap::Command) -> String {
         Described(Some(Command))
     );
     let Options = [
-        ("-h, --Help", "Print help".to_owned()),
-        ("-V, --Version", "Print version".to_owned()),
+        ("-h, --help", "Print help".to_owned()),
+        ("-V, --version", "Print version".to_owned()),
     ];
     // One column of descriptions under every heading.
     let Width = CommandGroups
@@ -223,7 +226,7 @@ fn RootHelp(Command: &clap::Command) -> String {
         Text.push_str(&format!("\n{Group}\n{}\n", Block(&Rows, Width)));
     }
     Text.push_str(&format!(
-        "\nOptions\n{}\n\nOptions of a command: armillarium <command> --Help\n",
+        "\nOptions\n{}\n\nOptions of a command: armillarium <command> --help\n",
         Block(&Options, Width)
     ));
     Text

@@ -1,9 +1,9 @@
 //! Publication validates configuration data without inference or resource allocation.
 use crate::*;
 fn PublishedModelRoute<'a>(
-    Route: &'a Option<VersionRef>,
-    Binding: &Option<VersionRef>,
-) -> Result<&'a VersionRef> {
+    Route: &'a Option<ConfigRef>,
+    Binding: &Option<ConfigRef>,
+) -> Result<&'a ConfigRef> {
     match (Route, Binding) {
         (Some(Route), None) => Ok(Route),
         _ => Err(Fault::New(
@@ -30,10 +30,10 @@ fn ChatRoute(Route: &GatewayRoute) -> Result<()> {
 }
 
 impl Host {
-    async fn RequireChatRoute(&self, Reference: &VersionRef) -> Result<()> {
+    async fn RequireChatRoute(&self, Reference: &ConfigRef) -> Result<()> {
         let Route = ArmillaryGateway::ResolveRoute(
             &self.Store,
-            Some(ArmillaryGateway::RouteSelector::Revision(Reference)),
+            Some(ArmillaryGateway::RouteSelector::Reference(Reference)),
             "Session",
             None,
         )
@@ -54,7 +54,12 @@ impl Host {
         let Prompt: PromptDefinition = Decode(
             &self
                 .Store
-                .Config("Prompts", &Reference.Id, Reference.Revision)
+                .ResolvedConfig(
+                    "Prompts",
+                    &ConfigRef {
+                        Id: Reference.Id.clone(),
+                    },
+                )
                 .await?,
         )?;
         let (_, Body) = ArmillaryCore::Prompts::Select(&Prompt, Reference.Language.as_deref())?;
@@ -170,11 +175,8 @@ impl Host {
                 let Instance: WebSearchInstance = Decode(Body)?;
                 let Scope = Decode(
                     &self
-                        .Config(
-                            "ResearchScopes",
-                            &Instance.Scope.Id,
-                            Instance.Scope.Revision,
-                        )
+                        .Store
+                        .ResolvedConfig("ResearchScopes", &Instance.Scope)
                         .await?,
                 )?;
                 self.Research.ValidateInstance(&Instance, &Scope)?;
@@ -218,29 +220,47 @@ impl Host {
                     }
                 }
             }
+            "Hooks" => self.Hooks.Validate(&Decode(Body)?)?,
             "Skills" => ArmillaryCore::Skills::ValidateDefinition(&Decode(Body)?)?,
             "Workflows" => {
                 self.Workflows.Registry.Validate(&Decode(Body)?, None)?;
             }
             "Instances" => {
                 let Instance: BackendInstance = Decode(Body)?;
-                // The newest bindings that name their own driver keep the instance's family.
-                for Kind in ["Bindings", "CapabilityBindings"] {
-                    let mut Newest = BTreeMap::new();
-                    for Body in self.Store.Configs(Kind).await? {
-                        Newest.insert(Body["Id"].to_string(), Body);
-                    }
-                    for Body in Newest.values() {
-                        if Body["Instance"]["Id"] == Instance.Id.as_str() {
-                            let Driver = Body["Driver"].as_str().map(str::to_owned);
-                            self.DriverFamily(&Instance, Driver.as_ref())?;
-                        }
+                if ArmillaryCore::Configuration::Internal(&Instance.Driver) {
+                    return Err(Fault::New("Driver.Missing", "Driver is not registered")
+                        .Param("Driver", Instance.Driver.as_str()));
+                }
+                // The driver and each implementation it serves a capability
+                // through check the instance with the parameters they read.
+                let Own = ArmillaryCore::Configuration::BindingInstance(Instance.clone(), None);
+                if self.Driver.Contains(&Own.Driver) {
+                    self.Driver.ValidateInstance(&Own)?;
+                } else {
+                    self.Capabilities.ValidateInstance(&Own)?;
+                }
+                for (Driver, Capability, ..) in ArmillaryCore::Configuration::Implementations {
+                    if *Driver == Instance.Driver {
+                        self.Capabilities.ValidateInstance(
+                            &ArmillaryCore::Configuration::BindingInstance(
+                                Instance.clone(),
+                                Some(Capability),
+                            ),
+                        )?;
                     }
                 }
-                if self.Driver.Contains(&Instance.Driver) {
-                    self.Driver.ValidateInstance(&Instance)?;
-                } else {
-                    self.Capabilities.ValidateInstance(&Instance)?;
+                // The newest capability bindings on the instance stay served by its driver.
+                let mut Newest = BTreeMap::new();
+                for Body in self.Store.Configs("CapabilityBindings").await? {
+                    Newest.insert(Body["Id"].to_string(), Body);
+                }
+                for Body in Newest.values() {
+                    if Body["Instance"]["Id"] == Instance.Id.as_str() {
+                        self.Serves(
+                            &Instance.Driver,
+                            Body["Capability"]["Id"].as_str().unwrap_or_default(),
+                        )?;
+                    }
                 }
                 if let Some(Schema) = self
                     .Drivers()
@@ -254,16 +274,14 @@ impl Host {
             }
             "Bindings" => {
                 let Binding: ModelBinding = Decode(Body)?;
+                // The binding is checked against the newest revision of its instance.
                 let Instance: BackendInstance = Decode(
                     &self
-                        .Config("Instances", &Binding.Instance.Id, Binding.Instance.Revision)
+                        .Store
+                        .ResolvedConfig("Instances", &Binding.Instance)
                         .await?,
                 )?;
-                self.DriverFamily(&Instance, Binding.Driver.as_ref())?;
-                let Instance = ArmillaryCore::Configuration::BindingInstance(
-                    Instance,
-                    Binding.Driver.as_ref(),
-                );
+                let Instance = ArmillaryCore::Configuration::BindingInstance(Instance, None);
                 self.Driver.ValidateBinding(&Instance, &Binding)?;
                 self.ProbedSupport(&Instance, &Binding).await?;
                 self.ValidateRoutesOf(&Binding).await?;
@@ -281,22 +299,20 @@ impl Host {
                 let Binding: CapabilityBinding = Decode(Body)?;
                 let Capability = Decode(
                     &self
-                        .Config(
-                            "Capabilities",
-                            &Binding.Capability.Id,
-                            Binding.Capability.Revision,
-                        )
+                        .Store
+                        .ResolvedConfig("Capabilities", &Binding.Capability)
                         .await?,
                 )?;
                 let Instance: BackendInstance = Decode(
                     &self
-                        .Config("Instances", &Binding.Instance.Id, Binding.Instance.Revision)
+                        .Store
+                        .ResolvedConfig("Instances", &Binding.Instance)
                         .await?,
                 )?;
-                self.DriverFamily(&Instance, Binding.Driver.as_ref())?;
+                self.Serves(&Instance.Driver, &Binding.Capability.Id)?;
                 let Instance = ArmillaryCore::Configuration::BindingInstance(
                     Instance,
-                    Binding.Driver.as_ref(),
+                    Some(&Binding.Capability.Id),
                 );
                 self.Capabilities
                     .ValidateBinding(Binding, Capability, Instance)?;
@@ -307,32 +323,22 @@ impl Host {
     }
 }
 impl Host {
-    /// A binding's own driver must declare its instance driver's server family.
-    fn DriverFamily(&self, Instance: &BackendInstance, Driver: Option<&String>) -> Result<()> {
-        let Some(Driver) = Driver.filter(|Driver| **Driver != Instance.Driver) else {
+    /// A capability binding's instance driver must serve its capability, by
+    /// itself or through one of its implementations.
+    fn Serves(&self, Driver: &str, Capability: &str) -> Result<()> {
+        let Served = ArmillaryCore::Configuration::Implementation(Driver, Capability).is_some()
+            || self.Capabilities.Manifests().iter().any(|Manifest| {
+                Manifest.Id == Driver && Manifest.Capabilities.iter().any(|Id| Id == Capability)
+            });
+        if Served {
             return Ok(());
-        };
-        let Catalog = self.Drivers();
-        let Family = |Id: &str| {
-            Catalog
-                .Items
-                .iter()
-                .find(|Manifest| Manifest.Id == Id)
-                .map(|Manifest| Manifest.Family.clone())
-                .ok_or_else(|| {
-                    Fault::New("Driver.Missing", "Driver is not registered").Param("Driver", Id)
-                })
-        };
-        let Expected = Family(&Instance.Driver)?;
-        if Expected.is_none() || Family(Driver)? != Expected {
-            return Err(Fault::New(
-                "Binding.DriverFamily",
-                "The binding's driver belongs to another server family than its instance driver",
-            )
-            .Param("Family", Expected.unwrap_or_default())
-            .Param("Driver", Driver.as_str()));
         }
-        Ok(())
+        Err(Fault::New(
+            "Binding.CapabilityUnsupported",
+            "The instance driver does not serve this capability",
+        )
+        .Param("Driver", Driver)
+        .Param("Capability", Capability))
     }
 }
 fn Decode<T: serde::de::DeserializeOwned>(Value: &Value) -> Result<T> {
@@ -386,7 +392,8 @@ impl Host {
                 };
                 let Binding: ModelBinding = Decode(
                     &self
-                        .Config("Bindings", &Target.Reference.Id, Target.Reference.Revision)
+                        .Store
+                        .ResolvedConfig("Bindings", &Target.Reference)
                         .await?,
                 )?;
                 if !Binding

@@ -333,7 +333,7 @@ fn ChunkSource(
 mod Tests {
     use super::*;
     fn Document(Text: &str, Markdown: bool) -> MemorySourceDocument {
-        serde_json::from_value(json!({"version":{"source":{"space":{"authority":"host","spaceId":"space"},"sourceId":"doc","revision":1,"epoch":1,"digest":ArmillaryCore::Digest(Text.as_bytes())},"state":"active","actor":"user","provenance":{"kind":"document","recordId":"original"},"mediaType":if Markdown{"text/markdown"}else{"text/plain"},"bytes":Text.len()},"content":Text})).unwrap()
+        serde_json::from_value(json!({"Version":{"Source":{"Space":{"Authority":"host","SpaceId":"space"},"SourceId":"doc","Revision":1,"Epoch":1,"Digest":ArmillaryCore::Digest(Text.as_bytes())},"State":"Active","Actor":"User","Provenance":{"Kind":"Document","RecordId":"original"},"MediaType":if Markdown{"text/markdown"}else{"text/plain"},"Bytes":Text.len()},"Content":Text})).unwrap()
     }
     fn CheckCoverage(Document: &MemorySourceDocument, Plan: &ChunkPlan, Config: &Chunking) {
         let mut Covered = vec![false; Document.Content.len()];
@@ -359,7 +359,7 @@ mod Tests {
         // every prepared row differ from its deterministic source plan.
         assert_eq!(
             Chunking::default().Fingerprint(&StructureChunker.Identity()),
-            "1199c96e7dc68832f8b8e7b05c6db826d7a56b64b2f7a99cf48bc6f1898c733a"
+            "8c04130799484a64db84e8be18f78c085b6af5cdb97fcdc567fe8fb4c7842de6"
         );
     }
     #[test]

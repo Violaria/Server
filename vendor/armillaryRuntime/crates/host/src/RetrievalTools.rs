@@ -28,16 +28,13 @@ impl std::ops::Deref for RetrievalTools {
 }
 
 /// The archives a Session may search: the ones its Recipe recalls from.
-fn Archives(Snapshot: &SessionSnapshot) -> BTreeMap<&String, (&VersionRef, &MemoryRecallPlan)> {
+fn Archives(Snapshot: &SessionSnapshot) -> BTreeMap<&String, &MemoryRecallPlan> {
     Snapshot
         .Recipe
         .SourceMemory
         .iter()
         .flat_map(|Policy| &Policy.Bindings)
-        .filter_map(|(Alias, Binding)| {
-            let Recall = Binding.Recall.as_ref()?;
-            Some((Alias, (&Binding.Archive, &Recall.Plan)))
-        })
+        .filter_map(|(Alias, Binding)| Some((Alias, &Binding.Recall.as_ref()?.Plan)))
         .collect()
 }
 /// The knowledge bases a Session may search: the ones its Recipe binds.
@@ -188,7 +185,8 @@ impl RetrievalTools {
         let Input: HistorySearchInput =
             serde_json::from_value(Call.Arguments.clone()).expect("validated");
         let Archives = Archives(&Context.Snapshot);
-        let (_, (Archive, Plan)) = Chosen(&Archives, "Memory", Input.Memory.as_ref())?;
+        let (Alias, Plan) = Chosen(&Archives, "Memory", Input.Memory.as_ref())?;
+        let Archive = ArmillaryCore::SourceContext::FrozenArchive(&Context.Snapshot, Alias)?;
         let mut Plan = (*Plan).clone();
         Plan.ResultLimit = Plan.ResultLimit.min(Input.Limit.unwrap_or(DefaultLimit));
         let Request = MemoryRecallRequest {
@@ -206,7 +204,7 @@ impl RetrievalTools {
             ExcludeDigests: None,
         };
         ArmillaryCore::MemoryQuery::ValidateRequest(&Request)?;
-        Ok(((*Archive).clone(), Request))
+        Ok((Archive, Request))
     }
     fn Knowledge(
         &self,
@@ -247,7 +245,8 @@ impl RetrievalTools {
         Ok(Result(
             Call,
             json!({
-                "Matches": Page.Items,
+                "Speakers": ArmillaryCore::SourceContext::Speakers,
+                "Matches": Page.Items.iter().map(|Match| ArmillaryCore::SourceContext::Spoken(Match, &Context.Snapshot.Recipe.Id)).collect::<Vec<_>>(),
                 "Truncated": Page.NextOffset.is_some(),
                 "Withheld": Page.Withheld,
             }),

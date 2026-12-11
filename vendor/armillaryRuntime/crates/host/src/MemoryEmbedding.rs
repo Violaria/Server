@@ -33,41 +33,47 @@ impl Host {
     /// Resolve space-owned work without creating a Session. Secrets stay indirect.
     pub async fn MemoryEmbeddingBinding(
         &self,
-        Reference: &VersionRef,
+        Reference: &ConfigRef,
         Dimensions: usize,
     ) -> Result<(ResolvedCapability, EmbeddingSpec)> {
         let Resolved = self.MemoryCapabilityBinding(Reference).await?;
         let Spec = EmbeddingSpec::FromResolved(&Resolved, Dimensions)?;
         Ok((Resolved, Spec))
     }
+    /// The capability binding `Reference` names, at the revision it resolves to.
     pub(crate) async fn MemoryCapabilityBinding(
+        &self,
+        Reference: &ConfigRef,
+    ) -> Result<ResolvedCapability> {
+        let Exact = self.Store.Exact("CapabilityBindings", Reference).await?;
+        self.ExactCapabilityBinding(&Exact).await
+    }
+    /// The capability binding revision `Reference`, with the capability and
+    /// instance it names by ID. The index fingerprint covers the revisions
+    /// they resolve to.
+    pub(crate) async fn ExactCapabilityBinding(
         &self,
         Reference: &VersionRef,
     ) -> Result<ResolvedCapability> {
-        // The binding names its capability and instance by ID; the index
-        // fingerprint covers the revisions they resolve to.
         let Binding: CapabilityBinding = serde_json::from_value(
-            self.Store
-                .ResolvedConfig("CapabilityBindings", Reference)
+            self.Config("CapabilityBindings", &Reference.Id, Reference.Revision)
                 .await?,
         )
         .map_err(Invalid)?;
         let Capability: CapabilityDefinition = serde_json::from_value(
-            self.Config(
-                "Capabilities",
-                &Binding.Capability.Id,
-                Binding.Capability.Revision,
-            )
-            .await?,
+            self.Store
+                .ResolvedConfig("Capabilities", &Binding.Capability)
+                .await?,
         )
         .map_err(Invalid)?;
         let Instance: BackendInstance = serde_json::from_value(
-            self.Config("Instances", &Binding.Instance.Id, Binding.Instance.Revision)
+            self.Store
+                .ResolvedConfig("Instances", &Binding.Instance)
                 .await?,
         )
         .map_err(Invalid)?;
         let Instance =
-            ArmillaryCore::Configuration::BindingInstance(Instance, Binding.Driver.as_ref());
+            ArmillaryCore::Configuration::BindingInstance(Instance, Some(&Binding.Capability.Id));
         self.Capabilities.PinService(Binding, Capability, Instance)
     }
     pub async fn EmbedMemoryTexts(

@@ -358,13 +358,10 @@ pub(super) fn ValidateInstance<S: Service>(
         ArmillaryProtocol::ValidateDocument(Kind, &Value)
             .map_err(|Error| Fault::New("Research.Binding", Error))?;
     }
-    if Instance.Provider != S::Id
-        || Instance.Scope.Id != Scope.Id
-        || Instance.Scope.Revision != Scope.Revision
-    {
+    if Instance.Provider != S::Id || Instance.Scope.Id != Scope.Id {
         return Err(Fault::New(
             "Research.Binding",
-            "Search instance and scope revisions do not match",
+            "Search instance and scope do not match",
         ));
     }
     let Url = ParseUrl(&Instance.Endpoint)?;
@@ -415,13 +412,11 @@ pub(super) fn Validate<S: Service>(Service: &S, Binding: &ResolvedWebSearch) -> 
     .map_err(|Error| Fault::New("Research.Binding", Error))?;
     if Binding.Instance.Provider != S::Id
         || Binding.Recipe.Instance.Id != Binding.Instance.Id
-        || Binding.Recipe.Instance.Revision != Binding.Instance.Revision
         || Binding.Instance.Scope.Id != Binding.Scope.Id
-        || Binding.Instance.Scope.Revision != Binding.Scope.Revision
     {
         return Err(Fault::New(
             "Research.Binding",
-            "Search binding revisions do not match",
+            "Search recipe, instance and scope do not match",
         ));
     }
     ValidateInstance(Service, &Binding.Instance, &Binding.Scope)?;

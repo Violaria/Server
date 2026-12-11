@@ -107,7 +107,7 @@ pub(super) async fn Ensure(
     let ModelInferenceResult::Candidates(Result) = &Outcome.Result else {
         unreachable!()
     };
-    let GatewayTargetRef::Model(Target) = &Attempt.Decision.Target.Target else {
+    let GatewayTargetVersion::Model(Target) = &Attempt.Decision.Target.Target else {
         return Err(Conflict());
     };
     let Body: Option<String> = sqlx::query_scalar(

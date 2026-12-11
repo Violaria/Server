@@ -6,7 +6,7 @@ async fn SummaryFixture(
     Automatic: bool,
 ) -> (tempfile::TempDir, Arc<Host>, Arc<Evidence>, String) {
     let Dir = tempfile::tempdir().unwrap();
-    let Config: HostConfig = serde_json::from_value(json!({"DataDir":Dir.path().join("data"),"Workspaces":{"w":Dir.path()},"readDescription":"Read."})).unwrap();
+    let Config: HostConfig = serde_json::from_value(json!({"DataDir":Dir.path().join("data"),"Workspaces":{"w":Dir.path()},"ReadDescription":"Read."})).unwrap();
     let Evidence = Arc::new(Evidence::default());
     Evidence
         .SummaryBlockAfter
@@ -23,8 +23,8 @@ async fn SummaryFixture(
     }
     let Prompt = json!({"Reference":{"Id":"Summary","Revision":1},"Sha256":Digest(b"Summarize evidence."),"Content":"Summarize evidence.","Variables":{}});
     let Snapshot: SessionSnapshot = serde_json::from_value(json!({
-        "Recipe":{"Id":"r","Revision":1,"ModelRoute":{"Id":"main","Revision":1},"Prompts":{"System":{"Mode":"None"},"Compact":{"Mode":"Reference","Reference":{"Id":"Summary","Revision":1}},"CompactChunk":{"Mode":"Reference","Reference":{"Id":"Summary","Revision":1}}},"Permissions":{"AllowedTools":[],"RequireApproval":[]},"Budget":{"MaxTurns":if Automatic {1} else {4},"MaxOutputTokens":4096,"TimeoutSeconds":60},"Compaction":Policy},
-        "Binding":{"Id":"main","Revision":1,"Instance":{"Id":"main","Revision":1},"ProviderModel":"main","ContextTokens":if Chunked {1024} else {32768},"MaxOutputTokens":128,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Background"}},
+        "Recipe":{"Id":"r","Revision":1,"ModelRoute":{"Id":"main"},"Prompts":{"System":{"Mode":"None"},"Compact":{"Mode":"Reference","Reference":{"Id":"Summary"}},"CompactChunk":{"Mode":"Reference","Reference":{"Id":"Summary"}}},"Permissions":{"AllowedTools":[],"RequireApproval":[]},"Budget":{"MaxTurns":if Automatic {1} else {4},"MaxOutputTokens":4096,"TimeoutSeconds":60},"Compaction":Policy},
+        "Binding":{"Id":"main","Revision":1,"Instance":{"Id":"main"},"ProviderModel":"main","ContextTokens":if Chunked {1024} else {32768},"MaxOutputTokens":128,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Background"}},
         "Instance":{"Id":"main","Revision":1,"Driver":"fixtureMain","Endpoint":"http://127.0.0.1:1","ResourceGroup":"shared","MaxConcurrency":1,"Parameters":{}},
         "Prompts":{"Compact":Prompt,"CompactChunk":Prompt},"ToolDefinitions":[]
     })).unwrap();

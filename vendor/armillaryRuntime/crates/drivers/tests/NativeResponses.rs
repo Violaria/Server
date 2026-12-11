@@ -60,7 +60,7 @@ async fn FailedOperationWithoutUsageKeepsCostUnknownAndRejectsRegressedProgress(
     use ArmillaryCore::Gateway::Operations::RemoteOperationResult;
     let (Fixture, Driver) = Fixture().await;
     let mut Operation = PendingOperation(&Fixture);
-    Operation.State = "running".into();
+    Operation.State = "Running".into();
     *Fixture.Backend.Chat.lock().await = (
         200,
         json!({"object":"response","id":"resp_fixture","status":"queued"}).to_string(),
@@ -95,17 +95,17 @@ async fn FailedOperationWithoutUsageKeepsCostUnknownAndRejectsRegressedProgress(
     else {
         panic!("expected terminal error")
     };
-    assert_eq!(State, "failed");
+    assert_eq!(State, "Failed");
     assert_eq!(Response, Raw);
     let Events = Recorder.0.lock().await;
     assert_eq!(Events.len(), 1);
-    let Output = Events[0].1["quantities"]
+    let Output = Events[0].1["Quantities"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|Quantity| Quantity["metric"] == "output")
+        .find(|Quantity| Quantity["Metric"] == "Output")
         .unwrap();
-    assert!(Output.get("quantity").is_none_or(Value::is_null));
+    assert!(Output.get("Quantity").is_none_or(Value::is_null));
     assert!(Fixture.Artifacts.0.lock().await.is_empty());
 }
 
@@ -114,7 +114,7 @@ async fn OperationLookupKeepsOriginalIdentityNativeOptionsAndExactTerminalResult
     use ArmillaryCore::Gateway::Operations::RemoteOperationResult;
     let (mut Fixture, Driver) = Fixture().await;
     Fixture.Context.Snapshot.Binding.Recipe.as_mut().unwrap().RequestOptions = Some(
-        serde_json::from_value(json!({"headers":{"x-fixture":{"value":"lookup-options"}},"query":[{"name":"api-version","value":{"value":"fixture-version"}}]})).unwrap());
+        serde_json::from_value(json!({"Headers":{"x-fixture":{"Value":"lookup-options"}},"Query":[{"Name":"api-version","Value":{"Value":"fixture-version"}}]})).unwrap());
     let Operation = PendingOperation(&Fixture);
     let mut Progress = Response(json!([]));
     Progress["status"] = json!("in_progress");
@@ -139,7 +139,7 @@ async fn OperationLookupKeepsOriginalIdentityNativeOptionsAndExactTerminalResult
         panic!("expected pending")
     };
     assert_eq!(Next.RemoteId, Operation.RemoteId);
-    assert_eq!(Next.State, "running");
+    assert_eq!(Next.State, "Running");
     assert_eq!(Saved, Raw);
     assert!(Recorder.0.lock().await.is_empty());
     assert!(Fixture.Artifacts.0.lock().await.is_empty());
@@ -159,7 +159,7 @@ async fn OperationLookupKeepsOriginalIdentityNativeOptionsAndExactTerminalResult
     };
     assert_eq!(Output.Output.OutputTokens, 7);
     assert_eq!(Output.Receipt.RemoteId, Operation.RemoteId);
-    assert_eq!(Output.Receipt.State, "completed");
+    assert_eq!(Output.Receipt.State, "Completed");
     assert_eq!(
         serde_json::from_str::<Value>(&Output.Receipt.Response).unwrap(),
         Response(Calls())
@@ -218,7 +218,7 @@ async fn NativeCancelUsesOriginalJobAndKeepsTerminalCostWithoutAssistantArtifact
         };
         assert_eq!(Origin, Operation.Origin);
         assert_eq!(RemoteId, Operation.RemoteId);
-        assert_eq!(State, "cancelled");
+        assert_eq!(State, "Cancelled");
         assert_eq!(Response, Raw);
         assert!(Usage.Quantities.iter().any(
             |Quantity| Quantity.Metric == "Output" && Quantity.Quantity.as_deref() == Some("7")
@@ -229,11 +229,11 @@ async fn NativeCancelUsesOriginalJobAndKeepsTerminalCostWithoutAssistantArtifact
     assert_eq!(Events.len(), 2);
     assert!(Events.iter().all(|(Kind, _)| Kind == "usage"));
     assert!(
-        Events[0].1["quantities"]
+        Events[0].1["Quantities"]
             .as_array()
             .unwrap()
             .iter()
-            .any(|Quantity| Quantity["metric"] == "output" && Quantity["quantity"] == "7")
+            .any(|Quantity| Quantity["Metric"] == "Output" && Quantity["Quantity"] == "7")
     );
     for Request in Fixture.Backend.Requests.lock().await.iter() {
         assert_eq!(Request["method"], "POST");
@@ -299,8 +299,8 @@ async fn OperationPortsRejectForeignOriginChangedResponseAndCancelledLocalTransp
 async fn NativeRequestsPreserveFullParametersOptionsAndExternalPrompts() {
     let (mut Fixture, Driver) = Fixture().await;
     Fixture.Context.Snapshot.Binding.Parameters = json!({"stream":false,"max_output_tokens":17,"reasoning":{"effort":"high","future":null},"text":{"format":{"type":"json_object"}},"store":false,"include":["reasoning.encrypted_content"],"future":{"zero":0,"empty":[],"disabled":false}});
-    Fixture.Context.Snapshot.Prompts.insert("System".into(),serde_json::from_value(json!({"reference":{"id":"system","revision":1},"variables":{},"sha256":"0".repeat(64),"content":"External system prompt."})).unwrap());
-    Fixture.Context.Snapshot.Binding.Recipe.as_mut().unwrap().RequestOptions=Some(serde_json::from_value(json!({"headers":{"x-fixture":{"value":"native-options"}},"query":[{"name":"tag","value":{"value":"one"}},{"name":"tag","value":{"value":"two"}}]})).unwrap());
+    Fixture.Context.Snapshot.Prompts.insert("System".into(),serde_json::from_value(json!({"Reference":{"Id":"system","Revision":1},"Variables":{},"Sha256":"0".repeat(64),"Content":"External system prompt."})).unwrap());
+    Fixture.Context.Snapshot.Binding.Recipe.as_mut().unwrap().RequestOptions=Some(serde_json::from_value(json!({"Headers":{"x-fixture":{"Value":"native-options"}},"Query":[{"Name":"tag","Value":{"Value":"one"}},{"Name":"tag","Value":{"Value":"two"}}]})).unwrap());
     let Input = [TextMessage("User", "question")];
     let Check = Driver
         .Preflight(&Fixture.Context.Inference(), &Input, &[Tool()], 64)
@@ -347,8 +347,8 @@ async fn NativeRequestsPreserveFullParametersOptionsAndExternalPrompts() {
     }
     let Events = Recorder.0.lock().await;
     let Usage = Events.iter().find(|(Key, _)| Key == "usage").unwrap();
-    assert_eq!(Usage.1["quantities"][2]["includedIn"], "input");
-    assert_eq!(Usage.1["quantities"][3]["quantity"], "3");
+    assert_eq!(Usage.1["Quantities"][2]["IncludedIn"], "Input");
+    assert_eq!(Usage.1["Quantities"][3]["Quantity"], "3");
     assert!(
         !Events
             .iter()
@@ -384,9 +384,9 @@ async fn ExactOutputItemsAndParallelResultsSurviveANewRun() {
     assert_eq!(Payload.Response.as_deref(), Some(Raw.as_str()));
     assert_eq!(Payload.Continuation["output"], Calls());
     assert_eq!(Fixture.Artifacts.0.lock().await.len(), 1);
-    let Result:Message=serde_json::from_value(json!({"id":"results","role":"tool","blocks":[
- {"kind":"toolResult","toolResult":{"callId":"call1","name":"Read","isError":false,"artifacts":[],"content":{"text":"one"}}},
- {"kind":"toolResult","toolResult":{"callId":"call2","name":"Read","isError":true,"artifacts":[],"content":{"error":"missing"}}}]})).unwrap();
+    let Result:Message=serde_json::from_value(json!({"Id":"results","Role":"Tool","Blocks":[
+ {"Kind":"ToolResult","ToolResult":{"CallId":"call1","Name":"Read","IsError":false,"Artifacts":[],"Content":{"text":"one"}}},
+ {"Kind":"ToolResult","ToolResult":{"CallId":"call2","Name":"Read","IsError":true,"Artifacts":[],"Content":{"error":"missing"}}}]})).unwrap();
     Fixture.Context.RunId = "next-run".into();
     *Fixture.Backend.Chat.lock().await = (200, Response(json!([Message()])).to_string());
     Driver
@@ -404,7 +404,7 @@ async fn ExactOutputItemsAndParallelResultsSurviveANewRun() {
     assert_eq!(&Input[..3], Calls().as_array().unwrap());
     assert_eq!(Input[3]["type"], "function_call_output");
     assert_eq!(Input[4]["call_id"], "call2");
-    assert_eq!(Input[4]["Output"], "{\"error\":\"missing\"}");
+    assert_eq!(Input[4]["output"], "{\"error\":\"missing\"}");
     drop(Requests);
     let mut Tampered = Out.Message.clone();
     Tampered.Blocks[0].Text = Some("changed".into());
@@ -474,7 +474,7 @@ async fn StreamingRetainsOrderExtensionsAndCompleteSignedItems() {
             .lock()
             .await
             .iter()
-            .any(|(Key, Value)| Key == "Model.Reasoning" && Value["text"] == "checking")
+            .any(|(Key, Value)| Key == "Model.Reasoning" && Value["Text"] == "checking")
     );
 }
 #[tokio::test]
@@ -544,7 +544,7 @@ async fn UnsupportedModesAndAuthorityConflictsFailWithoutNetworkIo() {
         .Recipe
         .as_mut()
         .unwrap()
-        .CandidateSelection = Some(serde_json::from_value(json!({"kind":"manual"})).unwrap());
+        .CandidateSelection = Some(serde_json::from_value(json!({"Kind":"Manual"})).unwrap());
     assert!(
         Driver
             .Preflight(&Fixture.Context.Inference(), &[], &[], 64)
@@ -605,7 +605,7 @@ async fn RefusalAndBoundedTextTruncationArePreserved() {
             .await
             .unwrap();
         assert_eq!(Out.Message.Blocks.len(), 1);
-        assert_eq!(Out.Message.Blocks[0].Kind, "text");
+        assert_eq!(Out.Message.Blocks[0].Kind, "Text");
     }
 }
 #[tokio::test]
@@ -711,7 +711,7 @@ fn Hosted(Fixture: &mut Fixture, Profile: &str, Tools: Value) {
             .unwrap()
             .iter()
             .map(|Tool| {
-                serde_json::from_value(json!({"driver":"OpenAI","tool":Tool["type"]})).unwrap()
+                serde_json::from_value(json!({"Driver":"OpenAI","Tool":Tool["type"]})).unwrap()
             })
             .collect(),
     );
@@ -722,8 +722,8 @@ fn Hosted(Fixture: &mut Fixture, Profile: &str, Tools: Value) {
 async fn MediaStreamAcceptsBoundedLargeItemsWithoutBroadcastingBytes() {
     use base64::Engine;
     let (mut Fixture, Driver) = Fixture().await;
-    Hosted(&mut Fixture, "media", json!([{"type":"image_generation"}]));
-    Fixture.Context.Snapshot.Binding.Parameters["Stream"] = json!(true);
+    Hosted(&mut Fixture, "Media", json!([{"type":"image_generation"}]));
+    Fixture.Context.Snapshot.Binding.Parameters["stream"] = json!(true);
     let mut Bytes = vec![0_u8; 900_000];
     Bytes[..8].copy_from_slice(b"\x89PNG\r\n\x1a\n");
     let Encoded = base64::engine::general_purpose::STANDARD.encode(&Bytes);
@@ -755,7 +755,7 @@ async fn MediaStreamAcceptsBoundedLargeItemsWithoutBroadcastingBytes() {
 #[tokio::test]
 async fn UndeclaredDuplicateAndCorruptNativeResultsNeverPublishMedia() {
     let (mut Fixture, Driver) = Fixture().await;
-    Hosted(&mut Fixture, "media", json!([{"type":"image_generation"}]));
+    Hosted(&mut Fixture, "Media", json!([{"type":"image_generation"}]));
     for Output in [
         json!([{"type":"web_search_call","id":"ws1","status":"completed"}]),
         json!([{"type":"image_generation_call","id":"img1","status":"completed","result":"https://untrusted.invalid/image"}]),
@@ -779,7 +779,7 @@ async fn HostedSearchPreservesParametersEvidenceAndExactContinuation() {
     let (mut Fixture, Driver) = Fixture().await;
     let Tools = json!([{"type":"web_search","filters":{"allowed_domains":["example.org"]},"future":{"false":false,"zero":0}},
         {"type":"file_search","vector_store_ids":["vs_private"],"ranking_options":{"score_threshold":0.5}}]);
-    Hosted(&mut Fixture, "nativeTools", Tools.clone());
+    Hosted(&mut Fixture, "NativeTools", Tools.clone());
     let mut Output = Calls().as_array().unwrap().clone();
     Output.extend([json!({"type":"web_search_call","id":"ws1","status":"completed","action":{"type":"search","query":"opaque"}}),
         json!({"type":"file_search_call","id":"fs1","status":"completed","queries":["q"],"results":[{"text":"private document","score":0.9}]}), Message()]);
@@ -839,7 +839,7 @@ async fn HostedSearchPreservesParametersEvidenceAndExactContinuation() {
 #[tokio::test]
 async fn NativeToolsFailBeforeDispatchWithoutExactAuthorityOrSupportedProfile() {
     let (mut Fixture, Driver) = Fixture().await;
-    Hosted(&mut Fixture, "nativeTools", json!([{"type":"web_search"}]));
+    Hosted(&mut Fixture, "NativeTools", json!([{"type":"web_search"}]));
     Fixture.Context.Snapshot.Recipe.Permissions.NativeTools = None;
     assert_eq!(
         Driver
@@ -850,7 +850,7 @@ async fn NativeToolsFailBeforeDispatchWithoutExactAuthorityOrSupportedProfile() 
         "Model.ToolAuthority"
     );
     Fixture.Context.Snapshot.Recipe.Permissions.NativeTools = Some(vec![
-        serde_json::from_value(json!({"driver":"other","tool":"web_search"})).unwrap(),
+        serde_json::from_value(json!({"Driver":"other","Tool":"web_search"})).unwrap(),
     ]);
     assert!(
         Driver
@@ -858,10 +858,10 @@ async fn NativeToolsFailBeforeDispatchWithoutExactAuthorityOrSupportedProfile() 
             .is_err()
     );
     for (Profile, Kind) in [
-        ("agent", "web_search"),
-        ("nativeTools", "image_generation"),
-        ("media", "computer_use_preview"),
-        ("media", "mcp"),
+        ("Agent", "web_search"),
+        ("NativeTools", "image_generation"),
+        ("Media", "computer_use_preview"),
+        ("Media", "mcp"),
     ] {
         Hosted(&mut Fixture, Profile, json!([{"type":Kind}]));
         assert!(
@@ -877,7 +877,7 @@ async fn NativeToolsFailBeforeDispatchWithoutExactAuthorityOrSupportedProfile() 
 #[tokio::test]
 async fn AuxiliaryCallsDisableHostedToolsAndRunOverridesCannotExpandThem() {
     let (mut Fixture, Driver) = Fixture().await;
-    Hosted(&mut Fixture, "nativeTools", json!([{"type":"web_search"}]));
+    Hosted(&mut Fixture, "NativeTools", json!([{"type":"web_search"}]));
     Fixture.Context.Snapshot.Binding.Parameters["tool_choice"] = json!({"type":"web_search"});
     Fixture.Context.ModelTools = ArmillaryCore::NativeTools::ModelToolMode::Disabled;
     Fixture.Context.Snapshot.Recipe.Permissions.NativeTools = None;
@@ -897,8 +897,8 @@ async fn AuxiliaryCallsDisableHostedToolsAndRunOverridesCannotExpandThem() {
         .as_mut()
         .unwrap()
         .Controls = Some(
-        serde_json::from_value(json!({"clearTools":{"kind":"boolean","default":false,
-            "whenTrue":{"tools":[]},"whenFalse":{}}}))
+        serde_json::from_value(json!({"clearTools":{"Kind":"Boolean","Default":false,
+            "WhenTrue":{"tools":[]},"WhenFalse":{}}}))
         .unwrap(),
     );
     Fixture.Context.ModelControls =
@@ -920,7 +920,7 @@ async fn GeneratedImagesAreOwnedArtifactsWithVerbatimNativeReplay() {
     let (mut Fixture, Driver) = Fixture().await;
     Hosted(
         &mut Fixture,
-        "media",
+        "Media",
         json!([{"type":"image_generation","output_format":"png","quality":"high"}]),
     );
     // Valid 1x1 PNG; the adapter checks the bounded media envelope, not image rendering.
@@ -932,7 +932,7 @@ async fn GeneratedImagesAreOwnedArtifactsWithVerbatimNativeReplay() {
         .InferMeasured(&Fixture.Context.Inference(), &[], &[], 64, &Sink::default())
         .await
         .unwrap();
-    assert_eq!(Out.Message.Blocks[0].Kind, "artifact");
+    assert_eq!(Out.Message.Blocks[0].Kind, "Artifact");
     let Artifact = Out
         .Message
         .Blocks
@@ -974,7 +974,7 @@ async fn GeneratedImagesAreOwnedArtifactsWithVerbatimNativeReplay() {
         Fixture.Backend.Requests.lock().await[1]["body"]["input"][0],
         Item
     );
-    let Projected = ArmillaryCore::Native::Project(&[Out.Message], "summary").unwrap();
+    let Projected = ArmillaryCore::Native::Project(&[Out.Message], "Summary").unwrap();
     Fixture.Context.ModelTools = ArmillaryCore::NativeTools::ModelToolMode::Disabled;
     *Fixture.Backend.Chat.lock().await = (200, Response(json!([Message()])).to_string());
     Driver
@@ -1025,7 +1025,7 @@ async fn CancellationRacingCompletionDoesNotPublishToolsOrMedia() {
     else {
         panic!("cleanup must remain non-executable")
     };
-    assert_eq!(State, "completed");
+    assert_eq!(State, "Completed");
     assert_eq!(Response, Raw);
     assert!(
         Usage.Quantities.iter().any(
@@ -1056,7 +1056,7 @@ async fn BackgroundProfilePreservesStreamStorageAndExtensionsButOwnsCursor() {
         .Recipe
         .as_mut()
         .unwrap()
-        .Profile = "background".into();
+        .Profile = "Background".into();
     for Stream in [false, true] {
         Fixture.Context.Snapshot.Binding.Parameters =
             json!({"stream":Stream,"store":false,"future":{"x":[null,false,0]}});
@@ -1081,7 +1081,7 @@ async fn BackgroundProfilePreservesStreamStorageAndExtensionsButOwnsCursor() {
         .unwrap()
         .RequestOptions = Some(
         serde_json::from_value(
-            json!({"query":[{"name":"starting_after","value":{"value":"forged"}}]}),
+            json!({"Query":[{"Name":"starting_after","Value":{"Value":"forged"}}]}),
         )
         .unwrap(),
     );
@@ -1127,11 +1127,11 @@ async fn SeedRegionalKeysDiscoveryAndStatelessToolReplay() {
         *F.Backend.Chat.lock().await=(200,json!({"object":"list","data":[{"api_supported":{"responses":true},"domain":"LLM","id":F.Context.Snapshot.Binding.ProviderModel},{"api_supported":{"images/generations":true},"domain":"ImageGeneration","id":"dola-seedream-5-5-261028"},{"api_supported":{"contents/generations":true},"domain":"VideoGeneration","id":"dreamina-seedance-2-5-260628"}]}).to_string());
         let Roster = Driver.Probe(Instance).await.unwrap();
         assert_eq!(
-            Roster["modelDetails"]["dola-seedream-5-5-261028"]["capabilities"],
+            Roster["ModelDetails"]["dola-seedream-5-5-261028"]["Capabilities"],
             json!(["Image.Generate"])
         );
         assert_eq!(
-            Roster["modelDetails"]["dreamina-seedance-2-5-260628"]["capabilities"],
+            Roster["ModelDetails"]["dreamina-seedance-2-5-260628"]["Capabilities"],
             json!(["Video.Generate"])
         );
         *F.Backend.Chat.lock().await = (
@@ -1140,7 +1140,7 @@ async fn SeedRegionalKeysDiscoveryAndStatelessToolReplay() {
                 .to_string(),
         );
         let Denied = Driver.Probe(Instance).await.unwrap_err();
-        assert_eq!(Denied.Params["providerCode"], "ModelNotOpen");
+        assert_eq!(Denied.Params["ProviderCode"], "ModelNotOpen");
         assert!(!Denied.Message.contains("account-specific"));
         *F.Backend.Chat.lock().await = (403, "{}".into());
         assert!(Driver.Probe(Instance).await.is_err());
@@ -1177,7 +1177,7 @@ async fn SeedRegionalKeysDiscoveryAndStatelessToolReplay() {
             .is_err()
     );
     First.Context.Snapshot.Binding.Parameters = json!({"stream":false});
-    let Results:Message=serde_json::from_value(json!({"id":"tools","role":"tool","blocks":(["call1","call2"].map(|Id|json!({"kind":"toolResult","toolResult":{"callId":Id,"name":"Read","artifacts":[],"isError":false,"content":"read"}})))})).unwrap();
+    let Results:Message=serde_json::from_value(json!({"Id":"tools","Role":"Tool","Blocks":(["call1","call2"].map(|Id|json!({"Kind":"ToolResult","ToolResult":{"CallId":Id,"Name":"Read","Artifacts":[],"IsError":false,"Content":"read"}})))})).unwrap();
     *First.Backend.Chat.lock().await = (200, Response(json!([Message()])).to_string());
     Driver
         .InferMeasured(

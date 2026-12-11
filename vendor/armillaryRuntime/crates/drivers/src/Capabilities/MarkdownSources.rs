@@ -2,7 +2,7 @@
 //! and searches its own index; these drivers state what an instance and a
 //! binding may hold.
 use super::*;
-use ArmillaryProtocol::VersionRef;
+use ArmillaryProtocol::ConfigRef;
 use std::path::{Component, Path, PathBuf};
 use tokio_util::sync::CancellationToken;
 
@@ -68,8 +68,8 @@ pub fn NoteRoot(Endpoint: &str) -> Result<PathBuf> {
 pub struct NoteSelection {
     /// Folders below the root; the whole root when empty.
     pub Folders: Vec<String>,
-    pub Embedding: Option<VersionRef>,
-    pub Rerank: Option<VersionRef>,
+    pub Embedding: Option<ConfigRef>,
+    pub Rerank: Option<ConfigRef>,
 }
 impl NoteSelection {
     pub fn Parse(Parameters: &Value) -> Result<Self> {
@@ -118,8 +118,9 @@ fn Folder(Value: &Value) -> Option<String> {
         .filter(|Names| !Names.is_empty())
         .map(|Names| Names.join("/"))
 }
-fn Reference(Value: &Value) -> Option<VersionRef> {
-    ArmillaryProtocol::ValidateDocument("VersionRef", Value).ok()?;
+/// A model named by ID, as configurations store it; the Host resolves its newest revision.
+fn Reference(Value: &Value) -> Option<ConfigRef> {
+    ArmillaryProtocol::ValidateDocument("ConfigRef", Value).ok()?;
     serde_json::from_value(Value.clone()).ok()
 }
 
@@ -280,7 +281,7 @@ mod Tests {
     #[test]
     fn ASelectionHoldsTheNotesOfItsFoldersAndNamesNothingOutsideTheRoot() {
         let Selection =
-            NoteSelection::Parse(&json!({"folders":["Commentarii","Scripta/测评"],"limit":8}))
+            NoteSelection::Parse(&json!({"Folders":["Commentarii","Scripta/测评"],"Limit":8}))
                 .unwrap();
         assert!(Selection.Holds("Commentarii/服务运维/a.md"));
         assert!(Selection.Holds("Scripta/测评/b.md"));
@@ -288,7 +289,7 @@ mod Tests {
         assert!(!Selection.Holds("Commentarii.md"));
         assert!(NoteSelection::default().Holds("a.md"));
         for Path in ["", "/etc", "../x", "a/../b", ".git", "a/.obsidian"] {
-            assert!(NoteSelection::Parse(&json!({"folders":[Path]})).is_err());
+            assert!(NoteSelection::Parse(&json!({"Folders":[Path]})).is_err());
         }
     }
     #[test]

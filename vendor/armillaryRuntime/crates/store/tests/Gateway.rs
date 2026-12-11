@@ -19,22 +19,22 @@ fn Policy() -> Value {
 }
 
 fn Route(Id: &str, Aliases: &[&str]) -> Value {
-    json!({"Id":Id,"Revision":1,"Enabled":true,"Aliases":Aliases,"Strategy":"Priority","Policy":{"Id":"local","Revision":1},"Requirements":{"Capabilities":["Chat"],"Profiles":[],"ContinuationFormats":[]},"Candidates":[{"Id":"one","Target":{"Kind":"Model","Reference":{"Id":"brain","Revision":1}},"Priority":0,"Weight":1}]})
+    json!({"Id":Id,"Revision":1,"Enabled":true,"Aliases":Aliases,"Strategy":"Priority","Policy":{"Id":"local"},"Requirements":{"Capabilities":["Chat"],"Profiles":[],"ContinuationFormats":[]},"Candidates":[{"Id":"one","Target":{"Kind":"Model","Reference":{"Id":"brain"}},"Priority":0,"Weight":1}]})
 }
 
 /// Publishes revisions 1 to `count` of each named instance.
 async fn Revisions(Store: &Store, Instances: &[(&str, u64)]) {
     for (Id, Count) in Instances {
         for Revision in 1..=*Count {
-            Store.PublishConfig("Instances", Revision - 1, json!({"Id":Id,"Revision":Revision,"Driver":"vLLM","Endpoint":"http://127.0.0.1:8000","ResourceGroup":"gpu","MaxConcurrency":1,"Parameters":{"contextMeter":"Utf8Estimate"}})).await.unwrap();
+            Store.PublishConfig("Instances", Revision - 1, json!({"Id":Id,"Revision":Revision,"Driver":"vLLM","Endpoint":"http://127.0.0.1:8000","ResourceGroup":"gpu","MaxConcurrency":1,"Parameters":{"ContextMeter":"Utf8Estimate"}})).await.unwrap();
         }
     }
 }
 async fn Seed(Store: &Store) {
     for Id in ["account-one", "account-two"] {
-        Store.PublishConfig("Instances", 0, json!({"Id":Id,"Revision":1,"Driver":"vLLM","Endpoint":"http://127.0.0.1:8000","SecretRef":Id,"ResourceGroup":"gpu","MaxConcurrency":1,"Parameters":{"contextMeter":"Utf8Estimate"}})).await.unwrap();
+        Store.PublishConfig("Instances", 0, json!({"Id":Id,"Revision":1,"Driver":"vLLM","Endpoint":"http://127.0.0.1:8000","SecretRef":Id,"ResourceGroup":"gpu","MaxConcurrency":1,"Parameters":{"ContextMeter":"Utf8Estimate"}})).await.unwrap();
     }
-    Store.PublishConfig("Bindings", 0, json!({"Id":"brain","Revision":1,"Instance":{"Id":"account-one","Revision":1},"ProviderModel":"same-model","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{"provider_extension":{"preserved":true}},"Recipe":{"Version":"1","Profile":"Agent"}})).await.unwrap();
+    Store.PublishConfig("Bindings", 0, json!({"Id":"brain","Revision":1,"Instance":{"Id":"account-one"},"ProviderModel":"same-model","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{"provider_extension":{"preserved":true}},"Recipe":{"Version":"1","Profile":"Agent"}})).await.unwrap();
     Store
         .PublishGatewayConfiguration(&Request("policy", "Policies", Policy()))
         .await
@@ -94,6 +94,7 @@ async fn ReplayIsExactAfterLaterRevisionsAndConflictingPayloadIsRejected() {
             .Code,
         "Gateway.RevisionConflict"
     );
+    // The stored route names its policy and targets by ID, and a lookup returns it as stored.
     assert_eq!(
         Store
             .GatewayConfiguration("Routes", &Reference("main", 1))
@@ -181,15 +182,15 @@ async fn SameEndpointAccountsRemainIndependentAndExplicitlyShareQuota() {
         .await
         .unwrap();
     for Id in ["account-one", "account-two"] {
-        Store.PublishGatewayConfiguration(&Request(Id,"InstancePolicies",json!({"Id":Id,"Revision":1,"Instance":{"Id":Id,"Revision":1},"Enabled":true,"QuotaGroup":{"Id":"upstream-account","Revision":1}}))).await.unwrap();
+        Store.PublishGatewayConfiguration(&Request(Id,"InstancePolicies",json!({"Id":Id,"Revision":1,"Instance":{"Id":Id},"Enabled":true,"QuotaGroup":{"Id":"upstream-account"}}))).await.unwrap();
     }
     let One = Store
-        .GatewayInstancePolicy(&Reference("account-one", 1))
+        .GatewayInstancePolicy("account-one")
         .await
         .unwrap()
         .unwrap();
     let Two = Store
-        .GatewayInstancePolicy(&Reference("account-two", 1))
+        .GatewayInstancePolicy("account-two")
         .await
         .unwrap()
         .unwrap();
@@ -212,33 +213,23 @@ async fn InstancePolicyFollowsItsInstanceToNewerRevisions() {
     let Dir = tempfile::tempdir().unwrap();
     let Store = Store::Open(Dir.path()).await.unwrap();
     Revisions(&Store, &[("local", 3)]).await;
-    let Policy = |Revision: u64, Instance: u64| json!({"Id":"local","Revision":Revision,"Instance":{"Id":"local","Revision":Instance},"Enabled":true});
+    let Policy = |Revision: u64| json!({"Id":"local","Revision":Revision,"Instance":{"Id":"local"},"Enabled":true});
     Store
-        .PublishGatewayConfiguration(&Request("First", "InstancePolicies", Policy(1, 1)))
+        .PublishGatewayConfiguration(&Request("First", "InstancePolicies", Policy(1)))
         .await
         .unwrap();
     Store
-        .PublishGatewayConfiguration(&Request("moved", "InstancePolicies", Policy(2, 2)))
+        .PublishGatewayConfiguration(&Request("moved", "InstancePolicies", Policy(2)))
         .await
         .unwrap();
-    for Revision in [1, 2, 3] {
-        let Found = Store
-            .GatewayInstancePolicy(&Reference("local", Revision))
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(Found.Revision, 2, "instance revision {Revision}");
-    }
-    assert_eq!(
-        Store
-            .PublishGatewayConfiguration(&Request("back", "InstancePolicies", Policy(3, 1)))
-            .await
-            .unwrap_err()
-            .Code,
-        "Gateway.InstanceConflict"
-    );
-    let Other =
-        json!({"Id":"Second","Revision":1,"Instance":{"Id":"local","Revision":2},"Enabled":true});
+    let Found = Store.GatewayInstancePolicy("local").await.unwrap().unwrap();
+    assert_eq!(Found.Revision, 2);
+    // The policy names its instance by ID, so any revision of it is the same instance.
+    Store
+        .PublishGatewayConfiguration(&Request("back", "InstancePolicies", Policy(3)))
+        .await
+        .unwrap();
+    let Other = json!({"Id":"Second","Revision":1,"Instance":{"Id":"local"},"Enabled":true});
     assert_eq!(
         Store
             .PublishGatewayConfiguration(&Request("Second", "InstancePolicies", Other))
@@ -254,20 +245,19 @@ async fn PriceFollowsItsInstanceToNewerRevisions() {
     let Dir = tempfile::tempdir().unwrap();
     let Store = Store::Open(Dir.path()).await.unwrap();
     Revisions(&Store, &[("local", 2), ("remote", 2)]).await;
-    let Price = |Revision: u64, Instance: &str, At: u64| json!({"Id":"Input","Revision":Revision,"Instance":{"Id":Instance,"Revision":At},"Metric":"Input","Unit":"Token","Currency":"USD","PricePerUnit":"0","EffectiveFromUnixMs":0});
-    for (Name, Body) in [
-        ("First", Price(1, "local", 1)),
-        ("moved", Price(2, "local", 2)),
-    ] {
+    let Price = |Revision: u64, Instance: &str| json!({"Id":"Input","Revision":Revision,"Instance":{"Id":Instance},"Metric":"Input","Unit":"Token","Currency":"USD","PricePerUnit":"0","EffectiveFromUnixMs":0});
+    for (Name, Body) in [("First", Price(1, "local")), ("moved", Price(2, "local"))] {
         Store
             .PublishGatewayConfiguration(&Request(Name, "Prices", Body))
             .await
             .unwrap();
     }
-    for (Name, Body) in [
-        ("back", Price(3, "local", 1)),
-        ("other", Price(3, "remote", 2)),
-    ] {
+    // The price names its instance by ID, so any revision of it is the same instance.
+    Store
+        .PublishGatewayConfiguration(&Request("back", "Prices", Price(3, "local")))
+        .await
+        .unwrap();
+    for (Name, Body) in [("other", Price(4, "remote"))] {
         assert_eq!(
             Store
                 .PublishGatewayConfiguration(&Request(Name, "Prices", Body))
@@ -289,7 +279,7 @@ async fn ConsumersAreUniqueAndPinTheAcceptedRouteRevision() {
         .PublishGatewayConfiguration(&Request("route", "Routes", Route("main", &[])))
         .await
         .unwrap();
-    let Consumer = json!({"Id":"main-binding","Revision":1,"Consumer":"agents:researcher/main","Enabled":true,"Route":{"Id":"main","Revision":1}});
+    let Consumer = json!({"Id":"main-binding","Revision":1,"Consumer":"agents:researcher/main","Enabled":true,"Route":{"Id":"main"}});
     Store
         .PublishGatewayConfiguration(&Request("Consumer", "Consumers", Consumer.clone()))
         .await
@@ -311,7 +301,7 @@ async fn ConsumersAreUniqueAndPinTheAcceptedRouteRevision() {
             .unwrap()
             .unwrap()
             .Route,
-        Reference("main", 1)
+        ConfigRef { Id: "main".into() }
     );
     assert!(Store.GatewayConsumer("undeclared").await.unwrap().is_none());
 }
@@ -329,14 +319,18 @@ async fn MissingTargetsAndMixedCapabilitiesFailBeforePublishing() {
             .await
             .unwrap_err()
             .Code,
-        "Gateway.TargetMissing"
+        "Config.Missing"
     );
     assert_eq!(
         Store.GatewayRouteNamed("main").await.unwrap_err().Code,
         "Gateway.RouteUnknown"
     );
+    // The capability target exists, so publication reaches the capability check.
+    Store.PublishConfig("Instances", 0, json!({"Id":"embed-host","Revision":1,"Driver":"vLLM","Endpoint":"http://127.0.0.1:8000","ResourceGroup":"gpu","MaxConcurrency":1,"Parameters":{"ContextMeter":"Utf8Estimate"}})).await.unwrap();
+    Store.PublishConfig("Capabilities", 0, json!({"Id":"Text.Embedding","Revision":1,"Version":"1.0.0","InputSchema":{"type":"object","properties":{"Texts":{"type":"array","items":{"type":"string"}}},"required":["Texts"],"additionalProperties":false},"OutputSchema":{"type":"object","required":["Vectors","Dimensions"]},"ParametersSchema":{"type":"object","additionalProperties":false},"Streaming":false,"SideEffect":"None"})).await.unwrap();
+    Store.PublishConfig("CapabilityBindings", 0, json!({"Id":"Embed","Revision":1,"Instance":{"Id":"embed-host"},"Capability":{"Id":"Text.Embedding"},"Model":"local-embed","Parameters":{},"TimeoutSeconds":10,"MaxOutputBytes":4096})).await.unwrap();
     let mut Mixed = Route("main", &[]);
-    Mixed["Candidates"].as_array_mut().unwrap().push(json!({"Id":"embedding","Target":{"Kind":"Capability","Reference":{"Id":"Embed","Revision":1},"Capability":{"Id":"Text.Embedding","Revision":1}},"Priority":1,"Weight":1}));
+    Mixed["Candidates"].as_array_mut().unwrap().push(json!({"Id":"embedding","Target":{"Kind":"Capability","Reference":{"Id":"Embed"},"Capability":{"Id":"Text.Embedding"}},"Priority":1,"Weight":1}));
     assert_eq!(
         Store
             .PublishGatewayConfiguration(&Request("mixed", "Routes", Mixed))
@@ -396,4 +390,3 @@ async fn BoundedLatestPagesBackupRestoreAndOperationReceiptsSurviveRestart() {
         Saved
     );
 }
-

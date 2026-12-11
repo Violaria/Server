@@ -5,11 +5,17 @@ fn FrameBytes(
     Context: &SourceMemoryContext,
     Items: &[SourceMemoryContextItem],
     Contributions: &Option<Vec<MemoryContributionEvidence>>,
+    Reader: &str,
 ) -> usize {
-    ArmillaryCore::StableJson::ToVec(&json!({"SourceMemory":SourceMemoryEvidence {
-        Context: Context.clone(), Items: Items.to_vec(), Contributions: Contributions.clone(),
-        Withheld: Context.Recalls.iter().map(SourceContext::Withheld).sum(),
-    }}))
+    SourceContext::Rendered(
+        &SourceMemoryEvidence {
+            Context: Context.clone(),
+            Items: Items.to_vec(),
+            Contributions: Contributions.clone(),
+            Withheld: Context.Recalls.iter().map(SourceContext::Withheld).sum(),
+        },
+        Reader,
+    )
     .expect("typed source frame")
     .len()
 }
@@ -17,14 +23,24 @@ fn FrameBytes(
 const KnowledgeTimeout: Duration = Duration::from_secs(10);
 
 impl Host {
+    /// A recall a Run makes of `Archive`, the archive revision its Session
+    /// froze, reranked with the binding revision the Session froze.
     pub(crate) async fn ContextQuery(
         &self,
         Context: &SessionContext,
         Archive: &VersionRef,
         Request: MemoryRecallRequest,
     ) -> Result<MemoryQueryReceipt> {
+        let Rerank = match &Request.Plan.Rerank {
+            Some(Rerank) => Some(ArmillaryCore::Configuration::FrozenRevision(
+                &Context.Snapshot,
+                "CapabilityBindings",
+                Rerank,
+            )?),
+            None => None,
+        };
         let Accepted = self
-            .RecallMemoryOwned(Archive, &Context.WorkspaceId, Request)
+            .RecallMemoryOwned(Archive, &Context.WorkspaceId, Request, Rerank.as_ref())
             .await?;
         // Subscribed before the first read: a change in between completes the wait.
         let mut Queries = self.Store.Subscribe(Topic::MemoryQueries).await?;
@@ -193,11 +209,12 @@ impl Host {
                 Filter: None,
                 ExcludeDigests: Some(Visible.clone()),
             };
-            let Result = self.ContextQuery(Context, &Binding.Archive, Request).await;
+            let Archive = SourceContext::FrozenArchive(&Context.Snapshot, Alias)?;
+            let Result = self.ContextQuery(Context, &Archive, Request).await;
             let Value = match Result {
                 Ok(Receipt) => SourceMemoryRecall {
                     Memory: Alias.clone(),
-                    Archive: Binding.Archive.clone(),
+                    Archive: Archive.clone(),
                     QueryId: Some(Receipt.Id),
                     State: "Ready".into(),
                     Reason: None,
@@ -211,7 +228,7 @@ impl Host {
                 Err(Error) if Error.Code != "Run.Cancelled" && Recall.OnUnavailable == "Omit" => {
                     SourceMemoryRecall {
                         Memory: Alias.clone(),
-                        Archive: Binding.Archive.clone(),
+                        Archive,
                         QueryId: None,
                         State: "Unavailable".into(),
                         Reason: Some(Error.Code),
@@ -232,6 +249,7 @@ impl Host {
         } else {
             None
         };
+        let Reader = &Context.Snapshot.Recipe.Id;
         let mut Items = Vec::new();
         for Index in 0..Loaded.Recalls.len() {
             if Loaded.Recalls[Index].State != "Ready" {
@@ -290,7 +308,9 @@ impl Host {
                         Memory: Alias.clone(),
                         Evidence,
                     });
-                    if FrameBytes(&Loaded, &Items, &Contributions) > Policy.MaxBytes as usize {
+                    if FrameBytes(&Loaded, &Items, &Contributions, Reader)
+                        > Policy.MaxBytes as usize
+                    {
                         Loaded.Recalls[Index].Selections.pop();
                         Items.pop();
                         Loaded.Recalls[Index].Truncated = true;
@@ -317,7 +337,7 @@ impl Host {
         }
         // A late availability error can add metadata. Retain a deterministic
         // bounded prefix and record any removed items as truncation.
-        while FrameBytes(&Loaded, &Items, &Contributions) > Policy.MaxBytes as usize {
+        while FrameBytes(&Loaded, &Items, &Contributions, Reader) > Policy.MaxBytes as usize {
             let Item = Items.pop().ok_or_else(|| {
                 Fault::New(
                     "Memory.ContextBudget",

@@ -460,7 +460,9 @@ impl Host {
             Caller::LocalOwner => None,
             Caller::Principal { Id, .. } => Some(Id.as_str()),
         };
-        self.Store.DeleteConfig(Kind, Id, Expected, Actor).await
+        let Deleted = self.Store.DeleteConfig(Kind, Id, Expected, Actor).await?;
+        self.FollowConfig(Kind).await?;
+        Ok(Deleted)
     }
     pub async fn PublishConfig(
         &self,
@@ -472,9 +474,15 @@ impl Host {
         Caller.RequireScope(&Scope::ConfigurationWrite)?;
         let mut Body = Body;
         AssignInstanceId(Kind, Expected, &mut Body);
-        self.Store.NormalizeReferences(Kind, &mut Body).await?;
+        // A reference that carries a revision is refused before anything resolves it.
+        ArmillaryCore::Configuration::RefuseRevisions(Kind, &Body)?;
+        ArmillaryProtocol::ValidateDocument(ArmillaryCore::Configuration::WireType(Kind)?, &Body)
+            .map_err(|Error| Fault::New("Config.Invalid", Error))?;
+        self.Store.CheckReferences(Kind, &Body).await?;
         self.ValidateConfiguration(Kind, &Body).await?;
-        self.Store.PublishConfig(Kind, Expected, Body).await
+        let Published = self.Store.PublishConfig(Kind, Expected, Body).await?;
+        self.FollowConfig(Kind).await?;
+        Ok(Published)
     }
     /// Probe an instance on an operator's request.
     pub async fn Probe(&self, Id: &str, Revision: u64) -> Result<Value> {
@@ -492,9 +500,39 @@ impl Host {
         self.ProbeInstance(&Instance, Manual).await
     }
 
+    /// One entry per driver: the capabilities a driver serves through its
+    /// implementations and the instance parameters they read join its own.
     pub fn Drivers(&self) -> DriverCatalog {
         let mut Items = self.Driver.Manifests();
         Items.extend(self.Capabilities.Manifests());
+        let Registered = Items.clone();
+        for Item in &mut Items {
+            for (Driver, Capability, Implementation, _) in
+                ArmillaryCore::Configuration::Implementations
+            {
+                let Some(Manifest) = Registered
+                    .iter()
+                    .find(|Manifest| *Driver == Item.Id && Manifest.Id == *Implementation)
+                else {
+                    continue;
+                };
+                if !Item.Capabilities.iter().any(|Id| Id == Capability) {
+                    Item.Capabilities.push((*Capability).into());
+                }
+                let Properties = Manifest
+                    .InstanceParametersSchema
+                    .as_ref()
+                    .and_then(|Schema| Schema["properties"].as_object());
+                if let (Some(Schema), Some(Properties)) =
+                    (Item.InstanceParametersSchema.as_mut(), Properties)
+                {
+                    for (Name, Property) in Properties {
+                        Schema["properties"][Name] = Property.clone();
+                    }
+                }
+            }
+        }
+        Items.retain(|Manifest| !ArmillaryCore::Configuration::Internal(&Manifest.Id));
         DriverCatalog { Items }
     }
     pub async fn SessionCapabilities(

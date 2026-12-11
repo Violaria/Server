@@ -247,11 +247,11 @@ mod Tests {
         let Value = Roster(&json!({"object":"list","data":[
             {"id":"dola-seed","domain":"VLM","token_limits":{"context_window":12345},"features":{"tools":{"function_calling":true}}},
             {"id":"future","domain":"Other"}]})).unwrap();
-        assert_eq!(Value["models"], json!(["dola-seed", "future"]));
-        assert_eq!(Value["modelDetails"]["dola-seed"]["contextTokens"], 12345);
-        assert_eq!(Value["modelDetails"]["future"]["capabilities"], json!([]));
+        assert_eq!(Value["Models"], json!(["dola-seed", "future"]));
+        assert_eq!(Value["ModelDetails"]["dola-seed"]["ContextTokens"], 12345);
+        assert_eq!(Value["ModelDetails"]["future"]["Capabilities"], json!([]));
         assert_eq!(
-            Roster(&json!({"object":"list","data":[]})).unwrap()["models"],
+            Roster(&json!({"object":"list","data":[]})).unwrap()["Models"],
             json!([])
         );
         assert!(Roster(&json!({"object":"list","data":[{}]})).is_err());

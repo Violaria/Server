@@ -12,16 +12,87 @@ pub fn WireType(Kind: &str) -> Result<&'static str> {
         .ok_or_else(|| Fault::New("Config.Kind", "Unknown configuration kind"))
 }
 
-/// The instance as a binding that names `driver` sees it: a driver other than the
-/// instance driver serves the binding with the instance's endpoint, credential and
-/// capacity, without the instance parameters, which belong to the instance driver.
+/// The implementations through which a driver serves a capability other than
+/// by itself: driver, capability, implementation, and the instance parameters
+/// the implementation reads. Implementations are internal to the Runtime; an
+/// instance and its bindings name the driver.
+pub const Implementations: &[(&str, &str, &str, &[&str])] = &[
+    ("Gemini", "Image.Generate", "Gemini-Images", &[]),
+    ("Gemini", "Audio.Synthesize", "Gemini-Speech", &[]),
+    ("Gemini", "Audio.Transcribe", "Gemini-Transcribe", &[]),
+    ("Gemini", "Video.Generate", "Gemini-Video", &[]),
+    ("OpenAI", "Image.Generate", "OpenAI-Images", &[]),
+    ("OpenAI", "Audio.Synthesize", "OpenAI-Speech", &[]),
+    ("OpenAI", "Audio.Transcribe", "OpenAI-Transcribe", &[]),
+    ("Seed", "Image.Generate", "Seed-Images", &[]),
+    ("Seed", "Video.Generate", "Seed-Video", &[]),
+    ("ComfyUI", "Video.Generate", "ComfyUI-Video", &[]),
+    (
+        "Ollama",
+        "Text.Embedding",
+        "Ollama-Embeddings",
+        &["KeepAliveSeconds", "NumGpu"],
+    ),
+    ("vLLM", "Vision.Describe", "vLLM-Vision", &[]),
+    ("vLLM", "Vision.Ocr", "MiniCPM-OCR", &[]),
+    ("vLLM", "Audio.Transcribe", "Qwen3-ASR", &[]),
+    ("vLLM", "Text.Rerank", "Cohere-Rerank", &[]),
+    ("vLLM", "Text.Embedding", "OpenAI-Embeddings", &[]),
+];
+
+/// The implementation `driver` serves `capability` through, when not by itself.
+pub fn Implementation(Driver: &str, Capability: &str) -> Option<&'static str> {
+    Implementations
+        .iter()
+        .find(|(Owner, Served, ..)| *Owner == Driver && *Served == Capability)
+        .map(|(_, _, Implementation, _)| *Implementation)
+}
+
+/// Implementations that are drivers of their own as well: server products an
+/// instance may name directly.
+const Standalone: &[&str] = &[
+    "MiniCPM-OCR",
+    "Qwen3-ASR",
+    "Cohere-Rerank",
+    "OpenAI-Embeddings",
+];
+
+/// Whether `id` is only an implementation, which instances and the driver
+/// catalog do not name.
+pub fn Internal(Id: &str) -> bool {
+    !Standalone.contains(&Id)
+        && Implementations
+            .iter()
+            .any(|(_, _, Implementation, _)| *Implementation == Id)
+}
+
+/// The instance as the implementation serving a binding sees it. A capability
+/// binding (`capability` given) whose driver serves it through an implementation
+/// gets that implementation as its driver and only the parameters it reads; any
+/// other binding keeps the instance driver without the parameters its
+/// implementations read.
 pub fn BindingInstance(
     mut Instance: ArmillaryProtocol::BackendInstance,
-    Driver: Option<&String>,
+    Capability: Option<&str>,
 ) -> ArmillaryProtocol::BackendInstance {
-    if let Some(Driver) = Driver.filter(|Driver| **Driver != Instance.Driver) {
-        Instance.Driver = Driver.clone();
-        Instance.Parameters = serde_json::json!({});
+    let Entry = Capability.and_then(|Capability| {
+        Implementations
+            .iter()
+            .find(|(Owner, Served, ..)| *Owner == Instance.Driver && *Served == Capability)
+    });
+    let Driver = Instance.Driver.clone();
+    if let Some(Parameters) = Instance.Parameters.as_object_mut() {
+        match Entry {
+            Some((_, _, _, Reads)) => Parameters.retain(|Name, _| Reads.contains(&Name.as_str())),
+            None => Parameters.retain(|Name, _| {
+                !Implementations
+                    .iter()
+                    .any(|(Owner, _, _, Reads)| *Owner == Driver && Reads.contains(&Name.as_str()))
+            }),
+        }
+    }
+    if let Some((_, _, Implementation, _)) = Entry {
+        Instance.Driver = (*Implementation).into();
     }
     Instance
 }
@@ -166,16 +237,48 @@ pub fn ReferenceSites(Kind: &str, Body: &Value) -> Vec<(String, &'static str)> {
     Sites
 }
 
-/// Removes the revision of every reference in `Body`: a configuration names
-/// another by ID. Returns whether anything changed.
-pub fn StripRevisions(Kind: &str, Body: &mut Value) -> bool {
-    let mut Changed = false;
-    for (Pointer, _) in ReferenceSites(Kind, Body) {
-        if let Some(Reference) = Body.pointer_mut(&Pointer).and_then(Value::as_object_mut) {
-            Changed |= Reference.remove("Revision").is_some();
-        }
+/// Refuses a configuration of `Kind` whose reference names a revision. A
+/// configuration names others by ID; the fault names the reference's path.
+pub fn RefuseRevisions(Kind: &str, Body: &Value) -> Result<()> {
+    match ReferenceSites(Kind, Body).into_iter().find(|(Pointer, _)| {
+        Body.pointer(Pointer)
+            .is_some_and(|Reference| Reference.get("Revision").is_some())
+    }) {
+        Some((Pointer, Named)) => Err(Fault::New(
+            "Config.Invalid",
+            "A configuration reference names its configuration by ID only",
+        )
+        .Param("Path", Pointer)
+        .Param("Kind", Named)),
+        None => Ok(()),
     }
-    Changed
+}
+
+/// The revision a Session snapshot resolved `Reference`, a configuration of
+/// `Kind`, to. The snapshot lists every ID it resolved; an ID it does not list
+/// is a fault, never the newest revision.
+pub fn FrozenRevision(
+    Snapshot: &ArmillaryProtocol::SessionSnapshot,
+    Kind: &str,
+    Reference: &ArmillaryProtocol::ConfigRef,
+) -> Result<ArmillaryProtocol::VersionRef> {
+    Snapshot
+        .ConfigurationRevisions
+        .as_ref()
+        .and_then(|Kinds| Kinds.get(Kind))
+        .and_then(|Ids| Ids.get(&Reference.Id))
+        .map(|Revision| ArmillaryProtocol::VersionRef {
+            Id: Reference.Id.clone(),
+            Revision: *Revision,
+        })
+        .ok_or_else(|| {
+            Fault::New(
+                "Snapshot.RevisionMissing",
+                "The Session snapshot records no revision for the configuration",
+            )
+            .Param("Kind", Kind)
+            .Param("Id", Reference.Id.clone())
+        })
 }
 
 /// The kinds whose configurations can name a configuration of `kind`.
@@ -249,6 +352,35 @@ mod Tests {
     use super::*;
 
     #[test]
+    fn AnImplementationSeesOnlyTheParametersItReads() {
+        let Instance: ArmillaryProtocol::BackendInstance =
+            serde_json::from_value(serde_json::json!({
+                "Id":"server","Revision":1,"Driver":"Ollama","Endpoint":"http://127.0.0.1:11434",
+                "ResourceGroup":"local","MaxConcurrency":1,
+                "Parameters":{"ContextMeter":"Utf8Estimate","KeepAliveSeconds":0,"NumGpu":0}
+            }))
+            .unwrap();
+        let Embedding = BindingInstance(Instance.clone(), Some("Text.Embedding"));
+        assert_eq!(Embedding.Driver, "Ollama-Embeddings");
+        assert_eq!(
+            Embedding.Parameters,
+            serde_json::json!({"KeepAliveSeconds":0,"NumGpu":0})
+        );
+        let Conversation = BindingInstance(Instance.clone(), None);
+        assert_eq!(Conversation.Driver, "Ollama");
+        assert_eq!(
+            Conversation.Parameters,
+            serde_json::json!({"ContextMeter":"Utf8Estimate"})
+        );
+        // A capability the driver serves by itself keeps the driver.
+        assert_eq!(
+            BindingInstance(Instance, Some("Text.Rerank")).Driver,
+            "Ollama"
+        );
+        assert!(Internal("Gemini-Images") && !Internal("Cohere-Rerank") && !Internal("Gemini"));
+    }
+
+    #[test]
     fn AKindResolvesToItsRegisteredWireType() {
         assert_eq!(WireType("Instances").unwrap(), "BackendInstance");
         assert_eq!(WireType("SearchRecipes").unwrap(), "WebSearchRecipe");
@@ -259,12 +391,12 @@ mod Tests {
     fn ARecipeNamesItsBindingsByKind() {
         let Recipe = serde_json::json!({
             "Id": "Esmeralda",
-            "ModelBinding": {"Id": "Esmeralda", "Revision": 2},
-            "ModelRoutes": [{"ModelBinding": {"Id": "Flash", "Revision": 1}}],
-            "CapabilityBindings": {"ocr": {"Id": "OCR", "Revision": 1}},
+            "ModelBinding": {"Id": "Esmeralda"},
+            "ModelRoutes": [{"ModelBinding": {"Id": "Flash"}}],
+            "CapabilityBindings": {"ocr": {"Id": "OCR"}},
             "SourceMemory": {"Bindings": {"Notes": {
-                "Archive": {"Id": "Notes", "Revision": 1},
-                "Recall": {"Plan": {"Rerank": {"Id": "Rerank", "Revision": 1}}}
+                "Archive": {"Id": "Notes"},
+                "Recall": {"Plan": {"Rerank": {"Id": "Rerank"}}}
             }}}
         });
         assert!(Names("Recipes", &Recipe, "Bindings", "Esmeralda"));
@@ -282,36 +414,24 @@ mod Tests {
     }
 
     #[test]
-    fn PublicationKeepsReferencesByIdOnly() {
-        let mut Family = serde_json::json!({
+    fn ReferenceSitesFollowRecipeFamiliesAndRouteTargets() {
+        let Family = serde_json::json!({
             "Id": "Model", "Revision": 3,
-            "Root": {"ModelRoute": {"Id": "Model-Haiku", "Revision": 10},
-                     "Prompts": {"System": {"Mode": "Reference", "Reference": {"Id": "System", "Revision": 2, "Language": "en"}}}},
-            "Branches": {"Opus": {"ModelRoute": {"Id": "Model-Opus", "Revision": 9}}}
+            "Root": {"ModelRoute": {"Id": "Model-Haiku"},
+                     "Prompts": {"System": {"Mode": "Reference", "Reference": {"Id": "System", "Language": "en"}}}},
+            "Branches": {"Opus": {"ModelRoute": {"Id": "Model-Opus"}}}
         });
-        assert!(StripRevisions("RecipeFamilies", &mut Family));
-        assert_eq!(Family["Revision"], 3);
         assert_eq!(
-            Family["Root"]["ModelRoute"],
-            serde_json::json!({"Id": "Model-Haiku"})
+            ReferenceSites("RecipeFamilies", &Family),
+            vec![
+                ("/Root/ModelRoute".to_owned(), "Routes"),
+                ("/Root/Prompts/System/Reference".to_owned(), "Prompts"),
+                ("/Branches/Opus/ModelRoute".to_owned(), "Routes"),
+            ]
         );
-        assert_eq!(
-            Family["Root"]["Prompts"]["System"]["Reference"],
-            serde_json::json!({"Id": "System", "Language": "en"})
-        );
-        assert_eq!(
-            Family["Branches"]["Opus"]["ModelRoute"],
-            serde_json::json!({"Id": "Model-Opus"})
-        );
-        let mut Route = serde_json::json!({"Kind": "Routes", "Value": {"Id": "R", "Revision": 2,
-            "Policy": {"Id": "P", "Revision": 1},
-            "Candidates": [{"Id": "a", "Target": {"Kind": "Model", "Reference": {"Id": "B", "Revision": 4}}}]}});
-        assert!(StripRevisions("Routes", &mut Route));
-        assert_eq!(Route["Value"]["Policy"], serde_json::json!({"Id": "P"}));
-        assert_eq!(
-            Route["Value"]["Candidates"][0]["Target"]["Reference"],
-            serde_json::json!({"Id": "B"})
-        );
+        let Route = serde_json::json!({"Kind": "Routes", "Value": {"Id": "R", "Revision": 2,
+            "Policy": {"Id": "P"},
+            "Candidates": [{"Id": "a", "Target": {"Kind": "Model", "Reference": {"Id": "B"}}}]}});
         assert_eq!(
             ReferenceSites("Routes", &Route),
             vec![
@@ -322,7 +442,39 @@ mod Tests {
                 )
             ]
         );
-        assert!(!StripRevisions("Routes", &mut Route));
+    }
+
+    #[test]
+    fn ASnapshotAnswersOnlyTheRevisionsItRecorded() {
+        let mut Snapshot: ArmillaryProtocol::SessionSnapshot =
+            serde_json::from_value(serde_json::json!({
+                "Recipe": {"Id": "R", "Revision": 1, "ModelBinding": {"Id": "B"}, "Prompts": {},
+                           "Permissions": {"AllowedTools": [], "RequireApproval": []},
+                           "Budget": {"MaxTurns": 1, "MaxOutputTokens": 1, "TimeoutSeconds": 1}},
+                "Binding": {"Id": "B", "Revision": 4, "Instance": {"Id": "Local"}, "ProviderModel": "m",
+                            "ContextTokens": 1, "MaxOutputTokens": 1, "Capabilities": [], "Parameters": {}},
+                "Instance": {"Id": "Local", "Revision": 2, "Driver": "vLLM", "Endpoint": "http://127.0.0.1",
+                             "ResourceGroup": "Local", "MaxConcurrency": 1, "Parameters": {}},
+                "Prompts": {}, "ToolDefinitions": []
+            }))
+            .unwrap();
+        let Local = ArmillaryProtocol::ConfigRef { Id: "Local".into() };
+        assert_eq!(
+            FrozenRevision(&Snapshot, "Instances", &Local)
+                .unwrap_err()
+                .Code,
+            "Snapshot.RevisionMissing"
+        );
+        Snapshot.ConfigurationRevisions =
+            Some([("Instances".to_owned(), [("Local".to_owned(), 2)].into())].into());
+        assert_eq!(
+            FrozenRevision(&Snapshot, "Instances", &Local).unwrap(),
+            ArmillaryProtocol::VersionRef {
+                Id: "Local".into(),
+                Revision: 2
+            }
+        );
+        assert!(FrozenRevision(&Snapshot, "Bindings", &Local).is_err());
     }
 
     #[test]

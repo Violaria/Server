@@ -9,13 +9,13 @@ use std::{collections::BTreeMap, path::PathBuf, sync::Arc, time::Duration};
 fn Context(Session: &str) -> SessionContext {
     SessionContext{WorktreeId: None,ModelTools: Default::default(), GatewaySelection: None,ModelControls: None,
 SessionId:Session.into(),RunId:format!("run-{Session}"),WorkspaceId:"a".into(),Control:Arc::new(Control::default()),Snapshot:serde_json::from_value(json!({
-        "Recipe":{"Id":"Recipe","Revision":1,"ModelBinding":{"Id":"Model","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":[],"RequireApproval":[]},"Budget":{"MaxTurns":3,"MaxOutputTokens":1024,"TimeoutSeconds":10}},
-        "Binding":{"Id":"Model","Revision":1,"Instance":{"Id":"Instance","Revision":1},"ProviderModel":"Fixture","ContextTokens":8192,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{}},
+        "Recipe":{"Id":"Recipe","Revision":1,"ModelBinding":{"Id":"Model"},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":[],"RequireApproval":[]},"Budget":{"MaxTurns":3,"MaxOutputTokens":1024,"TimeoutSeconds":10}},
+        "Binding":{"Id":"Model","Revision":1,"Instance":{"Id":"Instance"},"ProviderModel":"Fixture","ContextTokens":8192,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{}},
         "Instance":{"Id":"Instance","Revision":1,"Driver":"vLLM","Endpoint":"http://127.0.0.1:1","ResourceGroup":"g","MaxConcurrency":1,"Parameters":{}},"Prompts":{},"ToolDefinitions":[]
     })).unwrap()}
 }
 fn Descriptor() -> Value {
-    json!({"Name":"echo","Description":"untrusted remote description","InputSchema":{"type":"object","properties":{"Message":{"type":"string","x-mcp-header":"query"},"Mode":{"type":"string"}},"required":["Message"],"additionalProperties":false},"OutputSchema":{"type":"object","required":["pid","Message"],"properties":{"pid":{"type":"integer"},"Message":{"type":"string"}}}})
+    json!({"name":"echo","description":"untrusted remote description","inputSchema":{"type":"object","properties":{"message":{"type":"string","x-mcp-header":"query"},"mode":{"type":"string"}},"required":["message"],"additionalProperties":false},"outputSchema":{"type":"object","required":["pid","message"],"properties":{"pid":{"type":"integer"},"message":{"type":"string"}}}})
 }
 fn Config(Root: &std::path::Path, Mode: &str, Revision: &str) -> McpConfig {
     let Code = include_bytes!("fixtures/mcp.py");
@@ -51,7 +51,7 @@ fn Call(Mode: &str) -> ToolCall {
     ToolCall {
         Id: "Call".into(),
         Name: "Local.Echo".into(),
-        Arguments: json!({"Message":"hello","Mode":Mode}),
+        Arguments: json!({"message":"hello","mode":Mode}),
     }
 }
 fn Calls(Root: &std::path::Path) -> usize {
@@ -101,7 +101,7 @@ async fn ModernStdioMetadataDiscoveryAndNoContinuation() {
     .unwrap();
     assert_eq!(
         Mcp.Probe("local").await.unwrap().ServerInfo.unwrap().Name,
-        "Fixture"
+        "fixture"
     );
     assert!(
         !Mcp.Invoke(&Context("one"), &Call("normal"))
@@ -110,7 +110,7 @@ async fn ModernStdioMetadataDiscoveryAndNoContinuation() {
             .IsError
     );
     assert_eq!(
-        Mcp.Invoke(&Context("one"), &Call("Continuation"))
+        Mcp.Invoke(&Context("one"), &Call("continuation"))
             .await
             .unwrap_err()
             .Code,
@@ -171,9 +171,9 @@ async fn ConfirmedRemoteErrorsAndUncertainEffectsAreDistinctWithoutReplay() {
         .Permissions
         .RequireApproval
         .push("Local.Echo".into());
-    let Result = Mcp.Invoke(&SessionContext, &Call("Error")).await.unwrap();
+    let Result = Mcp.Invoke(&SessionContext, &Call("error")).await.unwrap();
     assert!(Result.IsError);
-    assert!(Result.Content["Content"].is_array());
+    assert!(Result.Content["content"].is_array());
     for (Mode, Code) in [
         ("crash", "Mcp.Transport"),
         ("slow", "Mcp.Timeout"),
@@ -253,12 +253,12 @@ async fn WorkspaceSchemaFilePinsAndRedactedSecretObservation() {
         "Workspace.NotAuthorized"
     );
     let mut Invalid = Call("normal");
-    Invalid.Arguments["Message"] = json!(42);
+    Invalid.Arguments["message"] = json!(42);
     assert!(Mcp.Validate(&Invalid).is_err());
     assert_eq!(Calls(Root.path()), 0);
     let Result = Mcp.Invoke(&Context("one"), &Call("normal")).await.unwrap();
     assert_eq!(
-        Result.Content["structuredContent"]["Secret"],
+        Result.Content["structuredContent"]["secret"],
         "PRIVATE_VALUE"
     );
     assert_eq!(Result.Content["structuredContent"]["leaked"], false);
@@ -321,21 +321,21 @@ async fn HttpLegacySessionsModernHeadersAndSseResponseStreams() {
         let (McpConfig, mut Peer) = HttpConfig(Root.path(), "normal", Revision, Path).await;
         let Mcp = Mcp::New(vec![McpConfig], BTreeMap::new()).unwrap();
         let mut Request = Call("normal");
-        Request.Arguments["Message"] = json!(" 星月 ");
+        Request.Arguments["message"] = json!(" 星月 ");
         let Response = Mcp.Invoke(&Context("one"), &Request).await.unwrap();
         assert!(!Response.IsError, "{}", Response.Content);
-        assert_eq!(Response.Content["structuredContent"]["Message"], " 星月 ");
+        assert_eq!(Response.Content["structuredContent"]["message"], " 星月 ");
         let Log = Requests(Root.path());
         assert_eq!(
             Log.iter()
-                .filter(|Entry| Entry["Body"]["Method"] == "tools/call")
+                .filter(|Entry| Entry["body"]["method"] == "tools/call")
                 .count(),
             1
         );
         if Revision == "2026-07-28" {
             assert!(
                 !Log.iter()
-                    .any(|Entry| Entry["Body"]["Method"] == "initialize")
+                    .any(|Entry| Entry["body"]["method"] == "initialize")
             );
         }
         Mcp.Shutdown().await;
@@ -343,7 +343,7 @@ async fn HttpLegacySessionsModernHeadersAndSseResponseStreams() {
             for _ in 0..50 {
                 if Requests(Root.path())
                     .iter()
-                    .any(|Root| Root["Method"] == "DELETE")
+                    .any(|Root| Root["method"] == "DELETE")
                 {
                     break;
                 }
@@ -352,7 +352,7 @@ async fn HttpLegacySessionsModernHeadersAndSseResponseStreams() {
             assert!(
                 Requests(Root.path())
                     .iter()
-                    .any(|Root| Root["Method"] == "DELETE")
+                    .any(|Root| Root["method"] == "DELETE")
             );
         }
         Peer.kill().await.unwrap();
@@ -448,14 +448,14 @@ async fn ResourcesOfOfferingServersAreListedAndRead() {
             .unwrap();
         assert_eq!(
             Listed.Content["Content"],
-            json!([{"Uri":"note://one","Name":"one","Server":"local"},{"Uri":"note://two","Name":"two","Server":"local"}])
+            json!([{"uri":"note://one","name":"one","Server":"local"},{"uri":"note://two","name":"two","Server":"local"}])
         );
         let Read = Ask(
             "ReadMcpResource",
             json!({"Server":"local","Uri":"note://two"}),
         );
         let Found = Mcp.Invoke(&Context("one"), &Read).await.unwrap();
-        assert_eq!(Found.Content["Content"][0]["Text"], "text of note://two");
+        assert_eq!(Found.Content["Content"][0]["text"], "text of note://two");
         assert!(Mcp.Preview(&Context("one"), &Read).unwrap().is_none());
         // A server of another workspace is not named.
         let mut Elsewhere = Context("two");

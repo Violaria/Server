@@ -1,4 +1,6 @@
-use ArmillaryProtocol::{GatewayCallOwner, GatewayTargetRef, SessionSnapshot, ValidateDocument};
+use ArmillaryProtocol::{
+    GatewayCallOwner, GatewayTargetRef, GatewayTargetVersion, SessionSnapshot, ValidateDocument,
+};
 use serde_json::{Value, json};
 
 #[test]
@@ -28,18 +30,37 @@ fn HostSpaceJobsHaveNoSessionIdentity() {
 
 #[test]
 fn CapabilityTargetPreservesItsDiscriminatorAndCapability() {
-    let Value = json!({"Kind":"Capability","Reference":{"Id":"Embed","Revision":1},"Capability":{"Id":"Text.Embedding","Revision":1}});
+    let Value = json!({"Kind":"Capability","Reference":{"Id":"Embed"},"Capability":{"Id":"Text.Embedding"}});
     ValidateDocument("GatewayTargetRef", &Value).unwrap();
     let Target: GatewayTargetRef = serde_json::from_value(Value.clone()).unwrap();
     assert!(matches!(Target, GatewayTargetRef::Capability(_)));
     assert_eq!(serde_json::to_value(Target).unwrap(), Value);
     for Invalid in [
-        json!({"Kind":"Capability","Reference":{"Id":"Embed","Revision":1}}),
-        json!({"Kind":"Unknown","Reference":{"Id":"Embed","Revision":1}}),
-        json!({"Reference":{"Id":"Embed","Revision":1}}),
+        json!({"Kind":"Capability","Reference":{"Id":"Embed"}}),
+        json!({"Kind":"Unknown","Reference":{"Id":"Embed"}}),
+        json!({"Reference":{"Id":"Embed"}}),
     ] {
         assert!(serde_json::from_value::<GatewayTargetRef>(Invalid).is_err());
     }
+}
+
+#[test]
+fn AFrozenTargetNamesItsExactRevisions() {
+    let Value = json!({"Kind":"Capability","Reference":{"Id":"Embed","Revision":3},"Capability":{"Id":"Text.Embedding","Revision":1}});
+    ValidateDocument("GatewayTargetVersion", &Value).unwrap();
+    let Target: GatewayTargetVersion = serde_json::from_value(Value.clone()).unwrap();
+    assert!(
+        matches!(&Target, GatewayTargetVersion::Capability(Target) if Target.Reference.Revision == 3)
+    );
+    assert_eq!(serde_json::to_value(Target).unwrap(), Value);
+    assert!(ValidateDocument("GatewayTargetRef", &Value).is_err());
+    assert!(
+        ValidateDocument(
+            "GatewayTargetVersion",
+            &json!({"Kind":"Model","Reference":{"Id":"Flash"}})
+        )
+        .is_err()
+    );
 }
 
 #[test]
@@ -48,7 +69,7 @@ fn SharedUnionFixturesRoundTripThroughRustDtos() {
     let Fixtures: Vec<Value> = serde_json::from_str(include_str!("../fixtures.json")).unwrap();
     macro_rules! Check {
         ($Value:expr, $($Name:ident),+) => {
-            match $Value["type"].as_str().unwrap() {
+            match $Value["Type"].as_str().unwrap() {
                 $(stringify!($Name) => serde_json::to_value(
                     serde_json::from_value::<$Name>($Value["Value"].clone()).unwrap()
                 ).unwrap(),)+
@@ -67,6 +88,7 @@ fn SharedUnionFixturesRoundTripThroughRustDtos() {
             MemoryExecutionScope,
             MemoryTransferRecord,
             GatewayTargetRef,
+            GatewayTargetVersion,
             GatewayFrozenTarget,
             GatewayCallOwner,
             GatewayConfiguration

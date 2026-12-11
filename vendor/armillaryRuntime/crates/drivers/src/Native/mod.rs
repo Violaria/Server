@@ -407,7 +407,7 @@ mod WaitTests {
             Headers: Default::default(),
             Query: vec![],
             Betas: Default::default(),
-            Evidence: json!({"outputBudget":{"effective":4096}}),
+            Evidence: json!({"OutputBudget":{"Effective":4096}}),
             Sources: Default::default(),
         };
         assert!(matches!(InferenceWait(true, &Effective), HeaderWait::Idle));

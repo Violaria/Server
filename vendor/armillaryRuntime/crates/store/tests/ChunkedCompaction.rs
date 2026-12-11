@@ -28,9 +28,9 @@ impl ToolHost for NoTools {
 }
 async fn Seed(Store: &Store, Automatic: bool, Mode: &str) -> SessionSnapshot {
     let mut Value = json!({
-     "Recipe":{"Id":"r","Revision":1,"ModelBinding":{"Id":"b","Revision":1},"Prompts":{"System":{"Mode":"None"},"Compact":{"Mode":"Reference","Reference":{"Id":"Summary","Revision":1}},"CompactChunk":{"Mode":"Reference","Reference":{"Id":"rolling","Revision":1}}},"Permissions":{"AllowedTools":[],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":10},"Compaction":{"KeepRecentRounds":1,"MaxSummaryTokens":256,"Chunked":{"MaxCalls":32,"MaxTotalOutputTokens":2048,"MaxSourceBytes":32768}}},
-     "Binding":{"Id":"b","Revision":1,"Instance":{"Id":"i","Revision":1},"ProviderModel":"m","ContextTokens":2200,"MaxOutputTokens":512,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}},
-     "Instance":{"Id":"i","Revision":1,"Driver":"vLLM","Endpoint":"http://localhost:1","ResourceGroup":"g","MaxConcurrency":1,"Parameters":{"contextMeter":"Utf8Estimate"}},
+     "Recipe":{"Id":"r","Revision":1,"ModelBinding":{"Id":"b"},"Prompts":{"System":{"Mode":"None"},"Compact":{"Mode":"Reference","Reference":{"Id":"Summary"}},"CompactChunk":{"Mode":"Reference","Reference":{"Id":"rolling"}}},"Permissions":{"AllowedTools":[],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":10},"Compaction":{"KeepRecentRounds":1,"MaxSummaryTokens":256,"Chunked":{"MaxCalls":32,"MaxTotalOutputTokens":2048,"MaxSourceBytes":32768}}},
+     "Binding":{"Id":"b","Revision":1,"Instance":{"Id":"i"},"ProviderModel":"m","ContextTokens":2200,"MaxOutputTokens":512,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}},
+     "Instance":{"Id":"i","Revision":1,"Driver":"vLLM","Endpoint":"http://localhost:1","ResourceGroup":"g","MaxConcurrency":1,"Parameters":{"ContextMeter":"Utf8Estimate"}},
      "Prompts":{"Compact":{"Reference":{"Id":"Summary","Revision":1},"Sha256":Digest(b"External summary"),"Content":"External summary","Variables":{}},"CompactChunk":{"Reference":{"Id":"rolling","Revision":1},"Sha256":Digest(b"External rolling summary"),"Content":"External rolling summary","Variables":{}}},"ToolDefinitions":[],"ConfigurationDigest":"Fixture"
     });
     if Automatic {

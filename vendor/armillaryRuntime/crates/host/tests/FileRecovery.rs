@@ -41,15 +41,15 @@ async fn ActualFileEffectSurvivesProcessExitWithPreparedIntent() {
         for (Kind, Body) in [
             (
                 "Instances",
-                json!({"Id":"local","Revision":1,"Driver":"vLLM","Endpoint":"http://127.0.0.1:1","ResourceGroup":"g","MaxConcurrency":1,"Parameters":{"contextMeter":"Utf8Estimate"}}),
+                json!({"Id":"local","Revision":1,"Driver":"vLLM","Endpoint":"http://127.0.0.1:1","ResourceGroup":"g","MaxConcurrency":1,"Parameters":{"ContextMeter":"Utf8Estimate"}}),
             ),
             (
                 "Bindings",
-                json!({"Id":"brain","Revision":1,"Instance":{"Id":"local","Revision":1},"ProviderModel":"Fixture","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}}),
+                json!({"Id":"brain","Revision":1,"Instance":{"Id":"local"},"ProviderModel":"fixture","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}}),
             ),
             (
                 "Recipes",
-                json!({"Id":"files","Revision":1,"ModelRoute":{"Id":"brain","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Write"],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":20}}),
+                json!({"Id":"files","Revision":1,"ModelRoute":{"Id":"brain"},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Write"],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":20}}),
             ),
         ] {
             if Kind == "Recipes" {
@@ -118,7 +118,7 @@ async fn ActualFileEffectSurvivesProcessExitWithPreparedIntent() {
         let Call = ToolCall {
             Id: "write".into(),
             Name: "Write".into(),
-            Arguments: json!({"Path":"proof.txt","ExpectedVersion":"missing","Content":"confirmed filesystem effect"}),
+            Arguments: json!({"Path":"proof.txt","ExpectedVersion":"Missing","Content":"confirmed filesystem effect"}),
         };
         let Preview = Tools.Prepare(&Context, &Call).await.unwrap().unwrap();
         let Journal = Host.Store.Journal(&Session.Id, &Run.Id);

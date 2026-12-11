@@ -139,13 +139,8 @@ pub fn Validate(Snapshot: &SessionSnapshot) -> Result<()> {
                     Revision: Binding.Revision,
                 })
                 || Selector.Model.Binding.Id != Policy.Binding.Id
-                || Selector.Model.Binding.Revision != Policy.Binding.Revision
-                || Selector.Model.Binding.Instance
-                    != (VersionRef {
-                        Id: Selector.Model.Instance.Id.clone(),
-                        Revision: Selector.Model.Instance.Revision,
-                    })
-                || Selector.Prompt.Reference != Policy.Prompt
+                || Selector.Model.Binding.Instance.Id != Selector.Model.Instance.Id
+                || !crate::Prompts::Names(&Policy.Prompt, &Selector.Prompt.Reference)
                 || Selector.Prompt.Sha256 != crate::Digest(Selector.Prompt.Content.as_bytes())
             {
                 return Err(Invalid(
@@ -203,9 +198,8 @@ pub fn Context(Source: &SessionContext) -> Result<SessionContext> {
     let Snapshot = &mut Context.Snapshot;
     Snapshot.Binding = Selector.Model.Binding.clone();
     Snapshot.Instance = Selector.Model.Instance.clone();
-    Snapshot.Recipe.ModelBinding = Some(VersionRef {
+    Snapshot.Recipe.ModelBinding = Some(ConfigRef {
         Id: Snapshot.Binding.Id.clone(),
-        Revision: Snapshot.Binding.Revision,
     });
     Snapshot.Recipe.ModelRoute = None;
     Snapshot.Recipe.ModelRoutes = None;

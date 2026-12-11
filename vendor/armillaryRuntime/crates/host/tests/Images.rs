@@ -40,16 +40,16 @@ async fn Generations(
         .lock()
         .await
         .push(json!({"Path":"generations","Body":Body}));
-    if Body["Prompt"] == "Forbidden" {
+    if Body["prompt"] == "Forbidden" {
         return (
             StatusCode::BAD_REQUEST,
-            Json(json!({"Error":{"Code":"moderation_blocked","Message":"Your request was rejected by the safety system.","type":"image_generation_user_error"}})),
+            Json(json!({"error":{"code":"moderation_blocked","message":"Your request was rejected by the safety system.","type":"image_generation_user_error"}})),
         )
             .into_response();
     }
     let Count = Body["n"].as_u64().unwrap();
     let Data: Vec<_> = (0..Count).map(|_| json!({"b64_json":PngBase64})).collect();
-    Json(json!({"created":1,"Data":Data,"Usage":{
+    Json(json!({"created":1,"data":Data,"usage":{
         "input_tokens":20,"input_tokens_details":{"text_tokens":20,"image_tokens":0},
         "output_tokens":4160*Count,"output_tokens_details":{"image_tokens":4160*Count,"text_tokens":0}}}))
     .into_response()
@@ -64,7 +64,7 @@ async fn Edits(State(Shared): State<Arc<Backend>>, Headers: HeaderMap, Body: Byt
         "png":Text.contains("Content-Type: image/png"),
         "Prompt":Text.contains("a red door"),
     }));
-    Json(json!({"created":1,"Data":[{"b64_json":PngBase64}],"Usage":{
+    Json(json!({"created":1,"data":[{"b64_json":PngBase64}],"usage":{
         "input_tokens":330,"input_tokens_details":{"text_tokens":30,"image_tokens":300},
         "output_tokens":1056,"output_tokens_details":{"image_tokens":1056,"text_tokens":0}}}))
 }
@@ -84,7 +84,7 @@ async fn Gemini(
         .as_array()
         .unwrap()
         .last()
-        .unwrap()["Text"]
+        .unwrap()["text"]
         == "Forbidden"
     {
         return Json(
@@ -103,18 +103,18 @@ async fn Gemini(
 
 fn Definition() -> Value {
     let Size = json!({"type":"string","pattern":"^(auto|[1-9][0-9]{2,3}x[1-9][0-9]{2,3})$"});
-    let Quality = json!({"enum":["Auto","low","medium","high"]});
+    let Quality = json!({"enum":["auto","low","medium","high"]});
     let Format = json!({"enum":["png","jpeg"]});
     let Artifact = json!({"type":"string","minLength":1,"maxLength":128});
     json!({"Id":"Image.Generate","Revision":1,"Version":"1.0.0","Streaming":false,"SideEffect":"None",
         "InputSchema":{"type":"object","properties":{"Prompt":{"type":"string","minLength":1,"maxLength":32000},
-            "Size":Size,"quality":Quality,"Count":{"type":"integer","minimum":1,"maximum":4},
-            "references":{"type":"array","items":Artifact,"minItems":1,"maxItems":14,"uniqueItems":true},
-            "background":{"enum":["Auto","opaque","transparent"]},"Format":Format},
+            "Size":Size,"Quality":Quality,"Count":{"type":"integer","minimum":1,"maximum":4},
+            "References":{"type":"array","items":Artifact,"minItems":1,"maxItems":14,"uniqueItems":true},
+            "Background":{"enum":["auto","opaque","transparent"]},"Format":Format},
             "required":["Prompt"],"additionalProperties":false},
-        "ParametersSchema":{"type":"object","properties":{"Size":Size,"quality":Quality,"Format":Format},"required":[],"additionalProperties":false},
+        "ParametersSchema":{"type":"object","properties":{"Size":Size,"Quality":Quality,"Format":Format},"required":[],"additionalProperties":false},
         "OutputSchema":{"type":"object","properties":{"Images":{"type":"array","items":Artifact,"minItems":1,"maxItems":4},
-            "revisedPrompt":{"type":"string","maxLength":32000}},"required":["Images"],"additionalProperties":false}})
+            "RevisedPrompt":{"type":"string","maxLength":32000}},"required":["Images"],"additionalProperties":false}})
 }
 
 struct Fixture {
@@ -147,17 +147,17 @@ impl Fixture {
         let Task = tokio::spawn(async move {
             axum::serve(Listener, Router).await.unwrap();
         });
-        let Config: HostConfig = serde_json::from_value(json!({"DataDir":Dir.path().join("data"),"Workspaces":{"work":Dir.path()},"capabilityDescription":"Call a configured capability by alias and typed input."})).unwrap();
+        let Config: HostConfig = serde_json::from_value(json!({"DataDir":Dir.path().join("data"),"Workspaces":{"work":Dir.path()},"CapabilityDescription":"Call a configured capability by alias and typed input."})).unwrap();
         let Host = Host::Open(Config, Default::default()).await.unwrap();
-        let Cloud = json!({"contextMeter":"Utf8Estimate","idleTimeoutSeconds":120});
+        let Cloud = json!({"ContextMeter":"Utf8Estimate","IdleTimeoutSeconds":120});
         for (Name, Driver, Parameters) in [
-            ("Chat", "vLLM", json!({"contextMeter":"Utf8Estimate"})),
+            ("Chat", "vLLM", json!({"ContextMeter":"Utf8Estimate"})),
             ("openai", "OpenAI", Cloud.clone()),
             ("gemini", "Gemini", Cloud),
         ] {
             Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Instances",0,json!({"Id":Name,"Revision":1,"Driver":Driver,"Endpoint":Endpoint,"ResourceGroup":Name,"MaxConcurrency":2,"Parameters":Parameters})).await.unwrap();
         }
-        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Bindings",0,json!({"Id":"brain","Revision":1,"Instance":{"Id":"Chat","Revision":1},"ProviderModel":"brain","ContextTokens":65536,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}})).await.unwrap();
+        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Bindings",0,json!({"Id":"brain","Revision":1,"Instance":{"Id":"Chat"},"ProviderModel":"brain","ContextTokens":65536,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}})).await.unwrap();
         Host.PublishConfig(
             &ArmillaryHost::Caller::LocalOwner,
             "Capabilities",
@@ -166,46 +166,39 @@ impl Fixture {
         )
         .await
         .unwrap();
-        for (Name, Instance, Driver, Model, Parameters) in [
+        for (Name, Instance, Model, Parameters) in [
             (
                 "draw",
                 "openai",
-                "OpenAI-Images",
                 "gpt-image-test",
-                json!({"quality":"high"}),
+                json!({"Quality":"high"}),
             ),
-            (
-                "paint",
-                "gemini",
-                "Gemini-Images",
-                "models/gemini-image",
-                json!({}),
-            ),
+            ("paint", "gemini", "models/gemini-image", json!({})),
         ] {
-            Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "CapabilityBindings",0,json!({"Id":Name,"Revision":1,"Capability":{"Id":"Image.Generate","Revision":1},"Instance":{"Id":Instance,"Revision":1},"Driver":Driver,"Model":Model,"Parameters":Parameters,"TimeoutSeconds":30,"MaxOutputBytes":1048576})).await.unwrap();
+            Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "CapabilityBindings",0,json!({"Id":Name,"Revision":1,"Capability":{"Id":"Image.Generate"},"Instance":{"Id":Instance},"Model":Model,"Parameters":Parameters,"TimeoutSeconds":30,"MaxOutputBytes":1048576})).await.unwrap();
         }
         crate::ModelRoutes::Single(&Host.Store, "brain", 1).await;
-        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes",0,json!({"Id":"Agent","Revision":1,"ModelRoute":{"Id":"brain","Revision":1},"CapabilityBindings":{"draw":{"Id":"draw","Revision":1},"paint":{"Id":"paint","Revision":1}},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["CallCapability"],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":10}})).await.unwrap();
+        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes",0,json!({"Id":"Agent","Revision":1,"ModelRoute":{"Id":"brain"},"CapabilityBindings":{"draw":{"Id":"draw"},"paint":{"Id":"paint"}},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["CallCapability"],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":10}})).await.unwrap();
         let Store = &Host.Store;
         Store.PublishGatewayConfiguration(&Publish("Quotas", json!({"Id":"budget","Revision":1,"Enabled":true,"Limits":[{"Id":"monthlyCost","Metric":"Cost","Unit":"Currency","Limit":"3","PeriodSeconds":2678400,"PeriodAnchorUnixMs":0,"TimeZone":"UTC","Currency":"USD","Calendar":"Month"}]}))).await.unwrap();
-        Store.PublishGatewayConfiguration(&Publish("InstancePolicies", json!({"Id":"openai","Revision":1,"Instance":{"Id":"openai","Revision":1},"Enabled":true,"QuotaGroup":{"Id":"budget","Revision":1}}))).await.unwrap();
+        Store.PublishGatewayConfiguration(&Publish("InstancePolicies", json!({"Id":"openai","Revision":1,"Instance":{"Id":"openai"},"Enabled":true,"QuotaGroup":{"Id":"budget"}}))).await.unwrap();
         for (Id, Metric, Rate, Exclude) in [
             (
                 "ImageTestInput",
                 "Input",
                 "0.000005",
-                Some("imageInputTokens"),
+                Some("ImageInputTokens"),
             ),
-            ("ImageTestImageInput", "imageInputTokens", "0.000008", None),
+            ("ImageTestImageInput", "ImageInputTokens", "0.000008", None),
             (
                 "ImageTestOutput",
                 "Output",
                 "0.00003",
-                Some("imageOutputTokens"),
+                Some("ImageOutputTokens"),
             ),
-            ("ImageTestImageOutput", "imageOutputTokens", "0.00003", None),
+            ("ImageTestImageOutput", "ImageOutputTokens", "0.00003", None),
         ] {
-            let mut Price = json!({"Id":Id,"Revision":1,"Instance":{"Id":"openai","Revision":1},"Model":"gpt-image-test","Metric":Metric,"Unit":"Token","Currency":"USD","PricePerUnit":Rate,"EffectiveFromUnixMs":0});
+            let mut Price = json!({"Id":Id,"Revision":1,"Instance":{"Id":"openai"},"Model":"gpt-image-test","Metric":Metric,"Unit":"Token","Currency":"USD","PricePerUnit":Rate,"EffectiveFromUnixMs":0});
             if let Some(Exclude) = Exclude {
                 Price["ExcludeMetrics"] = json!([Exclude]);
             }
@@ -400,8 +393,8 @@ async fn OpenAiImagesAreSessionArtifactsReservedByCountAndPricedByImageTokens() 
             .clone()
             .unwrap()
     };
-    assert_eq!(Quantity("imageOutputTokens"), "8320");
-    assert_eq!(Quantity("imageInputTokens"), "0");
+    assert_eq!(Quantity("ImageOutputTokens"), "8320");
+    assert_eq!(Quantity("ImageInputTokens"), "0");
     let Cost = &First.Attempt.Costs.as_ref().unwrap()[0];
     // 20 text input tokens at $5/M and 8320 image output tokens at $30/M.
     assert!((Amount(Cost.Amount.as_deref().unwrap()) - 0.2497).abs() < 1e-9);
@@ -424,7 +417,7 @@ async fn OpenAiReferencesGoToEditsAndModerationIsARefusal() {
         .Call(
             &Session,
             "draw",
-            json!({"Prompt":"a red door","references":[Reference.Id],"quality":"medium"}),
+            json!({"Prompt":"a red door","References":[Reference.Id],"Quality":"medium"}),
         )
         .await
         .unwrap();
@@ -449,7 +442,7 @@ async fn OpenAiReferencesGoToEditsAndModerationIsARefusal() {
         .await
         .unwrap_err();
     assert_eq!(Size.Code, "Gateway.CandidateRejected");
-    assert_eq!(Size.Params["cause"], "Capability.Input");
+    assert_eq!(Size.Params["Cause"], "Capability.Input");
     assert_eq!(Fixture.Backend.Requests.lock().await.len(), 2);
 }
 

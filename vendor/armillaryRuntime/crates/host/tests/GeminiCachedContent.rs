@@ -51,7 +51,7 @@ async fn Provider(
 
 async fn Open(Dir: &std::path::Path, Endpoint: &str) -> Arc<Host> {
     let Config: HostConfig = serde_json::from_value(json!({
-        "DataDir":Dir.join("data"),"Workspaces":{"work":Dir},"readDescription":"Read text"
+        "DataDir":Dir.join("data"),"Workspaces":{"work":Dir},"ReadDescription":"Read text"
     }))
     .unwrap();
     let Host = Host::Open(Config, ArmillaryHost::HostExtensions::default())
@@ -60,15 +60,15 @@ async fn Open(Dir: &std::path::Path, Endpoint: &str) -> Arc<Host> {
     for (Kind, Body) in [
         (
             "Instances",
-            json!({"Id":"gemini","Revision":1,"Driver":"Gemini","Endpoint":format!("{Endpoint}/v1beta"),"ResourceGroup":"g","MaxConcurrency":4,"Parameters":{"contextMeter":"Utf8Estimate","Stream":false,"cachedContent":true}}),
+            json!({"Id":"gemini","Revision":1,"Driver":"Gemini","Endpoint":format!("{Endpoint}/v1beta"),"ResourceGroup":"g","MaxConcurrency":4,"Parameters":{"ContextMeter":"Utf8Estimate","Stream":false,"CachedContent":true}}),
         ),
         (
             "Bindings",
-            json!({"Id":"brain","Revision":1,"Instance":{"Id":"gemini","Revision":1},"ProviderModel":"Fixture","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}}),
+            json!({"Id":"brain","Revision":1,"Instance":{"Id":"gemini"},"ProviderModel":"fixture","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}}),
         ),
         (
             "Recipes",
-            json!({"Id":"Agent","Revision":1,"ModelRoute":{"Id":"brain","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Read"],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":20}}),
+            json!({"Id":"Agent","Revision":1,"ModelRoute":{"Id":"brain"},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Read"],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":20}}),
         ),
     ] {
         if Kind == "Recipes" {
@@ -159,7 +159,7 @@ async fn ASessionsCachedContentIsUsedMeteredAndDeletedWithIt() {
     assert_eq!(Generations.len(), 2);
     for Generation in &Generations {
         assert_eq!(Generation["Body"]["cachedContent"], "cachedContents/c1");
-        assert!(Generation["Body"].get("Tools").is_none());
+        assert!(Generation["Body"].get("tools").is_none());
         assert!(Generation["Body"].get("systemInstruction").is_none());
     }
     assert_eq!(
@@ -170,7 +170,7 @@ async fn ASessionsCachedContentIsUsedMeteredAndDeletedWithIt() {
     // The request that created it carries its storage.
     let Storage: Vec<String> = sqlx::query_scalar(
         "SELECT json_extract(q.value,'$.Quantity') FROM GatewayAttempts a, json_each(json_extract(a.Body,'$.Usage.Quantities')) q
-         WHERE json_extract(q.value,'$.Metric')='cacheStorage' AND json_extract(q.value,'$.Unit')='tokenHour'",
+         WHERE json_extract(q.value,'$.Metric')='CacheStorage' AND json_extract(q.value,'$.Unit')='TokenHour'",
     )
     .fetch_all(&Pool)
     .await

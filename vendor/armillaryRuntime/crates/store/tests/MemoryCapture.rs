@@ -9,13 +9,13 @@ fn Archive() -> MemoryArchiveDefinition {
 
 fn Snapshot(Archive: &MemoryArchiveDefinition, Enabled: bool) -> SessionSnapshot {
     let mut Value = json!({
-        "Recipe":{"Id":"r","Revision":1,"ModelBinding":{"Id":"b","Revision":1},"Prompts":{},"Permissions":{"AllowedTools":[],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":2048,"TimeoutSeconds":10}},
-        "Binding":{"Id":"b","Revision":1,"Instance":{"Id":"i","Revision":1},"ProviderModel":"m","ContextTokens":8192,"MaxOutputTokens":512,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}},
-        "Instance":{"Id":"i","Revision":1,"Driver":"vLLM","Endpoint":"http://127.0.0.1:1","ResourceGroup":"g","MaxConcurrency":1,"Parameters":{"contextMeter":"Utf8Estimate"}},
+        "Recipe":{"Id":"r","Revision":1,"ModelBinding":{"Id":"b"},"Prompts":{},"Permissions":{"AllowedTools":[],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":2048,"TimeoutSeconds":10}},
+        "Binding":{"Id":"b","Revision":1,"Instance":{"Id":"i"},"ProviderModel":"m","ContextTokens":8192,"MaxOutputTokens":512,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}},
+        "Instance":{"Id":"i","Revision":1,"Driver":"vLLM","Endpoint":"http://127.0.0.1:1","ResourceGroup":"g","MaxConcurrency":1,"Parameters":{"ContextMeter":"Utf8Estimate"}},
         "Prompts":{},"ToolDefinitions":[]
     });
     if Enabled {
-        Value["Recipe"]["SourceMemory"] = json!({"Bindings":{"Project":{"Archive":{"Id":Archive.Id,"Revision":Archive.Revision},"Policy":{"Revision":1,"VisibleMessages":true,"AssistantText":true,"ToolResults":true,"MaxRecordBytes":65536}}}});
+        Value["Recipe"]["SourceMemory"] = json!({"Bindings":{"Project":{"Archive":{"Id":Archive.Id},"Policy":{"Revision":1,"VisibleMessages":true,"AssistantText":true,"ToolResults":true,"MaxRecordBytes":65536}}}});
         Value["MemoryArchives"] = json!({"Project":Archive});
     }
     serde_json::from_value(Value).unwrap()

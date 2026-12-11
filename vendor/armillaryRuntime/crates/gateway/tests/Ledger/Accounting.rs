@@ -2,7 +2,7 @@ use super::*;
 use ArmillaryCore::Gateway::{Accounting::*, Health::*};
 
 fn Price(Id: &str, Revision: u64, Rate: &str, From: u64) -> Value {
-    json!({"Id":Id,"Revision":Revision,"Instance":{"Id":"b","Revision":1},"Metric":"Output","Unit":"Token","Currency":"USD","PricePerUnit":Rate,"EffectiveFromUnixMs":From,"Precision":6})
+    json!({"Id":Id,"Revision":Revision,"Instance":{"Id":"b"},"Metric":"Output","Unit":"Token","Currency":"USD","PricePerUnit":Rate,"EffectiveFromUnixMs":From,"Precision":6})
 }
 fn Reported() -> GatewayUsage {
     serde_json::from_value(json!({"Quantities":[{"Metric":"Output","Unit":"Token","Quantity":"3","Provenance":"Reported"}],"Raw":{"Native":{"completion_tokens":3,"vendor_extra":true}}})).unwrap()

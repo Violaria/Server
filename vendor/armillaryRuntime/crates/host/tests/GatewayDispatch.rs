@@ -44,7 +44,7 @@ impl Native {
             |Plan| Plan.Finish(&Default::default(), json!({}), vec![]),
         )?
         .Finish(
-            json!({"Model":Context.Binding.ProviderModel,"Messages":Messages,"Tools":Tools}),
+            json!({"model":Context.Binding.ProviderModel,"messages":Messages,"tools":Tools}),
             &[],
             Recipes::OutputBudget {
                 Pointer: "/max_tokens",
@@ -155,7 +155,7 @@ fn VllmTarget(Target: &mut GatewayFrozenModelTarget, Drivers: &ModelDrivers) {
 /// an explicit context meter on the instance and an `agent` Recipe on the binding.
 fn NativeTarget(Target: &mut GatewayFrozenModelTarget, Drivers: &ModelDrivers, Driver: &str) {
     Target.Model.Instance.Driver = Driver.into();
-    Target.Model.Instance.Parameters = json!({"contextMeter":"Utf8Estimate"});
+    Target.Model.Instance.Parameters = json!({"ContextMeter":"Utf8Estimate"});
     Target.Model.Binding.Capabilities = vec!["Chat".into(), "Tools".into(), "Reasoning".into()];
     Target.Model.Binding.Parameters = json!({});
     Target.Model.Binding.Recipe =
@@ -268,7 +268,7 @@ async fn PublishModelRoute(
     let Id = &Target.Id;
     Store.PublishGatewayConfiguration(&Publish("Routes", json!({
         "Id":RouteId, "Revision":1, "Enabled":true, "Aliases":[], "Strategy":"Priority",
-        "Policy":{"Id":Policy.Id,"Revision":Policy.Revision}, "Requirements":Requirements,
+        "Policy":{"Id":Policy.Id}, "Requirements":Requirements,
         "Candidates":[{"Id":Id, "Target":{"Kind":"Model","Reference":{"Id":Target.Model.Binding.Id, "Revision":Target.Model.Binding.Revision}}, "Priority":0, "Weight":1}]
     }))).await.unwrap();
 }
@@ -279,10 +279,10 @@ async fn FixtureRoute(
     RouteId: &str,
 ) -> GatewayRouteSnapshot {
     let Identity = Prepared.Target();
-    let (Kind, Reference) = ArmillaryCore::Gateway::TargetReference(&Identity.Target);
+    let (Kind, Reference) = ArmillaryCore::Gateway::TargetVersion(&Identity.Target);
     let Route = Store.GatewayRouteNamed(RouteId).await.unwrap();
     let GatewayConfiguration::Policies(Config) = Store
-        .GatewayConfiguration("Policies", &Route.Policy)
+        .ResolvedGatewayConfiguration("Policies", &Route.Policy)
         .await
         .unwrap()
     else {
@@ -313,7 +313,7 @@ async fn FixtureRoute(
             .unwrap(),
         },
         InstancePolicy: Store
-            .GatewayInstancePolicy(&Identity.Instance)
+            .GatewayInstancePolicy(&Identity.Instance.Id)
             .await
             .unwrap()
             .unwrap(),
@@ -395,7 +395,7 @@ async fn AdmitAttempt(
     Purpose: GatewayPurpose,
     Tokens: Option<u64>,
 ) -> GatewayAttempt {
-    let (_, Binding) = ArmillaryCore::Gateway::TargetReference(&Prepared.Target().Target);
+    let (_, Binding) = ArmillaryCore::Gateway::TargetVersion(&Prepared.Target().Target);
     FixtureAdmission(
         Store,
         Prepared,
@@ -413,7 +413,7 @@ struct Events {
 #[async_trait]
 impl EventSink for Events {
     async fn Emit(&self, Kind: &str, _: Value) -> Result<()> {
-        if Kind.starts_with("model.") {
+        if Kind.starts_with("Model.") {
             assert_eq!(
                 self.Store.GatewayAttempt(&self.Attempt).await?.State,
                 GatewayAttemptState::Streaming
@@ -533,7 +533,7 @@ async fn EveryCandidateChecksNativeParametersProfilesAndContext() {
                     .Parameters
                     .as_object_mut()
                     .unwrap()
-                    .insert("Model".into(), json!("injected"));
+                    .insert("model".into(), json!("injected"));
             }
             _ => {}
         }
@@ -803,7 +803,7 @@ async fn DurableRotationBindsTheSelectedNativeRequestAndItsMeasurement() {
     let Bodies = Native.Bodies.lock().unwrap();
     assert_eq!(Bodies[0], Bodies[2]);
     assert_eq!(Bodies[3], Bodies[4]);
-    assert_ne!(Bodies[2]["Model"], Bodies[4]["Model"]);
+    assert_ne!(Bodies[2]["model"], Bodies[4]["model"]);
 }
 
 #[tokio::test]
@@ -1090,7 +1090,7 @@ async fn HttpChat(
             .get("Authorization")
             .map(|Value| Value.to_str().unwrap().to_owned()),
     );
-    assert_eq!(Body["Model"], "local-brain");
+    assert_eq!(Body["model"], "local-brain");
     (
         [(axum::http::header::CONTENT_TYPE, "text/event-stream")],
         format!(
@@ -1104,9 +1104,9 @@ async fn HttpEmbed(
     axum::Json(Body): axum::Json<Value>,
 ) -> axum::Json<Value> {
     Calls.Embed.fetch_add(1, Ordering::SeqCst);
-    assert_eq!(Body["Input"], json!(["original evidence"]));
+    assert_eq!(Body["input"], json!(["original evidence"]));
     axum::Json(
-        json!({"Model":Body["Model"],"Data":[{"Index":0,"Embedding":[1.0,0.0]}],"Usage":{"prompt_tokens":2}}),
+        json!({"model":Body["model"],"data":[{"index":0,"embedding":[1.0,0.0]}],"usage":{"prompt_tokens":2}}),
     )
 }
 async fn Http() -> (String, Arc<HttpCalls>, tokio::task::JoinHandle<()>) {
@@ -1133,7 +1133,7 @@ async fn VllmChatDriverRunsUnderGatewayGrantAndStreamIsRecordedBeforeEvents() {
     NativeRequirements.Profiles.clear();
     PersistTarget(&Store, &Target, &Policy(), &NativeRequirements).await;
     for (Metric, Rate) in [("Input", "0.02"), ("Output", "0.04")] {
-        Store.PublishGatewayConfiguration(&Publish("Prices", json!({"Id":Metric,"Revision":1,"Instance":{"Id":"Chat","Revision":1},"Metric":Metric,"Unit":"Token","Currency":"USD","PricePerUnit":Rate,"EffectiveFromUnixMs":0,"Precision":6}))).await.unwrap();
+        Store.PublishGatewayConfiguration(&Publish("Prices", json!({"Id":Metric,"Revision":1,"Instance":{"Id":"Chat"},"Metric":Metric,"Unit":"Token","Currency":"USD","PricePerUnit":Rate,"EffectiveFromUnixMs":0,"Precision":6}))).await.unwrap();
     }
     let Messages = [TextMessage("User", "hello")];
     let Prepared = PreparedModel::Admit(
@@ -1328,7 +1328,7 @@ async fn RealEmbeddingAdapterPreservesServiceOwnershipFingerprintAndSharedPermit
         Some(GatewayRejection::EmbeddingFingerprint)
     );
     assert_eq!(
-        Pool.EffectiveRequestDigests()["Embedding"],
+        Pool.EffectiveRequestDigests()["embedding"],
         Prepared.EffectiveRequestDigest()
     );
     let Call=CallSpec{SelectionId: None,Intent:serde_json::from_value(json!({"CallId":"embedding-job","Owner":{"Kind":"Host","OperationId":"index-operation"},"Consumer":"Memory.Index","Purpose":"Embed","RequestDigest":Prepared.RequestDigest(),"CreatedAtUnixMs":1000})).unwrap(),Route:None,FixedTarget:Some(Prepared.Target().clone())};

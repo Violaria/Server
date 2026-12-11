@@ -38,7 +38,7 @@ async fn NativeOptionsThinkFormatAndUnknownParametersKeepTheirApiShape() {
         .Measure(&Fixture.Context.Inference(), &Input, &[Tool()], 64)
         .await
         .unwrap();
-    assert_eq!(Measurement.Source, "utf8Estimate");
+    assert_eq!(Measurement.Source, "Utf8Estimate");
     assert_eq!(Measurement.EffectiveContextTokens, 4096);
     assert_eq!(Measurement.ConfiguredContextTokens, 8192);
     assert_eq!(Measurement.ReservedOutputTokens, 12);
@@ -112,7 +112,7 @@ async fn NdjsonThinkingToolsUsageAndExactReplayUseOllamaSemantics() {
         .iter()
         .find_map(|Block| Block.ToolCall.as_ref())
         .unwrap();
-    let Result:Message=serde_json::from_value(json!({"id":"t","role":"tool","blocks":[{"kind":"toolResult","toolResult":{"callId":Call.Id,"name":"Read","isError":false,"artifacts":[],"content":{"text":"proof"}}}]})).unwrap();
+    let Result:Message=serde_json::from_value(json!({"Id":"t","Role":"Tool","Blocks":[{"Kind":"ToolResult","ToolResult":{"CallId":Call.Id,"Name":"Read","IsError":false,"Artifacts":[],"Content":{"Text":"proof"}}}]})).unwrap();
     Driver
         .InferMeasured(
             &Fixture.Context.Inference(),
@@ -137,15 +137,15 @@ async fn NdjsonThinkingToolsUsageAndExactReplayUseOllamaSemantics() {
     let Usages = Recorder.0.lock().await;
     let Ledger = &Usages.iter().find(|(Key, _)| Key == "usage").unwrap().1;
     assert!(!Ledger.to_string().contains("hidden thought"));
-    assert!(Ledger["raw"]["native"].get("message").is_none());
+    assert!(Ledger["Raw"]["Native"].get("message").is_none());
     assert!(
-        Ledger["quantities"]
+        Ledger["Quantities"]
             .as_array()
             .unwrap()
             .iter()
-            .any(|Quantity| Quantity["metric"] == "cacheRead"
-                && Quantity["quantity"] == "20"
-                && Quantity["includedIn"] == "input")
+            .any(|Quantity| Quantity["Metric"] == "CacheRead"
+                && Quantity["Quantity"] == "20"
+                && Quantity["IncludedIn"] == "Input")
     );
 }
 

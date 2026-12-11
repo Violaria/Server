@@ -6,7 +6,7 @@ pub use ArmillaryDrivers::ModelDriver;
 use ArmillaryDrivers::{HttpTransport, ModelDrivers};
 use ArmillaryProtocol::*;
 use ArmillaryStore::Store;
-use ArmillaryTools::{HookPrograms, Tools, WorkerConfig, Workers, Workspace};
+use ArmillaryTools::{Tools, WorkerConfig, Workers, Workspace};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
@@ -268,13 +268,7 @@ impl Host {
             .WithExecution(Config.Execution.clone())?
             .WithMcp(Mcp.clone())?,
         );
-        let (Views, Programs) = LocalPlugins::Hooks(&Config)?;
-        let Hooks = Arc::new(Hooks::Hooks {
-            Views,
-            Programs: HookPrograms::New(Programs, Config.WorkerSandbox())?,
-            Tools: Tools.clone(),
-            Store: Store.clone(),
-        });
+        let Hooks = Arc::new(Hooks::Hooks::Open(&Config, Tools.clone(), Store.clone()).await?);
         let Folders = Folders::Computers::New(Store.clone());
         Tools.UseComputers(Arc::new(Folders.clone()));
         let Worktrees = Worktrees::Worktrees::Open(&Config, Tools.clone())?;

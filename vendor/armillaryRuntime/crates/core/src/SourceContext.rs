@@ -162,6 +162,18 @@ pub fn Visible(Messages: &[Message], MessageId: &str) -> Vec<String> {
         .saturating_sub(crate::Limits::MemoryExclusions);
     Digests.split_off(Newest)
 }
+/// The archive revision the Session froze for the source memory alias `Alias`.
+pub fn FrozenArchive(Snapshot: &SessionSnapshot, Alias: &str) -> Result<VersionRef> {
+    Snapshot
+        .MemoryArchives
+        .as_ref()
+        .and_then(|Archives| Archives.get(Alias))
+        .map(|Archive| VersionRef {
+            Id: Archive.Id.clone(),
+            Revision: Archive.Revision,
+        })
+        .ok_or_else(|| MemoryQueryInvalid("Source archive alias is unresolved"))
+}
 pub fn Operation(Session: &str, Run: &str, Alias: &str) -> String {
     format!(
         "context:{}",
@@ -264,7 +276,16 @@ pub fn ValidateContext(
             .get(&Recall.Memory)
             .filter(|Binding| Binding.Recall.is_some())
             .ok_or_else(|| MemoryQueryInvalid("Recall uses an unbound archive alias"))?;
-        if !Seen.insert(&Recall.Memory) || Binding.Archive != Recall.Archive {
+        let Archive = Snapshot
+            .MemoryArchives
+            .as_ref()
+            .and_then(|Archives| Archives.get(&Recall.Memory));
+        if !Seen.insert(&Recall.Memory)
+            || Binding.Archive.Id != Recall.Archive.Id
+            || Archive.is_none_or(|Archive| {
+                Archive.Id != Recall.Archive.Id || Archive.Revision != Recall.Archive.Revision
+            })
+        {
             return Err(MemoryQueryInvalid(
                 "Recall binding differs from frozen recipe",
             ));
@@ -411,16 +432,7 @@ pub fn Frame(Evidence: &SourceMemoryEvidence, Snapshot: &SessionSnapshot) -> Res
             ));
         }
     }
-    // The Run, its query message and digest stay in the snapshot: the model reads
-    // the evidence, and the same evidence renders the same text in every Run.
-    let mut Rendered = json!(Evidence);
-    if let Some(Context) = Rendered["Context"].as_object_mut() {
-        for Key in ["RunId", "QueryMessageId", "QueryDigest"] {
-            Context.remove(Key);
-        }
-    }
-    let Text = crate::StableJson::ToString(&json!({ "SourceMemory": Rendered }))
-        .map_err(MemoryQueryInvalid)?;
+    let Text = Rendered(Evidence, &Snapshot.Recipe.Id)?;
     if Text.len() > Policy.MaxBytes as usize {
         return Err(Fault::New(
             "Memory.ContextBudget",
@@ -430,6 +442,48 @@ pub fn Frame(Evidence: &SourceMemoryEvidence, Snapshot: &SessionSnapshot) -> Res
     let mut Message = TextMessage("User", &Text);
     Message.Id = format!("sourceMemory:{}", Digest(Text.as_bytes()));
     Ok(Message)
+}
+/// What the model reads of `Evidence`, as the Agent of the Recipe `Reader`.
+///
+/// The Run, its query message and digest stay in the snapshot: the same
+/// evidence renders the same text in every Run.
+pub fn Rendered(Evidence: &SourceMemoryEvidence, Reader: &str) -> Result<String> {
+    let mut Rendered = json!(Evidence);
+    if let Some(Context) = Rendered["Context"].as_object_mut() {
+        for Key in ["RunId", "QueryMessageId", "QueryDigest"] {
+            Context.remove(Key);
+        }
+    }
+    for (Index, Item) in Evidence.Items.iter().enumerate() {
+        Rendered["Items"][Index]["Evidence"] = Spoken(&Item.Evidence, Reader);
+    }
+    if !Evidence.Items.is_empty() {
+        Rendered["Speakers"] = json!(Speakers);
+    }
+    crate::StableJson::ToString(&json!({ "SourceMemory": Rendered })).map_err(MemoryQueryInvalid)
+}
+/// What `Speaker` states, for the model.
+pub const Speakers: &str = "Speaker tells whose words a record holds: User is the person you work for; You is yourself in an earlier turn; Agent with a name is another Agent; Tool is the result of a tool; System is a notice of the Host; Delegated is a task one Agent gave another; External is other material.";
+/// A record as the Agent of the Recipe `Reader` reads it: `Speaker` tells whose
+/// words it holds.
+pub fn Spoken(Evidence: &MemoryEvidenceSnippet, Reader: &str) -> serde_json::Value {
+    let Speaker = match (&Evidence.Actor, &Evidence.Agent) {
+        (MemorySourceActor::User, _) => "User".into(),
+        (MemorySourceActor::Assistant, Some(Agent)) if Agent == Reader => "You".into(),
+        (MemorySourceActor::Assistant, Some(Agent)) => format!("Agent {Agent}"),
+        (MemorySourceActor::Assistant, None) => "Agent".into(),
+        (MemorySourceActor::Tool, _) => "Tool".into(),
+        (MemorySourceActor::System, _) => "System".into(),
+        (MemorySourceActor::Derived, _) => "Delegated".into(),
+        (MemorySourceActor::External, _) => String::from("External"),
+    };
+    let mut Record = json!(Evidence);
+    if let Some(Record) = Record.as_object_mut() {
+        Record.remove("Actor");
+        Record.remove("Agent");
+        Record.insert("Speaker".into(), json!(Speaker));
+    }
+    Record
 }
 /// `messages` with the frames of the current Run before its first message. A
 /// first message the projection no longer holds was summarized, and what remains

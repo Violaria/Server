@@ -9,10 +9,6 @@ pub(super) async fn Config(
     Kind: &str,
     Reference: &VersionRef,
 ) -> Result<GatewayConfiguration> {
-    // A reference by ID names the newest revision.
-    if !Reference.Resolved() {
-        return Latest(Transaction, Kind, &Reference.Id).await;
-    }
     let Body: Option<String> = sqlx::query_scalar(
         "SELECT Body FROM GatewayConfigVersions WHERE Kind=? AND Id=? AND Revision=?",
     )
@@ -45,38 +41,48 @@ pub(super) async fn Latest(
     })?)
 }
 
+/// The exact revision of a configuration a gateway target names.
 pub(super) async fn Existing(
     Transaction: &mut Transaction<'_, Sqlite>,
     Kind: &str,
     Reference: &VersionRef,
 ) -> Result<Value> {
-    // A reference by ID names the newest revision of a configuration that is not deleted.
-    let Body: Option<String> = if Reference.Resolved() {
+    let Body: Option<String> =
         sqlx::query_scalar("SELECT Body FROM Configs WHERE Kind=? AND Id=? AND Revision=?")
             .bind(Kind)
             .bind(&Reference.Id)
             .bind(i64::try_from(Reference.Revision).map_err(Database)?)
             .fetch_optional(&mut **Transaction)
             .await
-            .map_err(Database)?
-    } else {
-        let Query = format!(
-            "SELECT c.Body FROM Configs c WHERE c.Kind=? AND c.Id=? AND NOT {} ORDER BY c.Revision DESC LIMIT 1",
-            ConfigurationRemoval::DeletedCondition
-        );
-        sqlx::query_scalar(&Query)
-            .bind(Kind)
-            .bind(&Reference.Id)
-            .fetch_optional(&mut **Transaction)
-            .await
-            .map_err(Database)?
-    };
-    Decode(&Body.ok_or_else(|| {
-        Fault::New(
-            "Gateway.TargetMissing",
-            "Referenced instance or binding does not exist",
-        )
-    })?)
+            .map_err(Database)?;
+    Decode(&Body.ok_or_else(TargetMissing)?)
+}
+
+/// The newest revision of a configuration a gateway configuration names by
+/// ID, unless the configuration is deleted.
+async fn Live(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Kind: &str,
+    Reference: &ConfigRef,
+) -> Result<Value> {
+    let Query = format!(
+        "SELECT c.Body FROM Configs c WHERE c.Kind=? AND c.Id=? AND NOT {} ORDER BY c.Revision DESC LIMIT 1",
+        ConfigurationRemoval::DeletedCondition
+    );
+    let Body: Option<String> = sqlx::query_scalar(&Query)
+        .bind(Kind)
+        .bind(&Reference.Id)
+        .fetch_optional(&mut **Transaction)
+        .await
+        .map_err(Database)?;
+    Decode(&Body.ok_or_else(TargetMissing)?)
+}
+
+fn TargetMissing() -> Fault {
+    Fault::New(
+        "Gateway.TargetMissing",
+        "Referenced instance or binding does not exist",
+    )
 }
 
 async fn References(
@@ -85,10 +91,10 @@ async fn References(
 ) -> Result<()> {
     match Value {
         GatewayConfiguration::Routes(Entry) => {
-            Config(Transaction, Kinds::Policies, &Entry.Value.Policy).await?;
+            Latest(Transaction, Kinds::Policies, &Entry.Value.Policy.Id).await?;
             for Target in &Entry.Value.Candidates {
                 let (Kind, Reference) = ArmillaryCore::Gateway::TargetReference(&Target.Target);
-                let Binding = Existing(Transaction, Kind, Reference).await?;
+                let Binding = Live(Transaction, Kind, Reference).await?;
                 if let GatewayTargetRef::Capability(Target) = &Target.Target
                     && Binding["Capability"]["Id"] != Target.Capability.Id.as_str()
                 {
@@ -97,16 +103,16 @@ async fn References(
             }
         }
         GatewayConfiguration::Consumers(Entry) => {
-            Config(Transaction, Kinds::Routes, &Entry.Value.Route).await?;
+            Latest(Transaction, Kinds::Routes, &Entry.Value.Route.Id).await?;
         }
         GatewayConfiguration::InstancePolicies(Entry) => {
-            Existing(Transaction, "Instances", &Entry.Value.Instance).await?;
+            Live(Transaction, "Instances", &Entry.Value.Instance).await?;
             if let Some(Group) = &Entry.Value.QuotaGroup {
-                Config(Transaction, Kinds::Quotas, Group).await?;
+                Latest(Transaction, Kinds::Quotas, &Group.Id).await?;
             }
         }
         GatewayConfiguration::Prices(Entry) => {
-            Existing(Transaction, "Instances", &Entry.Value.Instance).await?;
+            Live(Transaction, "Instances", &Entry.Value.Instance).await?;
         }
         _ => {}
     }
@@ -181,26 +187,6 @@ async fn ReserveNames(
     Ok(())
 }
 
-impl Store {
-    /// A gateway configuration with the resolved revision written into each reference.
-    pub async fn PinnedGateway(&self, Value: GatewayConfiguration) -> Result<GatewayConfiguration> {
-        let Kind = ConfigurationIdentity(&Value).0;
-        let mut Body = serde_json::to_value(&Value).map_err(Database)?;
-        self.PinReferences(Kind, &mut Body).await?;
-        serde_json::from_value(Body).map_err(Database)
-    }
-    /// A gateway configuration as it is stored: references by ID, each naming a configuration that exists.
-    async fn NormalizedGateway(
-        &self,
-        Value: &GatewayConfiguration,
-    ) -> Result<GatewayConfiguration> {
-        let Kind = ConfigurationIdentity(Value).0;
-        let mut Body = serde_json::to_value(Value).map_err(Database)?;
-        self.NormalizeReferences(Kind, &mut Body).await?;
-        serde_json::from_value(Body).map_err(Database)
-    }
-}
-
 #[async_trait]
 impl GatewayConfigurationStore for Store {
     async fn PublishGatewayConfiguration(
@@ -210,9 +196,11 @@ impl GatewayConfigurationStore for Store {
         ValidateDocument("GatewayPublishRequest", &json!(Request)).map_err(Invalid)?;
         // A replayed operation compares with the request as it was sent.
         let Canonical = Encode(Request)?;
-        let mut Request = Request.clone();
-        Request.Configuration = self.NormalizedGateway(&Request.Configuration).await?;
-        let Request = &Request;
+        self.CheckReferences(
+            ConfigurationIdentity(&Request.Configuration).0,
+            &serde_json::to_value(&Request.Configuration).map_err(Database)?,
+        )
+        .await?;
         ValidateConfiguration(&Request.Configuration)?;
         if Canonical.len() > crate::Limits::GatewayConfigurationBytes {
             return Err(Invalid(format!(
@@ -322,12 +310,20 @@ impl GatewayConfigurationStore for Store {
         Kind: &str,
         Reference: &VersionRef,
     ) -> Result<GatewayConfiguration> {
+        let mut Transaction = self.Pool.begin().await.map_err(Database)?;
+        Config(&mut Transaction, Kind, Reference).await
+    }
+
+    async fn ResolvedGatewayConfiguration(
+        &self,
+        Kind: &str,
+        Reference: &ConfigRef,
+    ) -> Result<GatewayConfiguration> {
         let Reference = self.Exact(Kind, Reference).await?;
-        let Value = {
-            let mut Transaction = self.Pool.begin().await.map_err(Database)?;
-            Config(&mut Transaction, Kind, &Reference).await?
-        };
-        self.PinnedGateway(Value).await
+        let Value = self.GatewayConfiguration(Kind, &Reference).await?;
+        self.RecordReferences(Kind, &serde_json::to_value(&Value).map_err(Database)?)
+            .await?;
+        Ok(Value)
     }
 
     async fn GatewayConfigurations(
@@ -364,9 +360,9 @@ impl GatewayConfigurationStore for Store {
                 .map_err(Database)?;
         let Id =
             Id.ok_or_else(|| Fault::New("Gateway.RouteUnknown", "Route name is not configured"))?;
-        let Latest = Latest(&mut Transaction, Kinds::Routes, &Id).await?;
-        drop(Transaction);
-        let GatewayConfiguration::Routes(Entry) = self.PinnedGateway(Latest).await? else {
+        let GatewayConfiguration::Routes(Entry) =
+            Latest(&mut Transaction, Kinds::Routes, &Id).await?
+        else {
             return Err(Database("Invalid route record"));
         };
         if Name != Entry.Value.Id && !Entry.Value.Aliases.iter().any(|Value| Value == Name) {
@@ -387,29 +383,25 @@ impl GatewayConfigurationStore for Store {
                 .await
                 .map_err(Database)?;
         let Some(Id) = Id else { return Ok(None) };
-        let Latest = Latest(&mut Transaction, Kinds::Consumers, &Id).await?;
-        drop(Transaction);
-        let GatewayConfiguration::Consumers(Entry) = self.PinnedGateway(Latest).await? else {
+        let GatewayConfiguration::Consumers(Entry) =
+            Latest(&mut Transaction, Kinds::Consumers, &Id).await?
+        else {
             return Err(Database("Invalid consumer record"));
         };
         Ok(Some(Entry.Value))
     }
 
-    async fn GatewayInstancePolicy(
-        &self,
-        Instance: &VersionRef,
-    ) -> Result<Option<GatewayInstancePolicy>> {
+    async fn GatewayInstancePolicy(&self, Instance: &str) -> Result<Option<GatewayInstancePolicy>> {
         let mut Transaction = self.Pool.begin().await.map_err(Database)?;
         let Id: Option<String> =
             sqlx::query_scalar("SELECT ConfigId FROM GatewayInstances WHERE InstanceId=?")
-                .bind(&Instance.Id)
+                .bind(Instance)
                 .fetch_optional(&mut *Transaction)
                 .await
                 .map_err(Database)?;
         let Some(Id) = Id else { return Ok(None) };
-        let Latest = Latest(&mut Transaction, Kinds::InstancePolicies, &Id).await?;
-        drop(Transaction);
-        let GatewayConfiguration::InstancePolicies(Entry) = self.PinnedGateway(Latest).await?
+        let GatewayConfiguration::InstancePolicies(Entry) =
+            Latest(&mut Transaction, Kinds::InstancePolicies, &Id).await?
         else {
             return Err(Database("Invalid instance policy record"));
         };

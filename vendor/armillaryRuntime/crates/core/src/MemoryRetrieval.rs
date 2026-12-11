@@ -166,7 +166,7 @@ mod Tests {
             Result[0].Ranks,
             BTreeMap::from([("Lexical".into(), 2), ("Dense".into(), 1)])
         );
-        assert_eq!(Result[0].StageScores["lexical"], 2.0);
+        assert_eq!(Result[0].StageScores["Lexical"], 2.0);
         assert!((Result[0].Score - (1.0 / 62.0 + 1.0 / 61.0)).abs() < 1e-12);
     }
     #[test]

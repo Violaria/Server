@@ -13,15 +13,15 @@ use std::{sync::Arc, time::Duration};
 /// Input `read` asks for Read, input `write` for Write (outside the Recipe);
 /// after a tool result the model answers.
 async fn Chat(Json(Body): Json<Value>) -> impl IntoResponse {
-    let Last = Body["Messages"].as_array().unwrap().last().unwrap().clone();
+    let Last = Body["messages"].as_array().unwrap().last().unwrap().clone();
     let Call = |Name: &str, Arguments: Value| json!({"tool_calls":[{"index":0,"id":format!("{Name}-a"),"type":"function","function":{"name":Name,"arguments":Arguments.to_string()}}]});
-    let (Delta, Finish) = match Last["Content"].as_str() {
+    let (Delta, Finish) = match Last["content"].as_str() {
         Some("Read") => (Call("Read", json!({"Path":"input.txt"})), "tool_calls"),
         Some("write") => (
             Call("Write", json!({"Path":"out.txt","Content":"x"})),
             "tool_calls",
         ),
-        _ => (json!({"Content":"Done"}), "Stop"),
+        _ => (json!({"content":"Done"}), "stop"),
     };
     (
         [(header::CONTENT_TYPE, "text/event-stream")],
@@ -35,7 +35,7 @@ async fn Chat(Json(Body): Json<Value>) -> impl IntoResponse {
 
 async fn Open(Dir: &std::path::Path, Endpoint: &str) -> Arc<Host> {
     let Config: HostConfig = serde_json::from_value(
-        json!({"DataDir":Dir.join("data"),"Workspaces":{"work":Dir},"readDescription":"Read text"}),
+        json!({"DataDir":Dir.join("data"),"Workspaces":{"work":Dir},"ReadDescription":"Read text"}),
     )
     .unwrap();
     let Host = Host::Open(Config, ArmillaryHost::HostExtensions::default())
@@ -44,15 +44,15 @@ async fn Open(Dir: &std::path::Path, Endpoint: &str) -> Arc<Host> {
     for (Kind, Body) in [
         (
             "Instances",
-            json!({"Id":"local","Revision":1,"Driver":"vLLM","Endpoint":Endpoint,"ResourceGroup":"g","MaxConcurrency":4,"Parameters":{"contextMeter":"Utf8Estimate"}}),
+            json!({"Id":"local","Revision":1,"Driver":"vLLM","Endpoint":Endpoint,"ResourceGroup":"g","MaxConcurrency":4,"Parameters":{"ContextMeter":"Utf8Estimate"}}),
         ),
         (
             "Bindings",
-            json!({"Id":"brain","Revision":1,"Instance":{"Id":"local","Revision":1},"ProviderModel":"Fixture","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}}),
+            json!({"Id":"brain","Revision":1,"Instance":{"Id":"local"},"ProviderModel":"fixture","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}}),
         ),
         (
             "Recipes",
-            json!({"Id":"Agent","Revision":1,"ModelRoute":{"Id":"brain","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Read"],"RequireApproval":["Read"]},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":20}}),
+            json!({"Id":"Agent","Revision":1,"ModelRoute":{"Id":"brain"},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Read"],"RequireApproval":["Read"]},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":20}}),
         ),
     ] {
         if Kind == "Recipes" {

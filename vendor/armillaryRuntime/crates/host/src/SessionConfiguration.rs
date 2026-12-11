@@ -20,7 +20,7 @@ impl Host {
         Instance: &BackendInstance,
         Binding: &ModelBinding,
     ) -> BTreeMap<String, ModelControlContract> {
-        let Driver = Binding.Driver.as_deref().unwrap_or(&Instance.Driver);
+        let Driver = Instance.Driver.as_str();
         let Catalog = self
             .Driver
             .Manifests()

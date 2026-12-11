@@ -725,6 +725,7 @@ async fn ReceiveRecord(
                             .map_or(0, |Value| Value.Source.Revision),
                         Actor: MemorySourceActor::External,
                         Provenance: MemorySourceProvenance {
+                            Agent: None,
                             Web: Record.Document.Version.Provenance.Web.clone(),
                             Kind: MemorySourceKind::Document,
                             RecordId: format!("transfer:{}", Grant.Id),

@@ -204,13 +204,13 @@ impl ToolHost for MemoryTools {
             return Ok(Some(Frozen.clone()));
         }
         let mut Indexes = vec![];
-        for (Alias, Binding) in &Policy.Bindings {
+        for Alias in Policy.Bindings.keys() {
             if Context.Control.Cancel.is_cancelled() {
                 return Err(Fault::Cancelled());
             }
             let Space = Memory::Space(&Context.Snapshot, &Context.WorkspaceId, Alias, false)?;
             let Document = self.Stores[&Space.Store].Read(Space, "MEMORY.md").await?;
-            Indexes.push(Memory::Index(Alias, Binding, Policy, Document.as_ref())?);
+            Indexes.push(Memory::Index(Alias, Space, Policy, Document.as_ref())?);
         }
         Ok(Some(MemoryContext {
             SessionId: Context.SessionId.clone(),

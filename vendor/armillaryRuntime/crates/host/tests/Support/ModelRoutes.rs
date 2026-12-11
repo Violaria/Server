@@ -35,5 +35,5 @@ pub(crate) async fn Single(Store: &Store, Id: &str, Revision: u64) {
     )
     .await;
     Publish(Store, "Policies", json!({"Id":"fixturePolicy","Revision":1,"Retry":{"MaxAttempts":1,"AllowFallback":false},"MaxQueueMs":1000,"MaxQueued":16})).await;
-    Publish(Store, "Routes", json!({"Id":Id,"Revision":Revision,"Enabled":true,"Aliases":[],"Strategy":"Priority","Policy":{"Id":"fixturePolicy","Revision":1},"Requirements":{"Capabilities":["Chat"],"Profiles":[Binding["Recipe"]["Profile"]],"ContinuationFormats":[]},"Candidates":[{"Id":Id,"Target":{"Kind":"Model","Reference":{"Id":Id,"Revision":Revision}},"Priority":0,"Weight":1}]})).await;
+    Publish(Store, "Routes", json!({"Id":Id,"Revision":Revision,"Enabled":true,"Aliases":[],"Strategy":"Priority","Policy":{"Id":"fixturePolicy"},"Requirements":{"Capabilities":["Chat"],"Profiles":[Binding["Recipe"]["Profile"]],"ContinuationFormats":[]},"Candidates":[{"Id":Id,"Target":{"Kind":"Model","Reference":{"Id":Id}},"Priority":0,"Weight":1}]})).await;
 }

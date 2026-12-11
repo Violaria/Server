@@ -1,6 +1,6 @@
-//! Configurations name each other by ID. Loading a configuration writes the
-//! revision each of its references resolves to: the one a resolution has
-//! already used, or else the newest live revision.
+//! Configurations name each other by ID. A resolution answers the revision
+//! each ID resolves to: the one it has already used, or else the newest live
+//! revision. A Session keeps the revisions of its resolution in its snapshot.
 use super::*;
 use std::cell::RefCell;
 
@@ -78,62 +78,58 @@ impl Store {
         Ok(Revision)
     }
 
-    /// `Reference` with its revision: the one it names, or the one its ID resolves to.
-    pub async fn Exact(&self, Kind: &str, Reference: &VersionRef) -> Result<VersionRef> {
-        if Reference.Resolved() {
-            return Ok(Reference.clone());
-        }
+    /// The exact revision `Reference`, a configuration of `Kind`, resolves to:
+    /// the one the current resolution has used, or else the newest.
+    pub async fn Exact(&self, Kind: &str, Reference: &ConfigRef) -> Result<VersionRef> {
         Ok(VersionRef {
             Id: Reference.Id.clone(),
             Revision: self.ResolvedRevision(Kind, &Reference.Id).await?,
         })
     }
 
-    /// A stored configuration with the resolved revision written into each of its references.
-    pub async fn ResolvedConfig(&self, Kind: &str, Reference: &VersionRef) -> Result<Value> {
+    /// The stored configuration `Reference` of `Kind` resolves to. Its own
+    /// references name their configurations by ID; a resolution records the
+    /// revision each of them resolves to.
+    pub async fn ResolvedConfig(&self, Kind: &str, Reference: &ConfigRef) -> Result<Value> {
         let Reference = self.Exact(Kind, Reference).await?;
-        let mut Body = self
+        let Body = self
             .StoredConfig(Kind, &Reference.Id, Reference.Revision)
             .await?;
-        self.PinReferences(Kind, &mut Body).await?;
+        self.RecordReferences(Kind, &Body).await?;
         Ok(Body)
     }
 
-    /// Writes the resolved revision into every reference of `Body`, a stored
-    /// configuration of `Kind`. A missing configuration names its reference path.
-    pub async fn PinReferences(&self, Kind: &str, Body: &mut Value) -> Result<()> {
+    /// Resolves every reference of `Body`, a configuration of `Kind` the
+    /// current resolution loaded, so the Session records the revision of each
+    /// configuration it can name. Outside a resolution nothing is recorded.
+    pub async fn RecordReferences(&self, Kind: &str, Body: &Value) -> Result<()> {
+        if Resolution.try_with(|_| ()).is_err() {
+            return Ok(());
+        }
         for (Pointer, Named) in ArmillaryCore::Configuration::ReferenceSites(Kind, Body) {
-            let Reference = Body.pointer(&Pointer).expect("reference site");
-            if Reference["Revision"]
-                .as_u64()
-                .is_some_and(|Revision| Revision != 0)
-            {
-                continue;
-            }
-            let Id = Reference["Id"].as_str().expect("reference ID").to_owned();
-            let Revision = self
-                .ResolvedRevision(Named, &Id)
+            let Id = Body.pointer(&Pointer).expect("reference site")["Id"]
+                .as_str()
+                .expect("reference ID");
+            self.ResolvedRevision(Named, Id)
                 .await
                 .map_err(|Error| Error.Param("Path", Pointer.clone()))?;
-            Body.pointer_mut(&Pointer).expect("reference site")["Revision"] = json!(Revision);
         }
         Ok(())
     }
 
-    /// Checks that every reference of `Body`, a configuration of `Kind` about to
-    /// be published, names a configuration that exists, and removes its revision.
-    pub async fn NormalizeReferences(&self, Kind: &str, Body: &mut Value) -> Result<()> {
-        ArmillaryCore::Configuration::StripRevisions(Kind, Body);
+    /// Checks that every reference of `Body`, a configuration of `Kind` about
+    /// to be published, names a configuration that exists. A missing
+    /// configuration names its reference path.
+    pub async fn CheckReferences(&self, Kind: &str, Body: &Value) -> Result<()> {
         for (Pointer, Named) in ArmillaryCore::Configuration::ReferenceSites(Kind, Body) {
-            let Id = Body.pointer(&Pointer).expect("reference site")["Id"]
-                .as_str()
-                .expect("reference ID")
-                .to_owned();
             // A recipe family member names its family's recipes, which the family publishes.
             if Named == "Recipes" {
                 continue;
             }
-            self.ResolvedRevision(Named, &Id)
+            let Id = Body.pointer(&Pointer).expect("reference site")["Id"]
+                .as_str()
+                .expect("reference ID");
+            self.ResolvedRevision(Named, Id)
                 .await
                 .map_err(|Error| Error.Param("Path", Pointer.clone()))?;
         }

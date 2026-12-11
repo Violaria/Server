@@ -10,18 +10,18 @@ use std::{path::Path, sync::Arc, time::Duration};
 
 /// Calls the tool the last user message states, then answers.
 async fn Chat(Json(Body): Json<Value>) -> impl IntoResponse {
-    let Messages = Body["Messages"].as_array().unwrap();
+    let Messages = Body["messages"].as_array().unwrap();
     let Last = Messages.last().unwrap();
-    let Delta = if Last["Role"] == "User" {
-        let Call: Value = serde_json::from_str(Last["Content"].as_str().unwrap()).unwrap();
+    let Delta = if Last["role"] == "user" {
+        let Call: Value = serde_json::from_str(Last["content"].as_str().unwrap()).unwrap();
         json!({"tool_calls":[{"index":0,"id":"call","type":"function","function":{"name":Call["Name"],"arguments":Call["Arguments"].to_string()}}]})
     } else {
-        json!({"Content":"Done"})
+        json!({"content":"Done"})
     };
-    let Finish = if Last["Role"] == "User" {
+    let Finish = if Last["role"] == "user" {
         "tool_calls"
     } else {
-        "Stop"
+        "stop"
     };
     (
         [(header::CONTENT_TYPE, "text/event-stream")],
@@ -53,9 +53,9 @@ async fn Open(Root: &Path, Endpoint: &str) -> Arc<Host> {
     let Config: HostConfig = serde_json::from_value(json!({
         "DataDir": Root.join("data"),
         "Workspaces": {"work": Root.join("repo"), "plain": Root.join("plain"), "linked": Root.join("linked")},
-        "readDescription": "Read text",
+        "ReadDescription": "Read text",
         "Execution": {"Driver":"Bubblewrap","Launcher":Executable("/usr/bin/bwrap"),"Programs":{"bash":Executable("/usr/bin/bash")},"Description":"Execute approved commands","TimeoutSeconds":10,"OutputLimitBytes":8192},
-        "worktrees": {"Git": Executable("/usr/bin/git"), "MaxPerWorkspace": 3}
+        "Worktrees": {"Git": Executable("/usr/bin/git"), "MaxPerWorkspace": 3}
     }))
     .unwrap();
     let Host = Host::Open(Config, ArmillaryHost::HostExtensions::default())
@@ -65,15 +65,15 @@ async fn Open(Root: &Path, Endpoint: &str) -> Arc<Host> {
         for (Kind, Body) in [
             (
                 "Instances",
-                json!({"Id":"local","Revision":1,"Driver":"vLLM","Endpoint":Endpoint,"ResourceGroup":"g","MaxConcurrency":4,"Parameters":{"contextMeter":"Utf8Estimate"}}),
+                json!({"Id":"local","Revision":1,"Driver":"vLLM","Endpoint":Endpoint,"ResourceGroup":"g","MaxConcurrency":4,"Parameters":{"ContextMeter":"Utf8Estimate"}}),
             ),
             (
                 "Bindings",
-                json!({"Id":"brain","Revision":1,"Instance":{"Id":"local","Revision":1},"ProviderModel":"Fixture","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}}),
+                json!({"Id":"brain","Revision":1,"Instance":{"Id":"local"},"ProviderModel":"fixture","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}}),
             ),
             (
                 "Recipes",
-                json!({"Id":"Agent","Revision":1,"ModelRoute":{"Id":"brain","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Read"],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":20}}),
+                json!({"Id":"Agent","Revision":1,"ModelRoute":{"Id":"brain"},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Read"],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":4096,"TimeoutSeconds":20}}),
             ),
         ] {
             if Kind == "Recipes" {
@@ -304,7 +304,7 @@ async fn SessionsCreateAttachHoldListAndRemoveWorktrees() {
         Create(&Host, "linked", None).await.unwrap_err(),
         "Worktree.UnsupportedRepository"
     );
-    let Second = Create(&Host, "work", Some("Second")).await.unwrap();
+    let Second = Create(&Host, "work", Some("second")).await.unwrap();
     Create(&Host, "work", Some("third")).await.unwrap();
     assert_eq!(
         Create(&Host, "work", Some("fourth")).await.unwrap_err(),
@@ -317,9 +317,9 @@ async fn SessionsCreateAttachHoldListAndRemoveWorktrees() {
         .Store
         .BeginWorktree(
             &ArmillaryStore::NewWorktree {
-                Id: "Pending".into(),
+                Id: "pending".into(),
                 WorkspaceId: "work".into(),
-                Name: "Pending".into(),
+                Name: "pending".into(),
                 Path: Pending.display().to_string(),
                 Branch: "armillary/pending".into(),
                 BaseCommit: Git(&Repo, &["rev-parse", "HEAD"]).trim().into(),
@@ -358,7 +358,7 @@ async fn SessionsCreateAttachHoldListAndRemoveWorktrees() {
             .trim()
             .is_empty()
     );
-    let Recovered = Host.Store.Worktree("Pending").await.unwrap();
+    let Recovered = Host.Store.Worktree("pending").await.unwrap();
     assert_eq!(Recovered.State, WorktreeState::Failed);
     assert!(!Pending.exists());
     assert!(

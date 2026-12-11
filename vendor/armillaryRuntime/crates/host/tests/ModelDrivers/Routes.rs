@@ -13,7 +13,7 @@ struct Fixture {
 impl Fixture {
     async fn New(Native: bool) -> Self {
         let Dir = tempfile::tempdir().unwrap();
-        let Config: HostConfig = serde_json::from_value(json!({"DataDir":Dir.path().join("data"),"Workspaces":{"w":Dir.path()},"readDescription":"Read text."})).unwrap();
+        let Config: HostConfig = serde_json::from_value(json!({"DataDir":Dir.path().join("data"),"Workspaces":{"w":Dir.path()},"ReadDescription":"Read text."})).unwrap();
         let Evidence = Arc::new(Evidence::default());
         let Host = Host::Open(Config, Extensions(&Evidence)).await.unwrap();
         if Native {
@@ -23,16 +23,16 @@ impl Fixture {
         }
         for (Id, Driver, Window) in [("a", "fixtureMain", 8192), ("b", "fixtureChild", 32768)] {
             Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Instances",0,json!({"Id":Id,"Revision":1,"Driver":Driver,"Endpoint":"http://127.0.0.1:1","ResourceGroup":"shared","MaxConcurrency":1,"Parameters":{}})).await.unwrap();
-            Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Bindings",0,json!({"Id":Id,"Revision":1,"Instance":{"Id":Id,"Revision":1},"ProviderModel":Id,"ContextTokens":Window,"MaxOutputTokens":512,"Capabilities":["Chat"],"Parameters":{"future_setting":{"nested":[false,null,0]},"top_k":17},"Recipe":{"Version":"1","Profile":"Agent","Controls":{"topK":{"Kind":"integer","Minimum":1,"Maximum":100,"Default":17,"Path":"/top_k"}}}})).await.unwrap();
+            Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Bindings",0,json!({"Id":Id,"Revision":1,"Instance":{"Id":Id},"ProviderModel":Id,"ContextTokens":Window,"MaxOutputTokens":512,"Capabilities":["Chat"],"Parameters":{"future_setting":{"nested":[false,null,0]},"top_k":17},"Recipe":{"Version":"1","Profile":"Agent","Controls":{"topK":{"Kind":"Integer","Minimum":1,"Maximum":100,"Default":17,"Path":"/top_k"}}}})).await.unwrap();
             Publish(
                 &Host,
                 "InstancePolicies",
-                json!({"Id":Id,"Revision":1,"Instance":{"Id":Id,"Revision":1},"Enabled":true}),
+                json!({"Id":Id,"Revision":1,"Instance":{"Id":Id},"Enabled":true}),
             )
             .await;
         }
         Publish(&Host,"Policies",json!({"Id":"p","Revision":1,"Retry":{"MaxAttempts":1,"AllowFallback":false},"MaxQueueMs":1000,"MaxQueued":16})).await;
-        Publish(&Host,"Routes",json!({"Id":"pool","Revision":1,"Enabled":true,"Aliases":[],"Strategy":"RoundRobin","Policy":{"Id":"p","Revision":1},"Requirements":{"Capabilities":["Chat"],"Profiles":["Agent"],"ContinuationFormats":[]},"Candidates":[{"Id":"a","Target":{"Kind":"Model","Reference":{"Id":"a","Revision":1}},"Priority":0,"Weight":1},{"Id":"b","Target":{"Kind":"Model","Reference":{"Id":"b","Revision":1}},"Priority":0,"Weight":1}]})).await;
+        Publish(&Host,"Routes",json!({"Id":"pool","Revision":1,"Enabled":true,"Aliases":[],"Strategy":"RoundRobin","Policy":{"Id":"p"},"Requirements":{"Capabilities":["Chat"],"Profiles":["Agent"],"ContinuationFormats":[]},"Candidates":[{"Id":"a","Target":{"Kind":"Model","Reference":{"Id":"a"}},"Priority":0,"Weight":1},{"Id":"b","Target":{"Kind":"Model","Reference":{"Id":"b"}},"Priority":0,"Weight":1}]})).await;
         Host.PublishConfig(
             &ArmillaryHost::Caller::LocalOwner,
             "Prompts",
@@ -41,7 +41,7 @@ impl Fixture {
         )
         .await
         .unwrap();
-        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes",0,json!({"Id":"r","Revision":1,"ModelRoute":{"Id":"pool","Revision":1},"Prompts":{"System":{"Mode":"None"},"Compact":{"Mode":"Reference","Reference":{"Id":"Summary","Revision":1}}},"Compaction":{"KeepRecentRounds":0,"MaxSummaryTokens":128},"Permissions":{"AllowedTools":[],"RequireApproval":[]},"Budget":{"MaxTurns":8,"MaxOutputTokens":4096,"TimeoutSeconds":30}})).await.unwrap();
+        Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes",0,json!({"Id":"r","Revision":1,"ModelRoute":{"Id":"pool"},"Prompts":{"System":{"Mode":"None"},"Compact":{"Mode":"Reference","Reference":{"Id":"Summary"}}},"Compaction":{"KeepRecentRounds":0,"MaxSummaryTokens":128},"Permissions":{"AllowedTools":[],"RequireApproval":[]},"Budget":{"MaxTurns":8,"MaxOutputTokens":4096,"TimeoutSeconds":30}})).await.unwrap();
         for Id in ["alice", "bob", "owner", "someoneElse"] {
             Host.CreatePrincipal(
                 &ArmillaryHost::Caller::LocalOwner,
@@ -107,7 +107,7 @@ async fn AnEnrolledModelRequiresAnEnabledChatRouteEvenForTheLocalOwner() {
     let mut Recipe = Host.Store.Config("Recipes", "r", 1).await.unwrap();
     Recipe["Id"] = json!("Unrouted");
     Recipe.as_object_mut().unwrap().remove("ModelRoute");
-    Recipe["ModelBinding"] = json!({"Id":"a","Revision":1});
+    Recipe["ModelBinding"] = json!({"Id":"a"});
     assert_eq!(
         Host.PublishConfig(
             &ArmillaryHost::Caller::LocalOwner,
@@ -156,7 +156,7 @@ async fn AnEnrolledModelRequiresAnEnabledChatRouteEvenForTheLocalOwner() {
     Disabled["Enabled"] = json!(false);
     Disabled["Revision"] = json!(2);
     Publish(Host, "Routes", Disabled).await;
-    Recipe["ModelRoute"] = json!({"Id":"pool","Revision":2});
+    Recipe["ModelRoute"] = json!({"Id":"pool"});
     assert_eq!(
         Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes", 0, Recipe)
             .await
@@ -164,7 +164,7 @@ async fn AnEnrolledModelRequiresAnEnabledChatRouteEvenForTheLocalOwner() {
             .Code,
         "Gateway.RouteDisabled"
     );
-    let mut Agent = json!({"Id":"Helper","Revision":1,"ModelBinding":{"Id":"a","Revision":1},"Prompt":{"Mode":"None"},"Tools":[],"Delegates":[],"Budget":{"MaxTurns":1,"MaxOutputTokens":64,"MaxTokensPerTurn":64,"TimeoutSeconds":5}});
+    let mut Agent = json!({"Id":"Helper","Revision":1,"ModelBinding":{"Id":"a"},"Prompt":{"Mode":"None"},"Tools":[],"Delegates":[],"Budget":{"MaxTurns":1,"MaxOutputTokens":64,"MaxTokensPerTurn":64,"TimeoutSeconds":5}});
     assert_eq!(
         Host.PublishConfig(
             &ArmillaryHost::Caller::LocalOwner,
@@ -178,7 +178,7 @@ async fn AnEnrolledModelRequiresAnEnabledChatRouteEvenForTheLocalOwner() {
         "Gateway.ModelRoute"
     );
     Agent.as_object_mut().unwrap().remove("ModelBinding");
-    Agent["ModelRoute"] = json!({"Id":"pool","Revision":1});
+    Agent["ModelRoute"] = json!({"Id":"pool"});
     assert_eq!(
         Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Agents", 0, Agent)
             .await
@@ -324,7 +324,7 @@ async fn NewInstancePolicyDoesNotRewriteFrozenSessionAndDisabledCandidateIsExclu
     Publish(
         &Fixture.Host,
         "InstancePolicies",
-        json!({"Id":"a","Revision":2,"Instance":{"Id":"a","Revision":1},"Enabled":false}),
+        json!({"Id":"a","Revision":2,"Instance":{"Id":"a"},"Enabled":false}),
     )
     .await;
     Fixture.Run("one", json!({"Input":"hello"})).await;
@@ -388,11 +388,9 @@ async fn AutomaticSummaryReservesSelectedModelBudgetAndGenerationKeepsTheSameCho
     };
     let mut Route = json!(RouteConfig.Value);
     Route["Revision"] = json!(2);
-    Route["Candidates"][1]["Target"]["Reference"]["Revision"] = json!(2);
     Publish(&Fixture.Host, "Routes", Route).await;
     let mut Recipe = Fixture.Host.Store.Config("Recipes", "r", 1).await.unwrap();
     Recipe["Revision"] = json!(2);
-    Recipe["ModelRoute"]["Revision"] = json!(2);
     Recipe["Compaction"] = json!({"KeepRecentRounds":1,"MaxSummaryTokens":700,"Automatic":{"HeadroomTokens":1500,"MaxAttemptsPerRun":2,"MaxConsecutiveFailures":2}});
     Fixture
         .Host
@@ -450,13 +448,20 @@ async fn RecipeRoutesRejectDuplicateAndUnrelatedAnchorsBeforeSessionCreation() {
     for (Revision, Duplicate) in [(2, true), (3, false)] {
         let mut Recipe = Original.clone();
         Recipe["Revision"] = json!(Revision);
-        Recipe["ModelRoutes"] =
-            json!([{"ModelBinding":{"Id":"b","Revision":1},"Route":{"Id":"pool","Revision":1}}]);
+        Recipe["ModelRoutes"] = json!([{"ModelBinding":{"Id":"b"},"Route":{"Id":"pool"}}]);
         if Duplicate {
-            Recipe["ModelBindings"] = json!({"helper":{"Id":"b","Revision":1}});
+            Recipe["ModelBindings"] = json!({"helper":{"Id":"b"}});
             let Copy = Recipe["ModelRoutes"][0].clone();
             Recipe["ModelRoutes"].as_array_mut().unwrap().push(Copy);
         } else {
+            // Publication rejects a missing binding; the anchor exists but the route does not name it.
+            let mut Unrelated = Fixture.Host.Store.Config("Bindings", "a", 1).await.unwrap();
+            Unrelated["Id"] = json!("unrelated");
+            Fixture
+                .Host
+                .PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Bindings", 0, Unrelated)
+                .await
+                .unwrap();
             Recipe["ModelRoutes"][0]["ModelBinding"]["Id"] = json!("unrelated");
         }
         Fixture
@@ -494,10 +499,9 @@ async fn AuxiliaryRouteDoesNotInheritDeferentsCompactionWindowPolicy() {
     let mut Recipe = Fixture.Host.Store.Config("Recipes", "r", 1).await.unwrap();
     Recipe["Revision"] = json!(2);
     crate::ModelRoutes::Single(&Fixture.Host.Store, "b", 1).await;
-    Recipe["ModelRoute"] = json!({"Id":"b","Revision":1});
-    Recipe["ModelRoutes"] =
-        json!([{"ModelBinding":{"Id":"a","Revision":1},"Route":{"Id":"pool","Revision":1}}]);
-    Recipe["ModelBindings"] = json!({"helper":{"Id":"a","Revision":1}});
+    Recipe["ModelRoute"] = json!({"Id":"b"});
+    Recipe["ModelRoutes"] = json!([{"ModelBinding":{"Id":"a"},"Route":{"Id":"pool"}}]);
+    Recipe["ModelBindings"] = json!({"helper":{"Id":"a"}});
     // Valid for the 32768-token main model; the auxiliary 8192-token candidate
     // never runs Deferent's automatic compaction and must not constrain it.
     Recipe["Compaction"] = json!({"KeepRecentRounds":1,"MaxSummaryTokens":128,"Automatic":{"HeadroomTokens":9000,"MaxAttemptsPerRun":2,"MaxConsecutiveFailures":2}});
@@ -766,7 +770,7 @@ async fn AClientCallRunsOnAChosenCandidateWithItsControlsAndStaysWithItsPrincipa
         .unwrap();
     assert_eq!(
         json!(Pool.Controls["topK"]),
-        json!({"Kind":"integer","Minimum":1.0,"Maximum":100.0,"Default":17})
+        json!({"Kind":"Integer","Minimum":1.0,"Maximum":100.0,"Default":17})
     );
     assert_eq!(Pool.MaxOutputTokens, 512);
     let Request = |Text: &str, Controls: Value| {
@@ -1022,7 +1026,7 @@ async fn APreviewCompilesEveryCandidateWithFieldSourcesAndNoCall() {
         };
         assert_eq!(Source("/top_k"), Some("Control"));
         assert_eq!(Source("/future_setting/nested"), Some("Recipe"));
-        assert_eq!(Source("/Model"), Some("Runtime"));
+        assert_eq!(Source("/model"), Some("Runtime"));
         assert_eq!(Source("/max_tokens"), Some("Runtime"));
     }
     // A caller that may not read configuration sees no native request.
@@ -1246,7 +1250,7 @@ async fn GrantsBoundWhatACallerReachesAndEveryDispatchRechecksThePrincipal() {
 #[tokio::test]
 async fn HostAssignsInstanceIds() {
     let Dir = tempfile::tempdir().unwrap();
-    let Config: HostConfig = serde_json::from_value(json!({"DataDir":Dir.path().join("data"),"Workspaces":{"w":Dir.path()},"readDescription":"Read text."})).unwrap();
+    let Config: HostConfig = serde_json::from_value(json!({"DataDir":Dir.path().join("data"),"Workspaces":{"w":Dir.path()},"ReadDescription":"Read text."})).unwrap();
     let Evidence = Arc::new(Evidence::default());
     let Host = Host::Open(Config, Extensions(&Evidence)).await.unwrap();
     let Owner = ArmillaryHost::Caller::LocalOwner;
@@ -1278,9 +1282,95 @@ async fn HostAssignsInstanceIds() {
         Id
     );
     // The assigned ID is referable.
-    Host.PublishConfig(&Owner, "Bindings", 0, json!({"Id":"m","Revision":1,"Instance":{"Id":Id,"Revision":2},"ProviderModel":"m","ContextTokens":8192,"MaxOutputTokens":512,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}})).await.unwrap();
+    Host.PublishConfig(&Owner, "Bindings", 0, json!({"Id":"m","Revision":1,"Instance":{"Id":Id},"ProviderModel":"m","ContextTokens":8192,"MaxOutputTokens":512,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}})).await.unwrap();
     // A supplied ID is kept, and a later revision without an ID is refused.
     let Supplied = Host.PublishConfig(&Owner, "Instances", 0, json!({"Id":"vLLM@Local","Revision":1,"Driver":"fixtureMain","Endpoint":"http://127.0.0.1:1","ResourceGroup":"shared","MaxConcurrency":1,"Parameters":{}})).await.unwrap();
     assert_eq!(Supplied["Id"], "vLLM@Local");
     assert!(Host.PublishConfig(&Owner, "Instances", 1, json!({"Revision":2,"Driver":"fixtureMain","Endpoint":"http://127.0.0.1:1","ResourceGroup":"shared","MaxConcurrency":1,"Parameters":{}})).await.is_err());
+}
+
+#[tokio::test]
+async fn PublicationRefusesAReferenceThatNamesARevision() {
+    let Fixture = Fixture::New(false).await;
+    let Host = &Fixture.Host;
+    let mut Recipe = Host.Store.Config("Recipes", "r", 1).await.unwrap();
+    Recipe["Revision"] = json!(2);
+    Recipe["Prompts"]["Compact"]["Reference"] = json!({"Id":"Summary","Revision":1});
+    let Fault = Host
+        .PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Recipes", 1, Recipe)
+        .await
+        .unwrap_err();
+    assert_eq!(Fault.Code, "Config.Invalid");
+    assert_eq!(Fault.Params["Path"], "/Prompts/Compact/Reference");
+    let mut Binding = Host.Store.Config("Bindings", "a", 1).await.unwrap();
+    Binding["Revision"] = json!(2);
+    Binding["Instance"] = json!({"Id":"a","Revision":1});
+    let Fault = Host
+        .PublishConfig(&ArmillaryHost::Caller::LocalOwner, "Bindings", 1, Binding)
+        .await
+        .unwrap_err();
+    assert_eq!(Fault.Code, "Config.Invalid");
+    assert_eq!(Fault.Params["Path"], "/Instance");
+    assert_eq!(Fault.Params["Kind"], "Instances");
+}
+
+#[tokio::test]
+async fn ARunOfAnEarlierSessionUsesTheRevisionsItRecorded() {
+    let Fixture = Fixture::New(false).await;
+    let Host = &Fixture.Host;
+    // Both models gain a revision after the Session froze revision 1.
+    for Id in ["a", "b"] {
+        for Kind in ["Instances", "Bindings"] {
+            let mut Body = Host.Store.Config(Kind, Id, 1).await.unwrap();
+            Body["Revision"] = json!(2);
+            Host.PublishConfig(&ArmillaryHost::Caller::LocalOwner, Kind, 1, Body)
+                .await
+                .unwrap();
+        }
+    }
+    let Old = Fixture.Run("old", json!({"Input":"hello"})).await;
+    let Later = Host
+        .CreateSession(
+            &ArmillaryHost::Caller::LocalOwner,
+            serde_json::from_value(json!({"Recipe":{"Id":"r","Revision":1},"WorkspaceId":"w"}))
+                .unwrap(),
+        )
+        .await
+        .unwrap()
+        .Id;
+    let Run = Host
+        .StartRun(
+            &ArmillaryHost::Caller::LocalOwner,
+            &Later,
+            "new",
+            serde_json::from_value(json!({"Input":"hello"})).unwrap(),
+        )
+        .await
+        .unwrap();
+    Wait(Host, &Later, &Run.Id, false).await;
+    // Each decision names the exact revisions of its target and instance:
+    // the earlier Session's recorded ones, then the later Session's.
+    let Revisions: Vec<_> = Fixture
+        .Attempts()
+        .await
+        .iter()
+        .filter(|Attempt| Attempt.Decision.Consumer == "Deferent.Generate")
+        .map(|Attempt| {
+            let GatewayTargetVersion::Model(Target) = &Attempt.Decision.Target.Target else {
+                panic!("expected a model target")
+            };
+            (
+                Target.Reference.Revision,
+                Attempt.Decision.Target.Instance.Revision,
+            )
+        })
+        .collect();
+    assert_eq!(Revisions, [(1, 1), (2, 2)]);
+    let Snapshot = Host
+        .RunSnapshot(&ArmillaryHost::Caller::LocalOwner, &Old.Id)
+        .await
+        .unwrap();
+    let Recorded = Snapshot.ConfigurationRevisions.unwrap();
+    assert_eq!(Recorded["Bindings"]["a"], 1);
+    assert_eq!(Recorded["Instances"]["b"], 1);
 }

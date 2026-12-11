@@ -14,17 +14,17 @@ async fn Chat(
     Json(Body): Json<Value>,
 ) -> impl axum::response::IntoResponse {
     Backend.Requests.lock().await.push(Body.clone());
-    let Last = Body["Messages"].as_array().unwrap().last().unwrap();
-    let Content = Last["Content"].as_str().unwrap_or_default();
-    let Call = if Last["Role"] == "User" && Content == "schedule" {
+    let Last = Body["messages"].as_array().unwrap().last().unwrap();
+    let Content = Last["content"].as_str().unwrap_or_default();
+    let Call = if Last["role"] == "user" && Content == "schedule" {
         Some((
             "Create",
             "CronCreate",
             json!({"Cron":"* * * * *","Prompt":"reminder","Timezone":"UTC","Durable":true}),
         ))
-    } else if Last["Role"] == "Tool" && Last["tool_call_id"] == "Create" {
+    } else if Last["role"] == "tool" && Last["tool_call_id"] == "Create" {
         Some(("List", "CronList", json!({})))
-    } else if Last["Role"] == "User" && Content.starts_with("delete ") {
+    } else if Last["role"] == "user" && Content.starts_with("delete ") {
         Some(("delete", "CronDelete", json!({"Id":&Content[7..]})))
     } else {
         None
@@ -32,13 +32,13 @@ async fn Chat(
     let Delta = if let Some((Id, Name, Args)) = &Call {
         json!({"tool_calls":[{"index":0,"id":Id,"type":"function","function":{"name":Name,"arguments":Args.to_string()}}]})
     } else {
-        json!({"Content":"Done"})
+        json!({"content":"Done"})
     };
     (
         [(header::CONTENT_TYPE, "text/event-stream")],
         format!(
             "data: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
-            json!({"choices":[{"index":0,"delta":Delta,"finish_reason":if Call.is_some(){"tool_calls"}else{"Stop"}}]}),
+            json!({"choices":[{"index":0,"delta":Delta,"finish_reason":if Call.is_some(){"tool_calls"}else{"stop"}}]}),
             json!({"choices":[],"usage":{"completion_tokens":4}})
         ),
     )
@@ -73,22 +73,22 @@ impl Fixture {
             .await
             .unwrap()
         });
-        let Config:HostConfig=serde_json::from_value(json!({"DataDir":Dir.path().join("data"),"Workspaces":{"work":Dir.path()},"readDescription":"Read text","sessionCron":{"Descriptions":{"CronCreate":"configured create description","CronList":"configured list description","CronDelete":"configured delete description"}}})).unwrap();
+        let Config:HostConfig=serde_json::from_value(json!({"DataDir":Dir.path().join("data"),"Workspaces":{"work":Dir.path()},"ReadDescription":"Read text","SessionCron":{"Descriptions":{"CronCreate":"configured create description","CronList":"configured list description","CronDelete":"configured delete description"}}})).unwrap();
         let Host = Host::Open(Config, ArmillaryHost::HostExtensions::default())
             .await
             .unwrap();
         for (Kind, Body) in [
             (
                 "Instances",
-                json!({"Id":"local","Revision":1,"Driver":"vLLM","Endpoint":Endpoint,"ResourceGroup":"g","MaxConcurrency":2,"Parameters":{"contextMeter":"Utf8Estimate"}}),
+                json!({"Id":"local","Revision":1,"Driver":"vLLM","Endpoint":Endpoint,"ResourceGroup":"g","MaxConcurrency":2,"Parameters":{"ContextMeter":"Utf8Estimate"}}),
             ),
             (
                 "Bindings",
-                json!({"Id":"brain","Revision":1,"Instance":{"Id":"local","Revision":1},"ProviderModel":"Fixture","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}}),
+                json!({"Id":"brain","Revision":1,"Instance":{"Id":"local"},"ProviderModel":"Fixture","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}}),
             ),
             (
                 "Recipes",
-                json!({"Id":"Agent","Revision":1,"ModelRoute":{"Id":"brain","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["CronCreate","CronList","CronDelete"],"RequireApproval":["CronCreate"]},"Budget":{"MaxTurns":5,"MaxOutputTokens":4096,"TimeoutSeconds":20}}),
+                json!({"Id":"Agent","Revision":1,"ModelRoute":{"Id":"brain"},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["CronCreate","CronList","CronDelete"],"RequireApproval":["CronCreate"]},"Budget":{"MaxTurns":5,"MaxOutputTokens":4096,"TimeoutSeconds":20}}),
             ),
         ] {
             if Kind == "Recipes" {
@@ -237,7 +237,7 @@ async fn ModelToolsRequireApprovalThenDeliverSameSessionAndDelete() {
     {
         let Requests = Fixture.Backend.Requests.lock().await;
         assert_eq!(
-            Requests[0]["Tools"][0]["function"]["Description"],
+            Requests[0]["tools"][0]["function"]["description"],
             "configured create description"
         );
     }

@@ -231,10 +231,10 @@ mod Tests {
 
     fn Resolved(Parameters: Value) -> ResolvedCapability {
         serde_json::from_value(json!({
-            "capability":{"id":"Text.Retrieve","revision":1,"version":"1.0.0","inputSchema":{"type":"object"},"outputSchema":{"type":"object"},"parametersSchema":{"type":"object"},"streaming":false,"sideEffect":"none"},
-            "binding":{"id":"Notes","revision":1,"capability":{"id":"Text.Retrieve","revision":1},"instance":{"id":"i","revision":1},"parameters":Parameters,"timeoutSeconds":5,"maxOutputBytes":65536},
-            "instance":{"id":"i","revision":1,"driver":"Elasticsearch","endpoint":"http://127.0.0.1:1/","resourceGroup":"g","maxConcurrency":1,"parameters":{}},
-            "driverDigest":"0".repeat(64)
+            "Capability":{"Id":"Text.Retrieve","Revision":1,"Version":"1.0.0","InputSchema":{"type":"object"},"OutputSchema":{"type":"object"},"ParametersSchema":{"type":"object"},"Streaming":false,"SideEffect":"None"},
+            "Binding":{"Id":"Notes","Revision":1,"Capability":{"Id":"Text.Retrieve"},"Instance":{"Id":"i"},"Parameters":Parameters,"TimeoutSeconds":5,"MaxOutputBytes":65536},
+            "Instance":{"Id":"i","Revision":1,"Driver":"Elasticsearch","Endpoint":"http://127.0.0.1:1/","ResourceGroup":"g","MaxConcurrency":1,"Parameters":{}},
+            "DriverDigest":"0".repeat(64)
         }))
         .unwrap()
     }
@@ -247,11 +247,11 @@ mod Tests {
     #[test]
     fn AQuerySearchesTheWeightedFieldsAndTheMatchingPartsBecomePassages() {
         let Base = Resolved(json!({
-            "Index":"Notes","TextFields":["title^2","Meta.Body"],
-            "TitleField":"Title","UrlField":"Link",
+            "Index":"notes","TextFields":["title^2","meta.body"],
+            "TitleField":"title","UrlField":"link",
         }));
         Validate(&Driver(), &Base).unwrap();
-        let (Url, Body) = Request(&Driver(), &Base, &json!({"query":"backup","limit":3})).unwrap();
+        let (Url, Body) = Request(&Driver(), &Base, &json!({"Query":"backup","Limit":3})).unwrap();
         assert_eq!(Url, "http://127.0.0.1:1/notes/_search");
         assert_eq!(Body["size"], 3);
         assert_eq!(
@@ -264,13 +264,13 @@ mod Tests {
             {"_id":"2","_score":1.0,"_source":{"meta":{"body":"whole text"}}},
         ]}});
         let (Data, _) = Driver()
-            .Output(&Base, &json!({"query":"backup"}), &Answer)
+            .Output(&Base, &json!({"Query":"backup"}), &Answer)
             .unwrap();
         assert_eq!(
             Data,
             json!({"Passages":[
-                {"text":"daily backup","title":"Backups","url":"https://n/1","score":4.5},
-                {"text":"whole text","title":"2","score":1.0},
+                {"Text":"daily backup","Title":"Backups","Url":"https://n/1","Score":4.5},
+                {"Text":"whole text","Title":"2","Score":1.0},
             ]})
         );
     }
@@ -280,7 +280,7 @@ mod Tests {
             assert_eq!(
                 Validate(
                     &Driver(),
-                    &Resolved(json!({"index":Index,"textFields":["body"]}))
+                    &Resolved(json!({"Index":Index,"TextFields":["body"]}))
                 )
                 .unwrap_err()
                 .Code,

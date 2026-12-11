@@ -72,7 +72,7 @@ impl ModelDriver for NativeCatalogDriver {
 async fn Catalog(Host: &Host, Kind: &str, Value: Value) -> Value {
     Host.GatewayOperation(
         &ArmillaryHost::Caller::LocalOwner,
-        "catalog/publish",
+        "Catalog/Publish",
         json!({
             "ExpectedRevision":Value["Revision"].as_u64().unwrap()-1,
             "Configuration":{"Kind":Kind,"Value":Value}
@@ -83,10 +83,10 @@ async fn Catalog(Host: &Host, Kind: &str, Value: Value) -> Value {
 }
 fn Instance(Id: &str, Endpoint: &str) -> Value {
     json!({"Id":Id,"Revision":1,"Driver":"vLLM","Endpoint":Endpoint,
-        "SecretRef":Id,"ResourceGroup":"gpu","MaxConcurrency":1,"Parameters":{"contextMeter":"Utf8Estimate"}})
+        "SecretRef":Id,"ResourceGroup":"gpu","MaxConcurrency":1,"Parameters":{"ContextMeter":"Utf8Estimate"}})
 }
 fn Binding(Id: &str, Instance: &str, Revision: u64) -> Value {
-    json!({"Id":Id,"Revision":Revision,"Instance":{"Id":Instance,"Revision":1},
+    json!({"Id":Id,"Revision":Revision,"Instance":{"Id":Instance},
         "ProviderModel":"same-model","ContextTokens":32768,"MaxOutputTokens":1024,"Capabilities":["Chat"],
         "Parameters":{"temperature":0.3,"provider_extension":{"preserved":true}},"Recipe":{"Version":"1","Profile":"Agent"}})
 }
@@ -106,7 +106,7 @@ async fn BoundedCurrentRostersKeepAccountsNativeParametersAndHistoryDistinct() {
     let Page = Host
         .GatewayOperation(
             &ArmillaryHost::Caller::LocalOwner,
-            "rosters/list",
+            "Rosters/List",
             json!({"Instance":{"Id":"accountA","Revision":1},"Limit":1}),
         )
         .await
@@ -119,7 +119,7 @@ async fn BoundedCurrentRostersKeepAccountsNativeParametersAndHistoryDistinct() {
     let Next = Host
         .GatewayOperation(
             &ArmillaryHost::Caller::LocalOwner,
-            "rosters/list",
+            "Rosters/List",
             json!({"Instance":{"Id":"accountA","Revision":1},"Limit":1,"AfterId":Page["NextId"]}),
         )
         .await
@@ -129,7 +129,7 @@ async fn BoundedCurrentRostersKeepAccountsNativeParametersAndHistoryDistinct() {
     let Other = Host
         .GatewayOperation(
             &ArmillaryHost::Caller::LocalOwner,
-            "rosters/list",
+            "Rosters/List",
             json!({"Instance":{"Id":"account-b","Revision":1},"Limit":1}),
         )
         .await
@@ -138,12 +138,13 @@ async fn BoundedCurrentRostersKeepAccountsNativeParametersAndHistoryDistinct() {
     let Old = Host
         .GatewayOperation(
             &ArmillaryHost::Caller::LocalOwner,
-            "catalog/read",
+            "Catalog/Read",
             json!({"Kind":"Bindings","Reference":{"Id":"one","Revision":1}}),
         )
         .await
         .unwrap();
     assert_eq!(Old["Value"]["Instance"]["Id"], "accountA");
+    // Bindings name their instance by ID, so the filter ignores the instance revision.
     assert_eq!(
         Host.Store
             .GatewayCatalog(&GatewayCatalogQuery {
@@ -156,14 +157,15 @@ async fn BoundedCurrentRostersKeepAccountsNativeParametersAndHistoryDistinct() {
                 }),
             })
             .await
-            .unwrap_err()
-            .Code,
-        "Gateway.Invalid"
+            .unwrap()
+            .NextId
+            .as_deref(),
+        Some("three")
     );
     assert_eq!(
         Host.GatewayOperation(
             &ArmillaryHost::Caller::LocalOwner,
-            "catalog/list",
+            "Catalog/List",
             json!({"Kind":"Instances","Limit":201})
         )
         .await
@@ -174,7 +176,7 @@ async fn BoundedCurrentRostersKeepAccountsNativeParametersAndHistoryDistinct() {
     assert_eq!(
         Host.GatewayOperation(
             &ArmillaryHost::Caller::LocalOwner,
-            "catalog/list",
+            "Catalog/List",
             json!({"Kind":"Instances","Limit":1,"Instance":{"Id":"accountA","Revision":1}})
         )
         .await
@@ -186,7 +188,7 @@ async fn BoundedCurrentRostersKeepAccountsNativeParametersAndHistoryDistinct() {
     assert_eq!(
         Host.GatewayOperation(
             &ArmillaryHost::Caller::LocalOwner,
-            "catalog/publish",
+            "Catalog/Publish",
             json!({"ExpectedRevision":0,"Configuration":Bad})
         )
         .await
@@ -216,12 +218,12 @@ async fn StatusReadsDoNotProbeOrExposeCredentialsAndDoNotCertifyCapabilities() {
                     >| {
                         ServerCalls.fetch_add(1, Ordering::SeqCst);
                         async move {
-                            axum::Json(match Query.get("After").map(String::as_str) {
+                            axum::Json(match Query.get("after").map(String::as_str) {
                                 None => json!({"data":[{"id":"discovered"}],"has_more":true}),
                                 Some("discovered") => {
                                     json!({"data":[{"id":"paged"}],"has_more":false})
                                 }
-                                Some(_) => json!({"Data":[]}),
+                                Some(_) => json!({"data":[]}),
                             })
                         }
                     },
@@ -237,7 +239,7 @@ async fn StatusReadsDoNotProbeOrExposeCredentialsAndDoNotCertifyCapabilities() {
     let State = Host
         .GatewayOperation(
             &ArmillaryHost::Caller::LocalOwner,
-            "instances/status",
+            "Instances/Status",
             Query.clone(),
         )
         .await
@@ -262,7 +264,7 @@ async fn StatusReadsDoNotProbeOrExposeCredentialsAndDoNotCertifyCapabilities() {
     let State = Host
         .GatewayOperation(
             &ArmillaryHost::Caller::LocalOwner,
-            "instances/status",
+            "Instances/Status",
             Query.clone(),
         )
         .await
@@ -277,7 +279,7 @@ async fn StatusReadsDoNotProbeOrExposeCredentialsAndDoNotCertifyCapabilities() {
     assert_eq!(
         Host.GatewayOperation(
             &ArmillaryHost::Caller::LocalOwner,
-            "instances/probe",
+            "Instances/Probe",
             Query.clone()
         )
         .await
@@ -285,12 +287,12 @@ async fn StatusReadsDoNotProbeOrExposeCredentialsAndDoNotCertifyCapabilities() {
         .Code,
         "Gateway.ProbeDisabled"
     );
-    Host.GatewayOperation(&ArmillaryHost::Caller::LocalOwner, "configurations/publish",json!({"OperationId":"enable-probe","ExpectedRevision":0,"Configuration":{"Kind":"InstancePolicies","Value":{
-        "Id":"probe-policy","Revision":1,"Instance":{"Id":"accountA","Revision":1},"Enabled":true,"Probe":{"Enabled":true,"IntervalSeconds":60}}}})).await.unwrap();
+    Host.GatewayOperation(&ArmillaryHost::Caller::LocalOwner, "Configurations/Publish",json!({"OperationId":"enable-probe","ExpectedRevision":0,"Configuration":{"Kind":"InstancePolicies","Value":{
+        "Id":"probe-policy","Revision":1,"Instance":{"Id":"accountA"},"Enabled":true,"Probe":{"Enabled":true,"IntervalSeconds":60}}}})).await.unwrap();
     let Probe = Host
         .GatewayOperation(
             &ArmillaryHost::Caller::LocalOwner,
-            "instances/probe",
+            "Instances/Probe",
             Query.clone(),
         )
         .await
@@ -302,7 +304,7 @@ async fn StatusReadsDoNotProbeOrExposeCredentialsAndDoNotCertifyCapabilities() {
     let State = Host
         .GatewayOperation(
             &ArmillaryHost::Caller::LocalOwner,
-            "instances/status",
+            "Instances/Status",
             Query.clone(),
         )
         .await
@@ -310,13 +312,13 @@ async fn StatusReadsDoNotProbeOrExposeCredentialsAndDoNotCertifyCapabilities() {
     assert_eq!(State["Health"], "Healthy");
     assert_eq!(State["Verification"], "Unverified");
     let Health = Host
-        .GatewayOperation(&ArmillaryHost::Caller::LocalOwner, "health/read", Query)
+        .GatewayOperation(&ArmillaryHost::Caller::LocalOwner, "Health/Read", Query)
         .await
         .unwrap();
     assert_eq!(Health["Successful"], 0);
     assert_eq!(Health["LastProbeOk"], true);
     assert_eq!(Calls.load(Ordering::SeqCst), 2);
-    let Usage=Host.GatewayOperation(&ArmillaryHost::Caller::LocalOwner, "usage/query",json!({"FromUnixMs":0,"UntilUnixMs":9007199254740991u64,"Limit":2,"InstanceId":"accountA"})).await.unwrap();
+    let Usage=Host.GatewayOperation(&ArmillaryHost::Caller::LocalOwner, "Usage/Query",json!({"FromUnixMs":0,"UntilUnixMs":9007199254740991u64,"Limit":2,"InstanceId":"accountA"})).await.unwrap();
     assert_eq!(Usage["Items"].as_array().unwrap().len(), 1);
     assert!(!Usage.to_string().contains(Key));
     assert!(
@@ -337,7 +339,7 @@ async fn ManagementPreservesConditionalWritesAndCannotEditExecutionFacts() {
     let First = Host
         .GatewayOperation(
             &ArmillaryHost::Caller::LocalOwner,
-            "configurations/publish",
+            "Configurations/Publish",
             Input.clone(),
         )
         .await
@@ -345,7 +347,7 @@ async fn ManagementPreservesConditionalWritesAndCannotEditExecutionFacts() {
     assert_eq!(
         Host.GatewayOperation(
             &ArmillaryHost::Caller::LocalOwner,
-            "configurations/publish",
+            "Configurations/Publish",
             Input.clone()
         )
         .await
@@ -357,7 +359,7 @@ async fn ManagementPreservesConditionalWritesAndCannotEditExecutionFacts() {
     assert_eq!(
         Host.GatewayOperation(
             &ArmillaryHost::Caller::LocalOwner,
-            "configurations/publish",
+            "Configurations/Publish",
             Changed
         )
         .await
@@ -379,7 +381,7 @@ async fn ManagementPreservesConditionalWritesAndCannotEditExecutionFacts() {
     let Page = Host
         .GatewayOperation(
             &ArmillaryHost::Caller::LocalOwner,
-            "configurations/list",
+            "Configurations/List",
             json!({"Kind":"Policies","Limit":1}),
         )
         .await
@@ -389,7 +391,7 @@ async fn ManagementPreservesConditionalWritesAndCannotEditExecutionFacts() {
     assert_eq!(
         Host.GatewayOperation(
             &ArmillaryHost::Caller::LocalOwner,
-            "configurations/publish",
+            "Configurations/Publish",
             json!({"OperationId":"Stopped","ExpectedRevision":0,"Configuration":First})
         )
         .await
@@ -418,8 +420,8 @@ async fn ManagedCredentialsRotateActualNativeHeadersWithoutEnteringTheCatalogOrL
                     Headers
                         .lock()
                         .unwrap()
-                        .push(HeaderMap["Authorization"].to_str().unwrap().to_owned());
-                    async { axum::Json(json!({"Data":[]})) }
+                        .push(HeaderMap["authorization"].to_str().unwrap().to_owned());
+                    async { axum::Json(json!({"data":[]})) }
                 }),
             ),
         )
@@ -435,7 +437,7 @@ async fn ManagedCredentialsRotateActualNativeHeadersWithoutEnteringTheCatalogOrL
     let Receipt = Host
         .GatewayOperation(
             &ArmillaryHost::Caller::LocalOwner,
-            "credentials/write",
+            "Credentials/Write",
             First.clone(),
         )
         .await
@@ -444,11 +446,11 @@ async fn ManagedCredentialsRotateActualNativeHeadersWithoutEnteringTheCatalogOrL
     assert_eq!(Receipt["Status"]["Writable"], true);
     for (Id, Key) in [("First", Old), ("Second", New)] {
         if Id == "Second" {
-            Host.GatewayOperation(&ArmillaryHost::Caller::LocalOwner, "credentials/write", json!({"SecretRef":Reference,"ExpectedRevision":1,"OperationId":"rotate","Value":New})).await.unwrap();
+            Host.GatewayOperation(&ArmillaryHost::Caller::LocalOwner, "Credentials/Write", json!({"SecretRef":Reference,"ExpectedRevision":1,"OperationId":"rotate","Value":New})).await.unwrap();
             let Replay = Host
                 .GatewayOperation(
                     &ArmillaryHost::Caller::LocalOwner,
-                    "credentials/write",
+                    "Credentials/Write",
                     First.clone(),
                 )
                 .await
@@ -459,14 +461,14 @@ async fn ManagedCredentialsRotateActualNativeHeadersWithoutEnteringTheCatalogOrL
         let mut Value = Instance(Id, &Endpoint);
         Value["SecretRef"] = json!(Reference);
         Catalog(&Host, "Instances", Value).await;
-        Host.GatewayOperation(&ArmillaryHost::Caller::LocalOwner, "configurations/publish", json!({"OperationId":Id,"ExpectedRevision":0,"Configuration":{"Kind":"InstancePolicies","Value":{
-            "Id":Id,"Revision":1,"Instance":{"Id":Id,"Revision":1},"Enabled":true,"Probe":{"Enabled":true,"IntervalSeconds":60}
+        Host.GatewayOperation(&ArmillaryHost::Caller::LocalOwner, "Configurations/Publish", json!({"OperationId":Id,"ExpectedRevision":0,"Configuration":{"Kind":"InstancePolicies","Value":{
+            "Id":Id,"Revision":1,"Instance":{"Id":Id},"Enabled":true,"Probe":{"Enabled":true,"IntervalSeconds":60}
         }}})).await.unwrap();
         let Query = json!({"Instance":{"Id":Id,"Revision":1}});
         let Status = Host
             .GatewayOperation(
                 &ArmillaryHost::Caller::LocalOwner,
-                "instances/status",
+                "Instances/Status",
                 Query.clone(),
             )
             .await
@@ -474,7 +476,7 @@ async fn ManagedCredentialsRotateActualNativeHeadersWithoutEnteringTheCatalogOrL
         assert_eq!(Status["Ready"], true);
         // The scheduled scan and this request enter the same interval gate; whichever claims it sends the probe.
         if let Err(Error) = Host
-            .GatewayOperation(&ArmillaryHost::Caller::LocalOwner, "instances/probe", Query)
+            .GatewayOperation(&ArmillaryHost::Caller::LocalOwner, "Instances/Probe", Query)
             .await
         {
             assert_eq!(Error.Code, "Gateway.ProbeInterval");
@@ -489,12 +491,12 @@ async fn ManagedCredentialsRotateActualNativeHeadersWithoutEnteringTheCatalogOrL
         .expect("the probe carried the current credential");
     }
     for (Operation, Input) in [
-        ("catalog/list", json!({"Kind":"Instances","Limit":10})),
+        ("Catalog/List", json!({"Kind":"Instances","Limit":10})),
         (
-            "usage/query",
+            "Usage/Query",
             json!({"FromUnixMs":0,"UntilUnixMs":9007199254740991u64,"Limit":10}),
         ),
-        ("credentials/status", json!({"SecretRef":Reference})),
+        ("Credentials/Status", json!({"SecretRef":Reference})),
     ] {
         let Output = Host
             .GatewayOperation(&ArmillaryHost::Caller::LocalOwner, Operation, Input)
@@ -506,7 +508,7 @@ async fn ManagedCredentialsRotateActualNativeHeadersWithoutEnteringTheCatalogOrL
     let Error = Host
         .GatewayOperation(
             &ArmillaryHost::Caller::LocalOwner,
-            "credentials/write",
+            "Credentials/Write",
             json!({"SecretRef":Reference,"OperationId":"Invalid","Value":New,"extra":Old}),
         )
         .await

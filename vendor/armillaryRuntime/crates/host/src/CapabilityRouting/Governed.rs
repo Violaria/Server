@@ -53,7 +53,7 @@ impl Capabilities {
         };
         let Terms = FixedAdmission(
             &Reference,
-            self.Store.GatewayInstancePolicy(&Reference).await?,
+            self.Store.GatewayInstancePolicy(&Reference.Id).await?,
             FixedQueue {
                 MaxQueueMs: 30000,
                 MaxQueued: 64,

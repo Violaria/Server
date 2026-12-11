@@ -9,7 +9,7 @@ use std::time::Duration;
 #[tokio::test]
 async fn HostRecoversSourceCaptureAfterSessionClosureWithoutAnyInferenceService() {
     let Dir = tempfile::tempdir().unwrap();
-    let Config:HostConfig=serde_json::from_value(json!({"DataDir":Dir.path().join("data"),"Workspaces":{"w":Dir.path()},"readDescription":"Read"})).unwrap();
+    let Config:HostConfig=serde_json::from_value(json!({"DataDir":Dir.path().join("data"),"Workspaces":{"w":Dir.path()},"ReadDescription":"Read"})).unwrap();
     let Host = Host::Open(Config.clone(), ArmillaryHost::HostExtensions::default())
         .await
         .unwrap();
@@ -46,7 +46,7 @@ async fn HostRecoversSourceCaptureAfterSessionClosureWithoutAnyInferenceService(
             .Code,
         "Memory.SourceProvenance"
     );
-    for Reserved in ["message:forged", "toolResult:forged"] {
+    for Reserved in ["Message:forged", "ToolResult:forged"] {
         let mut Forged = Manual.clone();
         Forged.SourceId = Reserved.into();
         assert_eq!(
@@ -91,15 +91,15 @@ async fn HostRecoversSourceCaptureAfterSessionClosureWithoutAnyInferenceService(
     for (Kind, Body) in [
         (
             "Instances",
-            json!({"Id":"i","Revision":1,"Driver":"vLLM","Endpoint":"http://127.0.0.1:1","ResourceGroup":"g","MaxConcurrency":1,"Parameters":{"contextMeter":"Utf8Estimate"}}),
+            json!({"Id":"i","Revision":1,"Driver":"vLLM","Endpoint":"http://127.0.0.1:1","ResourceGroup":"g","MaxConcurrency":1,"Parameters":{"ContextMeter":"Utf8Estimate"}}),
         ),
         (
             "Bindings",
-            json!({"Id":"b","Revision":1,"Instance":{"Id":"i","Revision":1},"ProviderModel":"unused","ContextTokens":8192,"MaxOutputTokens":512,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}}),
+            json!({"Id":"b","Revision":1,"Instance":{"Id":"i"},"ProviderModel":"unused","ContextTokens":8192,"MaxOutputTokens":512,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}}),
         ),
         (
             "Recipes",
-            json!({"Id":"r","Revision":1,"ModelRoute":{"Id":"b","Revision":1},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":[],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":2048,"TimeoutSeconds":10},"SourceMemory":{"Bindings":{"Project":{"Archive":{"Id":"a","Revision":1},"Policy":{"Revision":1,"VisibleMessages":true,"AssistantText":true,"ToolResults":true,"MaxRecordBytes":65536}}}}}),
+            json!({"Id":"r","Revision":1,"ModelRoute":{"Id":"b"},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":[],"RequireApproval":[]},"Budget":{"MaxTurns":4,"MaxOutputTokens":2048,"TimeoutSeconds":10},"SourceMemory":{"Bindings":{"Project":{"Archive":{"Id":"a"},"Policy":{"Revision":1,"VisibleMessages":true,"AssistantText":true,"ToolResults":true,"MaxRecordBytes":65536}}}}}),
         ),
     ] {
         if Kind == "Recipes" {

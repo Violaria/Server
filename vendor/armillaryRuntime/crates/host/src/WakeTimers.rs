@@ -86,7 +86,7 @@ mod Tests {
 
     #[test]
     fn OmittedEntriesTakeTheirDefaultsAndZeroIsRefused() {
-        let Partial: Intervals = serde_json::from_str(r#"{"probeMs":1000}"#).unwrap();
+        let Partial: Intervals = serde_json::from_str(r#"{"ProbeMs":1000}"#).unwrap();
         assert_eq!(
             Partial,
             Intervals {
@@ -95,18 +95,18 @@ mod Tests {
             }
         );
         Partial.Validate().unwrap();
-        let Zero: Intervals = serde_json::from_str(r#"{"sessionCronMs":0}"#).unwrap();
+        let Zero: Intervals = serde_json::from_str(r#"{"SessionCronMs":0}"#).unwrap();
         assert_eq!(Zero.Validate().unwrap_err().Code, "Config.Intervals");
-        assert!(serde_json::from_str::<Intervals>(r#"{"unknownMs":1}"#).is_err());
+        assert!(serde_json::from_str::<Intervals>(r#"{"UnknownMs":1}"#).is_err());
     }
 
     #[test]
     fn HostConfigurationDefaultsAndValidatesItsIntervals() {
-        let Omitted: crate::HostConfig = serde_json::from_str(r#"{"dataDir":"/tmp/x"}"#).unwrap();
+        let Omitted: crate::HostConfig = serde_json::from_str(r#"{"DataDir":"/tmp/x"}"#).unwrap();
         assert_eq!(Omitted.Intervals, Intervals::default());
         Omitted.Validate().unwrap();
         let Invalid: crate::HostConfig =
-            serde_json::from_str(r#"{"dataDir":"/tmp/x","intervals":{"probeMs":0}}"#).unwrap();
+            serde_json::from_str(r#"{"DataDir":"/tmp/x","Intervals":{"ProbeMs":0}}"#).unwrap();
         assert_eq!(Invalid.Validate().unwrap_err().Code, "Config.Intervals");
     }
 }
